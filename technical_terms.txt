@@ -1,0 +1,132 @@
+# Copyright (c) 2026 Deniz Eren <deniz.eren@outlook.com>
+# SPDX-License-Identifier: MIT
+#
+# Project glossary of technical nouns (TN) and technical verbs (TV) for STE.
+# Keep entries minimal, typed, and audited with ste_check.py glossary.
+
+TN: agent              # category 19 — AI software actor
+TN: architecture       # category 6 — system structure
+TN: artifact           # category 19 — build or engineering output
+TN: attribution        # category 19 — license notice record
+TN: audit              # category 19 — automated traceability verification
+TN: back-link          # category 19 — calculated reverse traceability link
+TN: boilerplate        # category 19 — starter code skeleton
+TN: branch             # category 19 — version control line of development
+TN: changelog          # category 19 — versioned release record
+TN: checklist          # category 19 — ordered verification list
+TN: cli                # category 19 — command-line interface
+TN: commit             # category 19 — version control snapshot
+TN: conformance        # category 19 — agreement with a specification
+TN: context            # category 19 — operational scope or agent memory
+TN: contract           # category 19 — formal interface specification
+TN: convention         # category 19 — documented engineering rule
+TN: copyright          # category 19 — intellectual property notice
+TN: coverage           # category 19 — verification completeness metric
+TN: dependency         # category 19 — external software package
+TN: directive          # category 19 — markup block declaration
+TN: docstring          # category 19 — Python documentation string
+TN: docs-as-code       # category 19 — versioned documentation workflow
+TN: domain             # category 19 — engineering subsystem scope
+TN: evidence           # category 19 — verified repository source record
+TN: expansion          # category 19 — formal AIR questionnaire addition
+TN: file               # category 19 — stored data unit (rule 1.6 override)
+TN: footer             # category 19 — commit trailer block
+TN: formatter          # category 19 — source code formatting tool
+TN: frontmatter        # category 19 — YAML metadata header block
+TN: gate               # category 19 — automated build or commit check
+TN: glossary           # category 19 — domain term list
+TN: governance         # category 19 — agent operating rules
+TN: handover           # category 19 — formal package transfer between phases
+TN: header             # category 19 — top metadata or comment block
+TN: hook               # category 19 — automated git event script
+TN: html               # category 19 — HyperText Markup Language
+TN: identifier         # category 19 — unique permanent item key
+TN: layout             # category 19 — directory and document organization
+TN: license            # category 19 — software usage terms
+TN: linter             # category 19 — static analysis tool
+TN: link               # category 19 — traceability or document reference
+TN: manifest           # category 19 — dependency declaration file
+TN: markup             # category 19 — structured text syntax
+TN: matrix             # category 19 — cross-reference table
+TN: metadata           # category 19 — descriptive configuration fields
+TN: methodology        # category 19 — structured review process
+TN: milestone          # category 19 — planned project delivery point
+TN: module             # category 19 — optional scaffolding or software unit
+TN: newline            # category 19 — line terminator character
+TN: out-of-source      # category 19 — build output outside the source tree
+TN: package            # category 19 — distributable software archive
+TN: path               # category 19 — filesystem location string
+TN: placeholder        # category 19 — template substitution token
+TN: platform           # category 19 — agent or operating environment
+TN: prefix             # category 19 — leading identifier segment
+TN: prose              # category 19 — natural-language paragraph text
+TN: protocol           # category 19 — formal operating rule set
+TN: questionnaire      # category 19 — structured AIR review interface
+TN: rationale          # category 19 — documented engineering reason
+TN: read-only          # category 19 — non-modifying examination mode
+TN: reconnaissance     # category 19 — initial repository examination phase
+TN: refactoring        # category 19 — planned code restructuring work
+TN: regeneration       # category 19 — updated AIR application generation
+TN: regex              # category 19 — regular expression pattern
+TN: repository         # category 19 — version-controlled project store
+TN: roadmap            # category 19 — planned milestone register
+TN: scaffold           # category 19 — initial project structure
+TN: scaffolding        # category 19 — project governance setup
+TN: scanner            # category 19 — source tag extraction tool
+TN: schema             # category 19 — formal machine-readable data contract
+TN: script             # category 19 — executable automation file
+TN: shebang            # category 19 — Unix script interpreter directive
+TN: signature          # category 19 — cryptographic commit verification
+TN: skill              # category 19 — reusable AI agent capability package
+TN: snapshot           # category 19 — recorded point-in-time state
+TN: spec               # category 19 — specification document
+TN: standalone         # category 19 — self-contained execution mode
+TN: status             # category 19 — item lifecycle state value
+TN: subagent           # category 19 — delegated AI worker instance
+TN: subsystem          # category 6 — architectural component group
+TN: suffix             # category 19 — trailing identifier segment
+TN: symlink            # category 19 — symbolic filesystem link
+TN: syntax             # category 19 — formal grammar rules
+TN: tag                # category 19 — metadata label or in-code marker
+TN: taxonomy           # category 19 — structured domain classification
+TN: template           # category 19 — reusable starter document
+TN: token              # category 19 — lexical or context unit
+TN: toolchain          # category 19 — integrated set of development tools
+TN: traceability       # category 19 — linked engineering verification chain
+TN: trailer            # category 19 — structured commit footer line
+TN: tree               # category 19 — hierarchical directory structure
+TN: uncertainty        # category 19 — recorded unverified project unknown
+TN: venv               # category 19 — Python virtual environment
+TN: versioning         # category 19 — structured release numbering scheme
+TN: workflow           # category 19 — ordered sequence of project phases
+TN: yaml               # category 19 — YAML Ain't Markup Language
+TV: archive            # category 2c — move completed record to history
+TV: bootstrap          # category 2c — initialize a new repository
+TV: build (builds, built) # category 2c — compile or generate build artifacts
+TV: commit (commits, committed) # category 2c — record staged changes in git
+TV: configure          # category 2c — prepare build or tool parameters
+TV: delegate           # category 2c — assign execution to a subagent
+TV: derive             # category 2c — link a requirement to its parent
+TV: export             # category 2c — write model or review data to a file
+TV: format (formats, formatted) # category 2c — apply source formatting rules
+TV: freeze (freezes, froze) # category 2c — lock review state before expansion
+TV: generate           # category 2c — create output artifacts automatically
+TV: govern             # category 2c — constrain architecture or decisions
+TV: import             # category 2c — load external data or documents
+TV: lint               # category 2c — run static analysis checks
+TV: merge              # category 2c — combine branches or file sections
+TV: pack               # category 2c — wrap prose lines greedily
+TV: parse              # category 2c — analyze structured text syntax
+TV: pin (pins, pinned) # category 2c — fix a dependency version
+TV: push               # category 2c — upload commits to a remote repository
+TV: refactor           # category 2c — restructure code per approved spec
+TV: refine             # category 2c — elaborate a design element
+TV: regenerate         # category 2c — rebuild a review app with preserved state
+TV: render             # category 2c — produce formatted output views
+TV: scan (scans, scanned) # category 2c — inspect files for tags or patterns
+TV: stage              # category 2c — add changes to the git index
+TV: supersede          # category 2c — replace an older decision record
+TV: sync               # category 2c — keep derived views aligned
+TV: trace              # category 2c — record a traceability relationship
+TV: validate           # category 2c — check data against formal rules
+TV: wrap (wraps, wrapped) # category 2c — break text lines at a column limit

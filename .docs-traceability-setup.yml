@@ -1,0 +1,46 @@
+# Copyright (c) 2026 Deniz Eren <deniz.eren@outlook.com>
+# SPDX-License-Identifier: MIT
+
+project:
+  name: "air"
+  repo_url: ""
+  domains:
+    - CORE
+    - SCHEMA
+    - APP
+    - EVOLUTION
+    - HANDOVER
+
+id:
+  style: number
+  digits: 4
+
+authoring:
+  primary_markup: myst
+  modal_verb: must
+
+model:
+  decision_types:
+    - adr
+    - bdr
+    - wdr
+  ver_method_tags:
+    - unit
+    - integration
+    - e2e
+    - analysis
+  test_file_patterns:
+    - "test_*"
+    - "*_test.*"
+    - "check_*"
+  code_tag_exclude: []
+
+build:
+  cmake_mode: subdirectory
+  python_manifest: requirements.txt
+  docs_auto_install: false
+  graphviz: auto
+
+checks:
+  file_headers: true
+  prose_packing: true

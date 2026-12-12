@@ -1,0 +1,51 @@
+# agent-scaffolding configuration.
+# Written by the agent-scaffolding agent skill. Commit this file.
+# After you change this file, apply the skill again in "apply" mode.
+
+skill_version: "0.4.0"
+
+project:
+  name: "air"
+  description: "Architectural and Implementation Review (AIR) agent skill for examining, understanding, and specifying software projects."
+  type: mixed               # software | documentation | mixed
+  languages: [python, html, css, javascript, cmake, markdown]
+  language_standard: "Python 3.11+"
+  platforms: [linux, cross-platform]
+  license: "MIT License"
+  license_file: "LICENSE.md"
+  copyright: "Copyright (c) 2026 Deniz Eren <deniz.eren@outlook.com>"
+
+operations:
+  commit_mode: autonomous   # autonomous | hitl
+  build_system: cmake
+  test_framework: pytest
+  linter: ruff
+  formatter: ruff
+  build_convention: out-of-source
+  dev_environment: native   # auto | native | containerized | none
+
+identity:
+  git_author_name: current_user
+  git_author_email: current_user
+
+modules:
+  dev_environment: true
+  build_agents: true
+  tool_configs: true
+  boilerplate: false
+  copyright: true
+  agent_platforms: []
+
+specs:
+  commits: true
+  semver: true
+  skills: true
+
+exclude_paths: [docs/records/bootstrap]
+
+pre_existing_documents:
+  - label: Inception Prompt
+    source: docs/records/bootstrap/inception-prompt.md
+    destination: docs/records/bootstrap/inception-prompt.md
+    policy: immutable
+    notes: Original bootstrap specification for the AIR agent skill.
