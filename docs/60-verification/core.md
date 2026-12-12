@@ -1,0 +1,46 @@
+# Verification — CORE
+
+Domain `CORE`: Verification items for the AIR core skill layout and repository
+traceability checks.
+
+```{ver} Verify repository traceability build and audit
+:id: VER_CORE_0001
+:status: active
+:tags: integration
+:verifies: SYS_CORE_0002
+
+CTest target `docs.audit` runs `tools/traceability/check_needs_audit.py` on the
+exported `needs.json` model to verify {need}`SYS_CORE_0002`.
+```
+
+```{ver} Verify traceability model audit rules
+:id: VER_CORE_0002
+:status: active
+:tags: unit
+:verifies: SWR_CORE_0002
+
+`CheckNeedsAuditTests` in `tests/traceability/test_check_needs_audit.py`
+validates link symmetry, link matrix rules, and filename checks for
+{need}`SWR_CORE_0002`.
+```
+
+```{ver} Verify in-code need tag scanner
+:id: VER_CORE_0003
+:status: active
+:tags: unit
+:verifies: SWR_CORE_0003
+
+`TagScanTests` in `tests/traceability/test_tag_scan.py` validates
+comment-anchored `need::` extraction and test file detection for
+{need}`SWR_CORE_0003`.
+```
+
+```{ver} Verify AIR modular skill architecture
+:id: VER_CORE_0004
+:status: active
+:tags: analysis
+:verifies: SYS_CORE_0001, SWR_CORE_0001
+
+Architecture review confirms that the AIR skill entry point and modular
+reference layout satisfy {need}`SYS_CORE_0001` and {need}`SWR_CORE_0001`.
+```

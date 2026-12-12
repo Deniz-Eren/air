@@ -1,0 +1,14 @@
+# Architecture — SCHEMA
+
+Domain `SCHEMA`: Structural architecture for the canonical AIR YAML data model
+and schema validator.
+
+```{arc} AIR YAML data model and validator
+:id: ARC_SCHEMA_0001
+:status: active
+:satisfies: SYS_SCHEMA_0001, SWR_SCHEMA_0001
+:traces: ADR_0004
+
+This subsystem defines the independently versioned AIR YAML review specification
+and its JSON Schema validation tooling for {need}`SYS_SCHEMA_0001`.
+```

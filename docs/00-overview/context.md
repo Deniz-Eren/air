@@ -1,0 +1,63 @@
+# System Context
+
+`air` is the repository for the Architectural and Implementation Review (AIR)
+agent skill. AIR examines existing software repositories in read-only mode,
+assesses their architecture independently, and generates an offline HTML review
+application from a canonical YAML specification.
+
+## External Actors
+
+- **Human project owner:** Reviews the discovered architecture in the generated
+  HTML application, approves decisions, and submits expansion requests.
+- **Review AI agent:** Runs reconnaissance, independent architectural
+  assessment, questionnaire generation, and review regeneration.
+- **Refactoring AI agent:** Reads the approved AIR YAML specification, prepares
+  an implementation plan, and refactors the target repository.
+- **Target software repository:** Supplies source code, configuration, tests,
+  and documentation for examination.
+
+## Repository Layout
+
+The repository separates governance, traceability documentation, Sphinx build
+configuration, automation scripts, and tests:
+
+```text
+air/
+├── AGENTS.md
+├── CHANGELOG.md
+├── CMakeLists.txt
+├── LICENSE.md
+├── README.md
+├── .agent-scaffolding.yml
+├── .docs-traceability-setup.yml
+├── .editorconfig
+├── .agents/skills -> ../docs/skills
+├── config/sphinx/
+├── docs/
+│   ├── 00-overview/
+│   ├── 10-product/
+│   ├── 20-system/
+│   ├── 30-architecture/
+│   ├── 40-interfaces/
+│   ├── 50-components/
+│   ├── 60-verification/
+│   ├── records/
+│   ├── agents/
+│   └── skills/
+├── scripts/
+├── tests/traceability/
+└── tools/traceability/
+```
+
+## Integration Points
+
+- **Pre-existing bootstrap record:**
+  `docs/records/bootstrap/inception-prompt.md` holds the immutable inception
+  brief for AIR.
+- **Agent skill discovery:** `.agents/skills` links to `docs/skills/` for
+  project-local workflow skills.
+- **Traceability build:** `CMakeLists.txt` and `docs/CMakeLists.txt` run Sphinx
+  HTML builds, JSON model exports, and CTest checks into `build/docs/`.
+- **Build and format automation:** `docs/agents/build.md` and
+  `docs/agents/format-validator.md` delegate checks to `scripts/build-agent.sh`
+  and `scripts/formatter-agent.sh`.
