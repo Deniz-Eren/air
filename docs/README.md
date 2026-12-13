@@ -6,7 +6,7 @@ Sphinx build does not include this file.
 ## Layout and Model
 
 This layout organizes documents by abstraction level from `00-overview/` through
-`60-verification/`, plus project records in `records/`. Write each item one time
+`70-validation/`, plus project records in `records/`. Write each item one time
 as a Sphinx-Needs directive with a permanent ID, one status, and forward links
 only. Sphinx-Needs calculates all back-links, indexes, and coverage views.
 

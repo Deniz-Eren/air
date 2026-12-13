@@ -21,6 +21,10 @@ Changelog](https://keepachangelog.com).
 
 ### Added
 
+- Validation layer (`docs/70-validation/air/index.md`), target-project template
+  (`assets/templates/validation-air-index.md`), `ADR_0007`, `SWR_SCHEMA_0003`,
+  and `SWR_APP_0003` mandating `docs/70-validation/air/` for canonical review
+  and approval YAML files and HTML application YAML outputs.
 - Strict cross-project schema enforcement (`additionalProperties: false` with
   explicit `extensions`), approval traceability (`decided_by`, `decided_at`,
   `approved_in_version`, `review.approval`, `commit_ref`, and sealed

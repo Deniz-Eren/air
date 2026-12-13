@@ -24,3 +24,14 @@ Schema strictness, unique IDs, referential integrity, approval traceability,
 freeze seals, and answer preservation for {need}`SWR_SCHEMA_0001` and
 {need}`SWR_SCHEMA_0002`.
 ```
+
+```{ver} Verify docs/70-validation/air/ YAML storage layout
+:id: VER_SCHEMA_0003
+:status: active
+:tags: analysis
+:verifies: SWR_SCHEMA_0003
+
+Design analysis confirms that `docs/70-validation/air/index.md` exists in `air`,
+`assets/templates/validation-air-index.md` exists for target projects, and the
+schema reference mandates `docs/70-validation/air/` for {need}`SWR_SCHEMA_0003`.
+```

@@ -1,8 +1,12 @@
 # AIR YAML Specification (Schema v1.0.0)
 
 The canonical AIR Review YAML file is the single source of truth for each AIR
-review. AIR generates the disposable HTML review pages in `build/air/` of the
-target project directly from this YAML file.
+review. Each target project keeps its AIR review and approval YAML files in
+`docs/70-validation/air/`. That folder also contains
+`docs/70-validation/air/index.md` to explain the YAML files and name the `air`
+skill. AIR generates the disposable HTML review pages in `build/air/` of the
+target project and directs HTML YAML exports back into
+`docs/70-validation/air/`.
 
 The machine-readable JSON Schema (Draft 2020-12) is in
 [air-review.schema.json](../assets/schemas/air-review.schema.json). A complete

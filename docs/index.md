@@ -14,6 +14,8 @@ decisions through verification and records.
 - [Components](50-components/index.md): White-box component specifications.
 - [Verification](60-verification/index.md): Verification items, traceability
   coverage tables, and code trace.
+- [Validation](70-validation/index.md): Enduring human validation and AIR
+  review/approval YAML records.
 - [Records](records/index.md): Conventions, tasks, roadmap, and history.
 
 ```{toctree}
@@ -27,5 +29,6 @@ decisions through verification and records.
 40-interfaces/index
 50-components/index
 60-verification/index
+70-validation/index
 records/index
 ```

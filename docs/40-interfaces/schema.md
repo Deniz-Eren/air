@@ -6,9 +6,10 @@ Domain `SCHEMA`: Canonical AIR YAML specification and JSON Schema contract.
 :id: ICD_SCHEMA_0001
 :status: active
 :refines: ARC_SCHEMA_0001
-:satisfies: SWR_SCHEMA_0001, SWR_SCHEMA_0002
+:satisfies: SWR_SCHEMA_0001, SWR_SCHEMA_0002, SWR_SCHEMA_0003
 
-This interface defines the versioned YAML document structure, decision states,
+This interface specifies the versioned YAML document stored in
+`docs/70-validation/air/`, including decision states, approval metadata,
 evidence confidence values, and uncertainty register fields for
-{need}`ARC_SCHEMA_0001` to satisfy {need}`SWR_SCHEMA_0001`.
+{need}`ARC_SCHEMA_0001`.
 ```

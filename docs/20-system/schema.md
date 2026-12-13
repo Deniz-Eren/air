@@ -32,3 +32,15 @@ AIR must reject unlisted core fields across projects for
 `approved_in_version`, `commit_ref`, and verified `content_sha256` digests on
 frozen or approved reviews.
 ```
+
+```{swr} Store canonical review YAML and index in docs/70-validation/air/
+:id: SWR_SCHEMA_0003
+:status: active
+:derives: SYS_SCHEMA_0001
+:traces: ADR_0007
+
+AIR must make `docs/70-validation/air/` and `docs/70-validation/air/index.md` in
+each target project for {need}`SYS_SCHEMA_0001`. All canonical AIR review and
+approval YAML files must stay in `docs/70-validation/air/`. The `index.md` file
+must tell what the YAML files hold and name the `air` skill.
+```

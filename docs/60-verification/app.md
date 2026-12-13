@@ -24,3 +24,14 @@ Design analysis verifies that HTML review generation writes all disposable
 review pages and browser assets into `build/air/` of the target project for
 {need}`SWR_APP_0002`.
 ```
+
+```{ver} Verify HTML YAML output targeting docs/70-validation/air/
+:id: VER_APP_0003
+:status: active
+:tags: analysis
+:verifies: SWR_APP_0003
+
+Design analysis verifies that the HTML review application contract directs YAML
+outputs into `docs/70-validation/air/` of the target project for
+{need}`SWR_APP_0003`.
+```

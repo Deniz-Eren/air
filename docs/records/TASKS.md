@@ -26,23 +26,26 @@ normative model through `:traces:`.
 ```{task} Write AIR skill instructions and taxonomy
 :id: TSK_0003
 :status: open
-:traces: SYS_CORE_0001, SWR_CORE_0001
+:traces: SYS_CORE_0001, SWR_CORE_0001, SWR_SCHEMA_0003, ADR_0007
 
-Make the primary AIR skill entry point and modular workflow references. Add the
-extensible domain taxonomy for {need}`SYS_CORE_0001` and {need}`SWR_CORE_0001`.
+Make the primary AIR skill entry point and modular workflow references.
+Stipulate target `docs/70-validation/air/` creation and add the domain taxonomy
+for {need}`SYS_CORE_0001`, {need}`SWR_CORE_0001`, and {need}`SWR_SCHEMA_0003`.
 ```
 
 ### TSK_0004 — Make interactive offline HTML review application templates
 
 ```{task} Make interactive offline HTML review application templates
-:id: TSK_0004
-:status: open
-:traces: SYS_APP_0001, SWR_APP_0001, SWR_APP_0002, ADR_0005
+---
+id: TSK_0004
+status: open
+traces: >-
+  SYS_APP_0001, SWR_APP_0001, SWR_APP_0002, SWR_APP_0003, ADR_0005, ADR_0007
+---
 
-Make the HTML5, CSS, and vanilla JavaScript templates with Mermaid diagrams,
-output to `build/air/`. Support autosave, preselection, dashboard views, and
-YAML export for {need}`SYS_APP_0001`, {need}`SWR_APP_0001`, and
-{need}`SWR_APP_0002`.
+Make HTML5, CSS, and vanilla JavaScript templates in `build/air/` with Mermaid
+diagrams. Target `docs/70-validation/air/` for YAML outputs and support
+autosave, preselection, and dashboard views for {need}`SYS_APP_0001`.
 ```
 
 ### TSK_0005 — Make review evolution and regeneration workflow

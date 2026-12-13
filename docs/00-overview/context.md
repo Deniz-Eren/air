@@ -2,8 +2,9 @@
 
 `air` is the repository for the Architectural and Implementation Review (AIR)
 agent skill. AIR examines target software repositories in read-only mode and
-assesses their architecture independently. It generates offline HTML review
-pages in `build/air/` of the target project from a canonical YAML specification.
+assesses their architecture independently. It stores canonical review and
+approval YAML files in `docs/70-validation/air/` and generates disposable HTML
+review pages in `build/air/` of the target project.
 
 ## External Actors
 
@@ -34,7 +35,8 @@ air/
 ├── .agents/skills -> ../docs/skills
 ├── assets/
 │   ├── examples/
-│   └── schemas/
+│   ├── schemas/
+│   └── templates/
 ├── config/sphinx/
 ├── docs/
 │   ├── 00-overview/
@@ -44,6 +46,8 @@ air/
 │   ├── 40-interfaces/
 │   ├── 50-components/
 │   ├── 60-verification/
+│   ├── 70-validation/
+│   │   └── air/
 │   ├── records/
 │   ├── agents/
 │   └── skills/

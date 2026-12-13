@@ -6,8 +6,8 @@ and schema validator.
 ```{arc} AIR YAML data model and validator
 :id: ARC_SCHEMA_0001
 :status: active
-:satisfies: SYS_SCHEMA_0001, SWR_SCHEMA_0001, SWR_SCHEMA_0002
-:traces: ADR_0004, ADR_0006
+:satisfies: SYS_SCHEMA_0001, SWR_SCHEMA_0001, SWR_SCHEMA_0002, SWR_SCHEMA_0003
+:traces: ADR_0004, ADR_0006, ADR_0007
 
 This subsystem defines the independently versioned AIR YAML review specification
 and its JSON Schema validation tooling for {need}`SYS_SCHEMA_0001`.
