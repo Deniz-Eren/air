@@ -20,3 +20,15 @@ AIR must validate review YAML files against a versioned JSON Schema and check
 identifier uniqueness, referential integrity, and state rules for
 {need}`SYS_SCHEMA_0001`.
 ```
+
+```{swr} Enforce standardized schema and approval traceability across projects
+:id: SWR_SCHEMA_0002
+:status: active
+:derives: SYS_SCHEMA_0001
+:traces: ADR_0006
+
+AIR must reject unlisted core fields across projects for
+{need}`SYS_SCHEMA_0001`. It must require `decided_by`, `decided_at`,
+`approved_in_version`, `commit_ref`, and verified `content_sha256` digests on
+frozen or approved reviews.
+```

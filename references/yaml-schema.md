@@ -91,12 +91,42 @@ When `review.status` is `frozen`:
 When `review.status` is `approved` or `refactoring_handover.ready_for_handover`
 is `true`, no `pending` or `in_progress` expansion requests can remain.
 
+## Cross-Project Standardization
+
+Every object in `air-review.schema.json` uses `additionalProperties: false` so
+every target project emits the same field names and types. Project-specific
+custom data belongs only inside the optional `extensions` object on the root,
+`project`, `domains[]`, or `decisions[]`.
+
+## Approval Traceability
+
+AIR enforces auditable approval records directly in the JSON Schema and
+validator:
+
+- **Per-decision approval:** An `approved` decision requires an approvable
+  disposition (`accept_existing`, `change_to_option`, `custom_solution`, or
+  `not_applicable`), non-empty `decided_by`, ISO-8601 `decided_at`, and
+  `lifecycle.approved_in_version` present in `version_history`.
+- **Review-level approval:** A review with `review.status: approved` requires
+  `project.commit_ref`, `review.approval` (`approved_by`, `approved_at`, and
+  `approved_version` equal to `review.version`), zero open expansion requests,
+  and a verified `review.integrity.content_sha256` digest.
+- **Frozen review integrity:** A `frozen` review requires `frozen_at`, at least
+  one open expansion request, and a verified `content_sha256` digest.
+
 ## Validation Procedure
 
 Validate a review YAML file with `scripts/validate_review.py`:
 
 ```bash
 python3 scripts/validate_review.py path/to/air-review.yaml
+```
+
+Compute the canonical `content_sha256` digest before sealing a frozen or
+approved review:
+
+```bash
+python3 scripts/validate_review.py path/to/air-review.yaml --print-sha256
 ```
 
 Validate regeneration preservation against an earlier review version:

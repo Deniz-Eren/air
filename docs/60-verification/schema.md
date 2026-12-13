@@ -17,9 +17,10 @@ rules satisfy {need}`SYS_SCHEMA_0001` and {need}`SWR_SCHEMA_0001`.
 :id: VER_SCHEMA_0002
 :status: active
 :tags: unit
-:verifies: SWR_SCHEMA_0001
+:verifies: SWR_SCHEMA_0001, SWR_SCHEMA_0002
 
 `ValidateReviewTests` in `tests/schema/test_validate_review.py` verifies JSON
-Schema validation, unique IDs, referential integrity, disposition rules, freeze
-consistency, and answer preservation for {need}`SWR_SCHEMA_0001`.
+Schema strictness, unique IDs, referential integrity, approval traceability,
+freeze seals, and answer preservation for {need}`SWR_SCHEMA_0001` and
+{need}`SWR_SCHEMA_0002`.
 ```

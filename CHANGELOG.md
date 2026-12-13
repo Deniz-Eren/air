@@ -21,6 +21,10 @@ Changelog](https://keepachangelog.com).
 
 ### Added
 
+- Strict cross-project schema enforcement (`additionalProperties: false` with
+  explicit `extensions`), approval traceability (`decided_by`, `decided_at`,
+  `approved_in_version`, `review.approval`, `commit_ref`, and sealed
+  `content_sha256` digests), `--print-sha256`, and `SWR_SCHEMA_0002`.
 - AIR YAML specification v1.0.0 (`assets/schemas/air-review.schema.json`),
   schema reference (`references/yaml-schema.md`), realistic sample review
   (`assets/examples/sample-review.yaml`), validator

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://air-skill.local/schemas/air-review-1.0.0.schema.json",
   "title": "AIR Review YAML Specification",
-  "description": "Canonical versioned data contract for Architectural and Implementation Review (AIR) specifications.",
+  "description": "Standardized, versioned data contract for Architectural and Implementation Review (AIR) specifications with approval traceability.",
   "type": "object",
   "required": [
     "schema_version",
@@ -16,11 +16,100 @@
     "version_history"
   ],
   "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "review": {
+            "properties": {
+              "status": { "const": "frozen" }
+            },
+            "required": ["status"]
+          }
+        },
+        "required": ["review"]
+      },
+      "then": {
+        "properties": {
+          "review": {
+            "required": ["integrity"],
+            "properties": {
+              "integrity": {
+                "required": ["content_sha256"],
+                "properties": {
+                  "content_sha256": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$"
+                  }
+                }
+              }
+            }
+          },
+          "review_evolution": {
+            "required": ["status", "frozen_at"],
+            "properties": {
+              "status": { "const": "frozen" },
+              "frozen_at": { "type": "string", "format": "date-time" }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "review": {
+            "properties": {
+              "status": { "const": "approved" }
+            },
+            "required": ["status"]
+          }
+        },
+        "required": ["review"]
+      },
+      "then": {
+        "properties": {
+          "project": {
+            "required": ["commit_ref"],
+            "properties": {
+              "commit_ref": { "type": "string", "minLength": 1 }
+            }
+          },
+          "review": {
+            "required": ["approval", "integrity"],
+            "properties": {
+              "approval": {
+                "type": "object",
+                "required": ["approved_by", "approved_at", "approved_version"],
+                "properties": {
+                  "approved_by": { "type": "string", "minLength": 1 },
+                  "approved_at": { "type": "string", "format": "date-time" },
+                  "approved_version": {
+                    "type": "string",
+                    "pattern": "^[0-9]+\\.[0-9]+(\\.[0-9]+)?$"
+                  }
+                }
+              },
+              "integrity": {
+                "required": ["content_sha256"],
+                "properties": {
+                  "content_sha256": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
   "properties": {
     "schema_version": {
       "type": "string",
-      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$",
-      "description": "Semantic version of the AIR YAML schema (for example 1.0.0)."
+      "pattern": "^1\\.[0-9]+\\.[0-9]+$",
+      "description": "Semantic version of the AIR YAML schema (1.x.y)."
     },
     "skill_version": {
       "type": "string",
@@ -61,6 +150,26 @@
         "reviewer": {
           "type": ["string", "null"]
         },
+        "approval": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "properties": {
+            "approved_by": {
+              "type": ["string", "null"]
+            },
+            "approved_at": {
+              "type": ["string", "null"],
+              "format": "date-time"
+            },
+            "approved_version": {
+              "type": ["string", "null"],
+              "pattern": "^[0-9]+\\.[0-9]+(\\.[0-9]+)?$"
+            },
+            "approval_note": {
+              "type": ["string", "null"]
+            }
+          }
+        },
         "integrity": {
           "type": "object",
           "additionalProperties": false,
@@ -79,8 +188,15 @@
     },
     "project": {
       "type": "object",
-      "required": ["name", "description", "repository_path", "languages", "type"],
-      "additionalProperties": true,
+      "required": [
+        "name",
+        "description",
+        "repository_path",
+        "commit_ref",
+        "languages",
+        "type"
+      ],
+      "additionalProperties": false,
       "properties": {
         "name": {
           "type": "string",
@@ -116,6 +232,10 @@
           "items": {
             "$ref": "#/$defs/diagram"
           }
+        },
+        "extensions": {
+          "type": "object",
+          "description": "Optional project-specific metadata outside core fields."
         }
       }
     },
@@ -156,7 +276,7 @@
     },
     "extensions": {
       "type": "object",
-      "description": "Optional project-specific custom metadata."
+      "description": "Optional project-specific custom data outside core fields."
     }
   },
   "$defs": {
@@ -292,7 +412,32 @@
     "domain": {
       "type": "object",
       "required": ["id", "title", "description", "applicable", "sections"],
-      "additionalProperties": true,
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": { "applicable": { "const": false } },
+            "required": ["applicable"]
+          },
+          "then": {
+            "required": ["not_applicable_reason"],
+            "properties": {
+              "not_applicable_reason": { "type": "string", "minLength": 1 }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": { "applicable": { "const": true } },
+            "required": ["applicable"]
+          },
+          "then": {
+            "properties": {
+              "sections": { "minItems": 1 }
+            }
+          }
+        }
+      ],
       "properties": {
         "id": {
           "type": "string",
@@ -323,6 +468,10 @@
           "items": {
             "$ref": "#/$defs/knowledge_check"
           }
+        },
+        "extensions": {
+          "type": "object",
+          "description": "Optional project-specific domain metadata."
         }
       }
     },
@@ -445,7 +594,148 @@
         "relationships",
         "lifecycle"
       ],
-      "additionalProperties": true,
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "confidence": { "enum": ["verified", "documented"] }
+            },
+            "required": ["confidence"]
+          },
+          "then": {
+            "properties": {
+              "evidence": { "minItems": 1 }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "human_decision": {
+                "properties": {
+                  "disposition": { "const": "change_to_option" }
+                },
+                "required": ["disposition"]
+              }
+            },
+            "required": ["human_decision"]
+          },
+          "then": {
+            "properties": {
+              "human_decision": {
+                "properties": {
+                  "selected_option_id": { "type": "string", "minLength": 1 }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "human_decision": {
+                "properties": {
+                  "disposition": { "const": "custom_solution" }
+                },
+                "required": ["disposition"]
+              }
+            },
+            "required": ["human_decision"]
+          },
+          "then": {
+            "properties": {
+              "human_decision": {
+                "properties": {
+                  "custom_solution": { "type": "string", "minLength": 1 }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "lifecycle": {
+                "properties": {
+                  "approval_status": { "const": "approved" }
+                },
+                "required": ["approval_status"]
+              }
+            },
+            "required": ["lifecycle"]
+          },
+          "then": {
+            "properties": {
+              "human_decision": {
+                "required": ["disposition", "decided_by", "decided_at"],
+                "properties": {
+                  "disposition": {
+                    "enum": [
+                      "accept_existing",
+                      "change_to_option",
+                      "custom_solution",
+                      "not_applicable"
+                    ]
+                  },
+                  "decided_by": { "type": "string", "minLength": 1 },
+                  "decided_at": { "type": "string", "format": "date-time" }
+                }
+              },
+              "lifecycle": {
+                "required": ["approved_in_version"],
+                "properties": {
+                  "approved_in_version": {
+                    "type": "string",
+                    "pattern": "^[0-9]+\\.[0-9]+(\\.[0-9]+)?$"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "anyOf": [
+              {
+                "properties": {
+                  "lifecycle": {
+                    "properties": {
+                      "review_status": { "const": "superseded" }
+                    },
+                    "required": ["review_status"]
+                  }
+                },
+                "required": ["lifecycle"]
+              },
+              {
+                "properties": {
+                  "lifecycle": {
+                    "properties": {
+                      "approval_status": { "const": "superseded" }
+                    },
+                    "required": ["approval_status"]
+                  }
+                },
+                "required": ["lifecycle"]
+              }
+            ]
+          },
+          "then": {
+            "properties": {
+              "lifecycle": {
+                "required": ["superseded_by"],
+                "properties": {
+                  "superseded_by": {
+                    "type": "string",
+                    "pattern": "^[A-Z][A-Z0-9_-]{2,48}$"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ],
       "properties": {
         "id": {
           "type": "string",
@@ -574,7 +864,9 @@
             "selected_option_id",
             "custom_solution",
             "free_text",
-            "additional_requirements"
+            "additional_requirements",
+            "decided_by",
+            "decided_at"
           ],
           "additionalProperties": false,
           "properties": {
@@ -604,6 +896,9 @@
               "items": {
                 "type": "string"
               }
+            },
+            "decided_by": {
+              "type": ["string", "null"]
             },
             "decided_at": {
               "type": ["string", "null"],
@@ -662,6 +957,7 @@
           "required": [
             "review_status",
             "approval_status",
+            "approved_in_version",
             "introduced_in_version",
             "last_modified_in_version"
           ],
@@ -687,6 +983,10 @@
                 "superseded"
               ]
             },
+            "approved_in_version": {
+              "type": ["string", "null"],
+              "pattern": "^[0-9]+\\.[0-9]+(\\.[0-9]+)?$"
+            },
             "superseded_by": {
               "type": ["string", "null"]
             },
@@ -699,6 +999,10 @@
               "pattern": "^[0-9]+\\.[0-9]+(\\.[0-9]+)?$"
             }
           }
+        },
+        "extensions": {
+          "type": "object",
+          "description": "Optional project-specific decision metadata."
         }
       }
     },

@@ -7,7 +7,7 @@ validation and integrity checks.
 :id: COMP_SCHEMA_0001
 :status: active
 :refines: ARC_SCHEMA_0001, ICD_SCHEMA_0001
-:satisfies: SWR_SCHEMA_0001
+:satisfies: SWR_SCHEMA_0001, SWR_SCHEMA_0002
 :traces: ADR_0004, ADR_0006
 
 `scripts/validate_review.py` validates AIR Review YAML files against

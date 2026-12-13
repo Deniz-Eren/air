@@ -357,6 +357,20 @@ def _check_human_decision(
             )
         )
 
+    if disp == "accept_existing":
+        curr_opt = dec["current_implementation"].get("option_id")
+        if curr_opt is not None and sel != curr_opt:
+            findings.append(
+                ValidationFinding(
+                    f"{loc}.human_decision.selected_option_id",
+                    "accept_existing_option_mismatch",
+                    (
+                        f"Decision '{did}' accepts existing option "
+                        f"'{curr_opt}' but selected '{sel}'."
+                    ),
+                )
+            )
+
     if disp == "change_to_option" and not sel:
         findings.append(
             ValidationFinding(
@@ -540,6 +554,43 @@ def _check_uncertainties_and_evolution(
                     "Approved or handover-ready review must contain decisions.",
                 )
             )
+        commit_ref = data.get("project", {}).get("commit_ref")
+        if not (isinstance(commit_ref, str) and commit_ref.strip()):
+            findings.append(
+                ValidationFinding(
+                    "project.commit_ref",
+                    "missing_commit_ref",
+                    "Approved or handover-ready review requires a non-empty "
+                    "project.commit_ref.",
+                )
+            )
+        integrity_hash = (
+            data.get("review", {}).get("integrity", {}).get("content_sha256")
+        )
+        if not integrity_hash:
+            findings.append(
+                ValidationFinding(
+                    "review.integrity.content_sha256",
+                    "missing_integrity_hash",
+                    "Approved or handover-ready review requires a verified "
+                    "content_sha256 digest.",
+                )
+            )
+
+    if rev_status == "approved":
+        approval = data["review"].get("approval") or {}
+        app_ver = approval.get("approved_version")
+        if app_ver != data["review"]["version"]:
+            findings.append(
+                ValidationFinding(
+                    "review.approval.approved_version",
+                    "approved_version_mismatch",
+                    (
+                        f"Approved version '{app_ver}' must match current "
+                        f"review version '{data['review']['version']}'."
+                    ),
+                )
+            )
 
     imp = data.get("implementation_verification", {})
     for idx, rec in enumerate(imp.get("conformance_records", [])):
@@ -573,18 +624,66 @@ def _check_integrity_and_history(
             )
 
     history = data.get("version_history", [])
-    versions = [entry["version"] for entry in history]
-    if data["review"]["version"] not in versions:
+    versions: list[str] = []
+    seen_versions: set[str] = set()
+    prev_tuple: tuple[int, ...] | None = None
+    for idx, entry in enumerate(history):
+        ver = entry["version"]
+        ver_tuple = _parse_version_tuple(ver)
+        if ver in seen_versions:
+            findings.append(
+                ValidationFinding(
+                    f"version_history[{idx}].version",
+                    "duplicate_version_history",
+                    f"Duplicate version '{ver}' in version_history.",
+                )
+            )
+        elif prev_tuple is not None and ver_tuple <= prev_tuple:
+            findings.append(
+                ValidationFinding(
+                    f"version_history[{idx}].version",
+                    "unordered_version_history",
+                    f"Version '{ver}' in version_history is not strictly "
+                    "increasing.",
+                )
+            )
+        seen_versions.add(ver)
+        versions.append(ver)
+        prev_tuple = ver_tuple
+
+    current_ver = data["review"]["version"]
+    if not versions or versions[-1] != current_ver:
         findings.append(
             ValidationFinding(
                 "version_history",
                 "missing_current_version",
                 (
-                    f"Current review version '{data['review']['version']}' is "
-                    "not listed in version_history."
+                    f"Latest version_history entry must match current review "
+                    f"version '{current_ver}'."
                 ),
             )
         )
+
+    for idx, dec in enumerate(data.get("decisions", [])):
+        did = dec["id"]
+        lc = dec["lifecycle"]
+        for field in (
+            "introduced_in_version",
+            "last_modified_in_version",
+            "approved_in_version",
+        ):
+            val = lc.get(field)
+            if val is not None and val not in seen_versions:
+                findings.append(
+                    ValidationFinding(
+                        f"decisions[{idx}].lifecycle.{field}",
+                        "unknown_version_ref",
+                        (
+                            f"Decision '{did}' {field} '{val}' is not in "
+                            "version_history."
+                        ),
+                    )
+                )
 
 
 def validate_transition(
@@ -720,10 +819,20 @@ def main(argv: list[str] | None = None) -> int:
         dest="as_json",
         help="Emit validation report as JSON.",
     )
+    parser.add_argument(
+        "--print-sha256",
+        action="store_true",
+        help="Print canonical content_sha256 digest and exit.",
+    )
     args = parser.parse_args(argv)
 
     try:
         data = _load_yaml(args.review_yaml)
+        if args.print_sha256:
+            if not isinstance(data, dict):
+                raise ValueError("Review YAML root must be a mapping.")
+            print(compute_content_sha256(data))
+            return 0
         prev_data = _load_yaml(args.previous) if args.previous else None
         findings = validate_review_data(
             data,
