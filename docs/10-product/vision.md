@@ -5,8 +5,8 @@
 `air` supplies the Architectural and Implementation Review (AIR) agent skill.
 AIR helps human project owners understand software repositories built with heavy
 AI assistance. The skill examines the current architecture and shows design
-choices in an interactive HTML review application. It records human decisions in
-YAML and produces an authoritative specification for refactoring.
+choices in an interactive HTML application for reviews. It records human
+decisions in YAML and produces an authoritative specification for refactoring.
 
 ## Guiding Principles
 
@@ -22,7 +22,7 @@ YAML and produces an authoritative specification for refactoring.
 - **Educational clarity:** Show concepts, trade-offs, consequences, and system
   behavior with project-specific Mermaid diagrams.
 - **Iterative discovery:** Treat review expansion, freeze, handover, and
-  regeneration as a primary workflow without losing earlier answers.
+  regeneration as a primary workflow and keep earlier answers.
 - **YAML as source of truth:** Generate the disposable HTML application from the
   canonical YAML specification.
 - **Portable operation:** Support single-agent operation across coding platforms

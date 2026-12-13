@@ -9,8 +9,8 @@ Schema validator.
 :tags: analysis
 :verifies: SYS_SCHEMA_0001, SWR_SCHEMA_0001
 
-Schema design review verifies that the planned AIR YAML contract and JSON Schema
-rules satisfy {need}`SYS_SCHEMA_0001` and {need}`SWR_SCHEMA_0001`.
+Schema design review verifies that the planned YAML contract for AIR and JSON
+Schema rules satisfy {need}`SYS_SCHEMA_0001` and {need}`SWR_SCHEMA_0001`.
 ```
 
 ```{ver} Verify AIR YAML schema and integrity validator

@@ -77,7 +77,7 @@ domains:
         description: "Storage schemas, serialization, and validation."
 
   - id: "execution_behaviour"
-    title: "Execution and Operational Behaviour"
+    title: "Execution and Operational Behavior"
     description: "Startup, shutdown, scheduling, async flows, diagnostics."
     applicable: true
     sections:

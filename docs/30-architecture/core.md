@@ -10,5 +10,5 @@ repository traceability toolchain.
 :traces: ADR_0001, ADR_0002, ADR_0004
 
 This subsystem pairs the modular AIR agent skill layout ({need}`SYS_CORE_0001`)
-with the Sphinx-Needs and CTest traceability build ({need}`SYS_CORE_0002`).
+with the Sphinx-Needs and CTest traceability toolchain ({need}`SYS_CORE_0002`).
 ```

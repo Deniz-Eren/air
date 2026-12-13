@@ -1,9 +1,9 @@
 # Verification — CORE
 
-Domain `CORE`: Verification items for the AIR core skill layout and repository
-traceability checks.
+Domain `CORE`: Verification items for the core layout of the AIR skill and
+repository traceability checks.
 
-```{ver} Verify repository traceability build and audit
+```{ver} Verify repository traceability compilation and audit
 :id: VER_CORE_0001
 :status: active
 :tags: integration
@@ -41,7 +41,7 @@ comment-anchored `need::` extraction and test file detection for
 :tags: analysis
 :verifies: SYS_CORE_0001, SWR_CORE_0001
 
-Architecture review confirms that the AIR skill entry point and modular
+Architecture review confirms that the entry point of the AIR skill and modular
 reference layout satisfy {need}`SYS_CORE_0001` and {need}`SWR_CORE_0001`.
 ```
 

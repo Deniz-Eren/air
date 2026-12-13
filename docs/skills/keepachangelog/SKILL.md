@@ -24,9 +24,8 @@ its users. The format uses [Keep a Changelog](https://keepachangelog.com).
 ## Procedure
 
 1. Add each important change at the top of its category in `## [Unreleased]`.
-   Write one complete sentence with a period for users, not a raw git log.
+   Write one full sentence with a period for users, not a raw git log.
 2. For a release, change `## [Unreleased]` to `## [VERSION] - YYYY-MM-DD`, then
    add an empty `## [Unreleased]` section above it.
-3. Follow [Semantic Versioning](../git/references/semver.md) for version
-   numbers.
+3. Obey [Semantic Versioning](../git/references/semver.md) for version numbers.
 4. Group related commits into one clear user-facing entry.

@@ -71,10 +71,28 @@ class SkillStructureTests(unittest.TestCase):
         self.assertIn("docs/70-validation/air/", body)
         self.assertIn("build/air/", body)
 
+        # Verify metadata versions match starter template and sample review
+        meta = fm["metadata"]
+        starter = yaml.safe_load(
+            (ROOT / "assets/templates/questionnaire-starter.yaml").read_text(
+                encoding="utf-8"
+            )
+        )
+        sample = yaml.safe_load(
+            (ROOT / "assets/examples/sample-review.yaml").read_text(
+                encoding="utf-8"
+            )
+        )
+        self.assertEqual(meta["schema_version"], starter["schema_version"])
+        self.assertEqual(meta["schema_version"], sample["schema_version"])
+        self.assertEqual(meta["version"], starter["skill_version"])
+        self.assertEqual(meta["version"], sample["skill_version"])
+
     def test_skill_and_reference_links_resolve(self) -> None:
         files = [ROOT / "SKILL.md", *sorted((ROOT / "references").glob("*.md"))]
         self.assertGreaterEqual(len(files), 6)
         link_re = re.compile(r"\]\(([^) ]+)\)")
+        skill_links: set[str] = set()
         for md_file in files:
             body = _strip_fences(md_file.read_text(encoding="utf-8"))
             for match in link_re.finditer(body):
@@ -88,14 +106,36 @@ class SkillStructureTests(unittest.TestCase):
                     resolved.exists(),
                     f"Broken link in {md_file.relative_to(ROOT)} -> {target}",
                 )
+                if md_file == ROOT / "SKILL.md":
+                    skill_links.add(str(resolved.relative_to(ROOT)))
 
-    def test_validation_index_template_names_air_skill(self) -> None:
-        tpl = ROOT / "assets" / "templates" / "validation-air-index.md"
-        self.assertTrue(tpl.is_file())
-        text = tpl.read_text(encoding="utf-8")
-        self.assertIn("docs/70-validation/air/", text)
-        self.assertIn("build/air/", text)
-        self.assertIn("`air`", text)
+        required_skill_links = {
+            "references/methodology.md",
+            "references/workflows.md",
+            "references/domain-taxonomy.md",
+            "references/questionnaire-design.md",
+            "references/yaml-schema.md",
+            "assets/schemas/air-review.schema.json",
+            "assets/templates/validation-air-index.md",
+            "assets/templates/questionnaire-starter.yaml",
+        }
+        self.assertTrue(
+            required_skill_links.issubset(skill_links),
+            f"Missing required links in SKILL.md: "
+            f"{sorted(required_skill_links - skill_links)}",
+        )
+
+    def test_validation_index_files_name_air_skill(self) -> None:
+        for rel in (
+            "assets/templates/validation-air-index.md",
+            "docs/70-validation/air/index.md",
+        ):
+            idx_path = ROOT / rel
+            self.assertTrue(idx_path.is_file(), f"Missing {rel}")
+            text = idx_path.read_text(encoding="utf-8")
+            self.assertIn("docs/70-validation/air/", text)
+            self.assertIn("build/air/", text)
+            self.assertIn("`air`", text)
 
     def test_questionnaire_starter_validates_with_all_baseline_domains(
         self,

@@ -4,7 +4,7 @@
 agent skill. AIR examines target software repositories in read-only mode and
 assesses their architecture independently. It stores canonical review and
 approval YAML files in `docs/70-validation/air/` and generates disposable HTML
-review pages in `build/air/` of the target project.
+pages for reviews in `build/air/` of the target project.
 
 ## External Actors
 
@@ -68,8 +68,10 @@ air/
   brief for AIR.
 - **Agent skill discovery:** `.agents/skills` links to `docs/skills/` for
   project-local workflow skills.
-- **Traceability build:** `CMakeLists.txt` and `docs/CMakeLists.txt` run Sphinx
-  HTML builds, JSON model exports, and CTest checks into `build/docs/`.
-- **Build and format automation:** `docs/agents/build.md` and
+- **Traceability targets:** `CMakeLists.txt` and `docs/CMakeLists.txt` run
+  Sphinx HTML generation, JSON model generation, and CTest checks into
+  `build/docs/`.
+- **Build, format, and review automation:** `docs/agents/build.md` and
   `docs/agents/format-validator.md` delegate checks to `scripts/build-agent.sh`
-  and `scripts/formatter-agent.sh`.
+  and `scripts/formatter-agent.sh`. `docs/agents/review.md` runs a fresh-context
+  read-only adversarial review before commits.

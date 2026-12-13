@@ -15,8 +15,10 @@
 from __future__ import annotations
 
 import argparse
+import datetime
 import hashlib
 import json
+import re
 import sys
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -38,6 +40,10 @@ APPROVABLE_DISPOSITIONS = frozenset(
     }
 )
 ACTIVE_EXPANSION_STATUSES = frozenset({"pending", "in_progress"})
+ISO_DATETIME_RE = re.compile(
+    r"^[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt][0-9]{2}:[0-9]{2}:[0-9]{2}"
+    r"(?:\.[0-9]+)?(?:[Zz]|[+-][0-9]{2}:[0-9]{2})$"
+)
 
 
 @dataclass(frozen=True)
@@ -49,18 +55,70 @@ class ValidationFinding:
     message: str
 
 
-def _parse_version_tuple(version: str) -> tuple[int, ...]:
-    return tuple(int(part) for part in version.split("."))
+def _parse_version_tuple(version: str) -> tuple[int, int, int]:
+    parts = [int(part) for part in version.split(".")]
+    return (parts[0], parts[1], parts[2] if len(parts) > 2 else 0)
+
+
+def _is_valid_iso_datetime(value: Any) -> bool:
+    if not isinstance(value, str) or not ISO_DATETIME_RE.fullmatch(value):
+        return False
+    norm = value[:-1] + "+00:00" if value.endswith(("Z", "z")) else value
+    try:
+        datetime.datetime.fromisoformat(norm)
+    except ValueError:
+        return False
+    return True
+
+
+def _check_datetime_field(
+    value: Any, location: str, findings: list[ValidationFinding]
+) -> None:
+    if value is not None and not _is_valid_iso_datetime(value):
+        findings.append(
+            ValidationFinding(
+                location,
+                "invalid_datetime",
+                f"Invalid ISO-8601 date-time string '{value}'.",
+            )
+        )
+
+
+def _has_non_json_types(obj: Any, path: str = "$") -> str | None:
+    if obj is None or isinstance(obj, (bool, int, float, str)):
+        return None
+    if isinstance(obj, list):
+        for idx, item in enumerate(obj):
+            bad = _has_non_json_types(item, f"{path}[{idx}]")
+            if bad is not None:
+                return bad
+        return None
+    if isinstance(obj, dict):
+        for key, val in obj.items():
+            if not isinstance(key, str):
+                return f"{path}.{key!r}"
+            bad = _has_non_json_types(val, f"{path}.{key}")
+            if bad is not None:
+                return bad
+        return None
+    return f"{path} ({type(obj).__name__})"
 
 
 def compute_content_sha256(review_data: dict[str, Any]) -> str:
-    """Compute canonical SHA-256 digest ignoring `review.integrity` hash."""
+    """Compute canonical SHA-256 digest ignoring `content_sha256` field."""
+    bad = _has_non_json_types(review_data)
+    if bad is not None:
+        raise ValueError(
+            f"Non-JSON-serializable YAML value at {bad}; quote timestamps."
+        )
     clone = json.loads(json.dumps(review_data, sort_keys=True))
     review_block = clone.get("review")
     if isinstance(review_block, dict):
         integrity = review_block.get("integrity")
         if isinstance(integrity, dict):
-            integrity["content_sha256"] = None
+            integrity.pop("content_sha256", None)
+            if not integrity:
+                review_block.pop("integrity", None)
     encoded = json.dumps(clone, sort_keys=True, separators=(",", ":")).encode(
         "utf-8"
     )
@@ -70,13 +128,28 @@ def compute_content_sha256(review_data: dict[str, Any]) -> str:
 def _validate_json_schema(
     data: Any, schema_path: Path
 ) -> list[ValidationFinding]:
+    bad = _has_non_json_types(data)
+    if bad is not None:
+        return [
+            ValidationFinding(
+                location=bad.split(" ", 1)[0],
+                code="schema_error",
+                message=(
+                    f"Non-JSON-serializable YAML value at {bad}; "
+                    "quote ISO-8601 timestamps as strings."
+                ),
+            )
+        ]
+
     schema = json.loads(schema_path.read_text(encoding="utf-8"))
     findings: list[ValidationFinding] = []
 
     try:
         import jsonschema_rs
 
-        validator = jsonschema_rs.Draft202012Validator(schema)
+        validator = jsonschema_rs.Draft202012Validator(
+            schema, validate_formats=True
+        )
         for err in validator.iter_errors(data):
             loc = ".".join(str(p) for p in err.instance_path) or "$"
             findings.append(
@@ -93,7 +166,10 @@ def _validate_json_schema(
     try:
         import jsonschema
 
-        validator = jsonschema.Draft202012Validator(schema)
+        validator = jsonschema.Draft202012Validator(
+            schema,
+            format_checker=jsonschema.Draft202012Validator.FORMAT_CHECKER,
+        )
         for err in validator.iter_errors(data):
             loc = ".".join(str(p) for p in err.absolute_path) or "$"
             findings.append(
@@ -110,10 +186,60 @@ def _validate_json_schema(
         ) from exc
 
 
+def _check_all_datetimes(
+    data: dict[str, Any], findings: list[ValidationFinding]
+) -> None:
+    rev = data["review"]
+    _check_datetime_field(rev.get("created_at"), "review.created_at", findings)
+    _check_datetime_field(rev.get("updated_at"), "review.updated_at", findings)
+    approval = rev.get("approval")
+    if isinstance(approval, dict):
+        _check_datetime_field(
+            approval.get("approved_at"), "review.approval.approved_at", findings
+        )
+    for idx, dec in enumerate(data.get("decisions", [])):
+        _check_datetime_field(
+            dec["human_decision"].get("decided_at"),
+            f"decisions[{idx}].human_decision.decided_at",
+            findings,
+        )
+    evo = data["review_evolution"]
+    _check_datetime_field(
+        evo.get("frozen_at"), "review_evolution.frozen_at", findings
+    )
+    for idx, req in enumerate(evo.get("expansion_requests", [])):
+        _check_datetime_field(
+            req.get("created_at"),
+            f"review_evolution.expansion_requests[{idx}].created_at",
+            findings,
+        )
+    for idx, ver in enumerate(data.get("version_history", [])):
+        _check_datetime_field(
+            ver.get("timestamp"),
+            f"version_history[{idx}].timestamp",
+            findings,
+        )
+    handover = data.get("refactoring_handover")
+    if isinstance(handover, dict):
+        _check_datetime_field(
+            handover.get("approved_at"),
+            "refactoring_handover.approved_at",
+            findings,
+        )
+    imp = data.get("implementation_verification")
+    if isinstance(imp, dict):
+        _check_datetime_field(
+            imp.get("verified_at"),
+            "implementation_verification.verified_at",
+            findings,
+        )
+
+
 def _check_domains(
     data: dict[str, Any], findings: list[ValidationFinding]
-) -> tuple[dict[str, set[str]], set[str]]:
+) -> tuple[dict[str, set[str]], dict[str, bool], set[str]]:
     domain_sections: dict[str, set[str]] = {}
+    domain_applicable: dict[str, bool] = {}
     kc_ids: set[str] = set()
     for idx, dom in enumerate(data.get("domains", [])):
         did = dom["id"]
@@ -137,9 +263,11 @@ def _check_domains(
                 )
             sec_ids.add(sid)
         domain_sections[did] = sec_ids
+        domain_applicable[did] = bool(dom.get("applicable", True))
 
-        if not dom.get("applicable", True) and not dom.get(
-            "not_applicable_reason"
+        if not domain_applicable[did] and not (
+            isinstance(dom.get("not_applicable_reason"), str)
+            and dom["not_applicable_reason"].strip()
         ):
             findings.append(
                 ValidationFinding(
@@ -160,15 +288,30 @@ def _check_domains(
                     )
                 )
             kc_ids.add(kid)
-    return domain_sections, kc_ids
+    return domain_sections, domain_applicable, kc_ids
 
 
 def _check_decisions(
     data: dict[str, Any],
     domain_sections: dict[str, set[str]],
+    domain_applicable: dict[str, bool],
     findings: list[ValidationFinding],
 ) -> dict[str, dict[str, Any]]:
     decisions_by_id: dict[str, dict[str, Any]] = {}
+    diagram_ids: set[str] = set()
+
+    for pidx, diag in enumerate(data.get("project", {}).get("diagrams", [])):
+        gid = diag["id"]
+        if gid in diagram_ids:
+            findings.append(
+                ValidationFinding(
+                    f"project.diagrams[{pidx}]",
+                    "duplicate_diagram_id",
+                    f"Duplicate diagram ID '{gid}'.",
+                )
+            )
+        diagram_ids.add(gid)
+
     for idx, dec in enumerate(data.get("decisions", [])):
         did = dec["id"]
         loc = f"decisions[{idx}]"
@@ -182,6 +325,18 @@ def _check_decisions(
             )
         decisions_by_id[did] = dec
 
+        for gidx, diag in enumerate(dec.get("diagrams", [])):
+            gid = diag["id"]
+            if gid in diagram_ids:
+                findings.append(
+                    ValidationFinding(
+                        f"{loc}.diagrams[{gidx}]",
+                        "duplicate_diagram_id",
+                        f"Duplicate diagram ID '{gid}'.",
+                    )
+                )
+            diagram_ids.add(gid)
+
         dom_id = dec["domain"]
         sec_id = dec["section"]
         if dom_id not in domain_sections:
@@ -192,17 +347,29 @@ def _check_decisions(
                     f"Decision '{did}' references unknown domain '{dom_id}'.",
                 )
             )
-        elif sec_id not in domain_sections[dom_id]:
-            findings.append(
-                ValidationFinding(
-                    f"{loc}.section",
-                    "unknown_section",
-                    (
-                        f"Decision '{did}' references unknown section "
-                        f"'{sec_id}' in domain '{dom_id}'."
-                    ),
+        else:
+            if not domain_applicable.get(dom_id, True):
+                findings.append(
+                    ValidationFinding(
+                        f"{loc}.domain",
+                        "inapplicable_domain",
+                        (
+                            f"Decision '{did}' targets domain '{dom_id}' "
+                            "which is marked applicable: false."
+                        ),
+                    )
                 )
-            )
+            if sec_id not in domain_sections[dom_id]:
+                findings.append(
+                    ValidationFinding(
+                        f"{loc}.section",
+                        "unknown_section",
+                        (
+                            f"Decision '{did}' references unknown section "
+                            f"'{sec_id}' in domain '{dom_id}'."
+                        ),
+                    )
+                )
 
         opt_ids: set[str] = set()
         for oidx, opt in enumerate(dec.get("options", [])):
@@ -217,7 +384,8 @@ def _check_decisions(
                 )
             opt_ids.add(oid)
 
-        curr_opt = dec["current_implementation"].get("option_id")
+        curr_impl = dec["current_implementation"]
+        curr_opt = curr_impl.get("option_id")
         if curr_opt is not None and curr_opt not in opt_ids:
             findings.append(
                 ValidationFinding(
@@ -240,17 +408,14 @@ def _check_decisions(
                     ),
                 )
             )
-
-        if dec["confidence"] in {"verified", "documented"} and not dec.get(
-            "evidence"
-        ):
+        if curr_opt is not None and curr_impl.get("spans_multiple", False):
             findings.append(
                 ValidationFinding(
-                    f"{loc}.evidence",
-                    "missing_evidence",
+                    f"{loc}.current_implementation.option_id",
+                    "spans_multiple_preselection",
                     (
-                        f"Decision '{did}' has confidence '{dec['confidence']}'"
-                        " but provides no evidence records."
+                        f"Decision '{did}' cannot preselect '{curr_opt}' when "
+                        "spans_multiple is true."
                     ),
                 )
             )
@@ -302,12 +467,15 @@ def _check_decisions(
             lc["review_status"] == "superseded"
             or lc["approval_status"] == "superseded"
         )
-        if is_sup and not sup_by:
+        if sup_by is not None and not is_sup:
             findings.append(
                 ValidationFinding(
                     f"{loc}.lifecycle.superseded_by",
-                    "missing_successor",
-                    f"Superseded decision '{did}' must specify superseded_by.",
+                    "unexpected_successor",
+                    (
+                        f"Decision '{did}' sets superseded_by without "
+                        "superseded lifecycle status."
+                    ),
                 )
             )
         if sup_by is not None:
@@ -346,7 +514,9 @@ def _check_human_decision(
     disp = hd["disposition"]
     sel = hd.get("selected_option_id")
     custom = hd.get("custom_solution")
+    decided_by = hd.get("decided_by")
     approval = lc["approval_status"]
+    approved_ver = lc.get("approved_in_version")
 
     if sel is not None and sel not in opt_ids:
         findings.append(
@@ -359,7 +529,7 @@ def _check_human_decision(
 
     if disp == "accept_existing":
         curr_opt = dec["current_implementation"].get("option_id")
-        if curr_opt is not None and sel != curr_opt:
+        if sel != curr_opt:
             findings.append(
                 ValidationFinding(
                     f"{loc}.human_decision.selected_option_id",
@@ -370,18 +540,6 @@ def _check_human_decision(
                     ),
                 )
             )
-
-    if disp == "change_to_option" and not sel:
-        findings.append(
-            ValidationFinding(
-                f"{loc}.human_decision.selected_option_id",
-                "missing_selected_option",
-                (
-                    f"Decision '{did}' has disposition 'change_to_option' "
-                    "without selected_option_id."
-                ),
-            )
-        )
 
     if disp == "custom_solution" and not (
         isinstance(custom, str) and custom.strip()
@@ -397,26 +555,71 @@ def _check_human_decision(
             )
         )
 
-    if disp == "pending" and approval == "approved":
-        findings.append(
-            ValidationFinding(
-                f"{loc}.lifecycle.approval_status",
-                "unanswered_approved",
-                (
-                    f"Decision '{did}' cannot be approved while disposition "
-                    "is 'pending'."
-                ),
+    if lc["review_status"] != "superseded" and disp in {
+        "pending",
+        "requires_investigation",
+    }:
+        if lc["review_status"] == "reviewed":
+            code = (
+                "pending_marked_reviewed"
+                if disp == "pending"
+                else "unresolved_marked_reviewed"
             )
-        )
+            findings.append(
+                ValidationFinding(
+                    f"{loc}.lifecycle.review_status",
+                    code,
+                    (
+                        f"Decision '{did}' with disposition '{disp}' cannot "
+                        "have review_status 'reviewed'."
+                    ),
+                )
+            )
+        if approval in {"deferred", "rejected"}:
+            code = (
+                "pending_approval_conflict"
+                if disp == "pending"
+                else "unresolved_approval_conflict"
+            )
+            findings.append(
+                ValidationFinding(
+                    f"{loc}.lifecycle.approval_status",
+                    code,
+                    (
+                        f"Decision '{did}' with disposition '{disp}' cannot "
+                        f"have approval_status '{approval}'."
+                    ),
+                )
+            )
 
-    if approval == "approved" and disp not in APPROVABLE_DISPOSITIONS:
+    if approval == "approved":
+        if disp not in APPROVABLE_DISPOSITIONS:
+            findings.append(
+                ValidationFinding(
+                    f"{loc}.human_decision.disposition",
+                    "unapprovable_disposition",
+                    (
+                        f"Approved decision '{did}' cannot use disposition "
+                        f"'{disp}'."
+                    ),
+                )
+            )
+        if not (isinstance(decided_by, str) and decided_by.strip()):
+            findings.append(
+                ValidationFinding(
+                    f"{loc}.human_decision.decided_by",
+                    "blank_decided_by",
+                    f"Approved decision '{did}' requires non-blank decided_by.",
+                )
+            )
+    elif approved_ver is not None:
         findings.append(
             ValidationFinding(
-                f"{loc}.lifecycle.approval_status",
-                "invalid_approval_disposition",
+                f"{loc}.lifecycle.approved_in_version",
+                "unexpected_approved_in_version",
                 (
-                    f"Decision '{did}' cannot be approved with disposition "
-                    f"'{disp}'."
+                    f"Decision '{did}' is '{approval}' and must not set "
+                    "approved_in_version."
                 ),
             )
         )
@@ -482,6 +685,7 @@ def _check_uncertainties_and_evolution(
 
         target = req["target"]
         t_dom = target.get("domain")
+        t_sec = target.get("section")
         t_q = target.get("question_id")
         if (
             t_dom is not None
@@ -493,6 +697,34 @@ def _check_uncertainties_and_evolution(
                     f"{loc}.target.domain",
                     "unknown_domain",
                     f"Expansion '{eid}' targets unknown domain '{t_dom}'.",
+                )
+            )
+        elif t_sec is not None and t_dom is None:
+            findings.append(
+                ValidationFinding(
+                    f"{loc}.target.section",
+                    "section_without_domain",
+                    (
+                        f"Expansion '{eid}' specifies section '{t_sec}' "
+                        "without a target domain."
+                    ),
+                )
+            )
+        elif (
+            t_dom is not None
+            and t_sec is not None
+            and req["type"] not in {"add_domain", "add_section"}
+            and t_dom in domain_sections
+            and t_sec not in domain_sections[t_dom]
+        ):
+            findings.append(
+                ValidationFinding(
+                    f"{loc}.target.section",
+                    "unknown_section",
+                    (
+                        f"Expansion '{eid}' targets unknown section '{t_sec}' "
+                        f"in domain '{t_dom}'."
+                    ),
                 )
             )
         if t_q is not None and t_q not in decisions_by_id:
@@ -507,15 +739,6 @@ def _check_uncertainties_and_evolution(
     rev_status = data["review"]["status"]
     evo_status = evo["status"]
     if rev_status == "frozen":
-        if evo_status != "frozen":
-            findings.append(
-                ValidationFinding(
-                    "review_evolution.status",
-                    "freeze_state_mismatch",
-                    "Frozen review requires review_evolution.status == "
-                    "'frozen'.",
-                )
-            )
         if active_expansions == 0:
             findings.append(
                 ValidationFinding(
@@ -525,9 +748,36 @@ def _check_uncertainties_and_evolution(
                     "in_progress expansion request.",
                 )
             )
+        frz_commit_ref = data.get("project", {}).get("commit_ref")
+        if not (isinstance(frz_commit_ref, str) and frz_commit_ref.strip()):
+            findings.append(
+                ValidationFinding(
+                    "project.commit_ref",
+                    "missing_commit_ref",
+                    "Frozen review requires a non-empty project.commit_ref.",
+                )
+            )
+    if evo_status == "frozen" and rev_status != "frozen":
+        findings.append(
+            ValidationFinding(
+                "review.status",
+                "freeze_state_mismatch",
+                "review_evolution.status == 'frozen' requires "
+                "review.status == 'frozen'.",
+            )
+        )
 
     handover = data.get("refactoring_handover", {})
     ready = bool(handover.get("ready_for_handover", False))
+    if ready and rev_status != "approved":
+        findings.append(
+            ValidationFinding(
+                "refactoring_handover.ready_for_handover",
+                "unapproved_handover",
+                "ready_for_handover requires review.status == 'approved'.",
+            )
+        )
+
     if rev_status == "approved" or ready:
         if active_expansions > 0:
             findings.append(
@@ -546,12 +796,36 @@ def _check_uncertainties_and_evolution(
                     "Cannot approve or hand over a frozen review.",
                 )
             )
+        elif evo_status in {"expansion_requested", "regenerating"}:
+            findings.append(
+                ValidationFinding(
+                    "review_evolution.status",
+                    "incomplete_evolution_state",
+                    (
+                        f"Cannot approve or hand over review while "
+                        f"review_evolution.status is '{evo_status}'."
+                    ),
+                )
+            )
         if not decisions_by_id:
             findings.append(
                 ValidationFinding(
                     "decisions",
                     "empty_approved_review",
                     "Approved or handover-ready review must contain decisions.",
+                )
+            )
+        elif not any(
+            dec["lifecycle"]["review_status"] != "superseded"
+            and dec["lifecycle"]["approval_status"] == "approved"
+            for dec in decisions_by_id.values()
+        ):
+            findings.append(
+                ValidationFinding(
+                    "decisions",
+                    "no_approved_decisions",
+                    "Approved or handover-ready review requires at least one "
+                    "approved non-superseded decision.",
                 )
             )
         commit_ref = data.get("project", {}).get("commit_ref")
@@ -579,6 +853,15 @@ def _check_uncertainties_and_evolution(
 
     if rev_status == "approved":
         approval = data["review"].get("approval") or {}
+        app_by = approval.get("approved_by")
+        if not (isinstance(app_by, str) and app_by.strip()):
+            findings.append(
+                ValidationFinding(
+                    "review.approval.approved_by",
+                    "blank_approved_by",
+                    "Approved review requires non-blank approved_by.",
+                )
+            )
         app_ver = approval.get("approved_version")
         if app_ver != data["review"]["version"]:
             findings.append(
@@ -591,6 +874,17 @@ def _check_uncertainties_and_evolution(
                     ),
                 )
             )
+    elif data["review"].get("approval") is not None:
+        findings.append(
+            ValidationFinding(
+                "review.approval",
+                "unexpected_review_approval",
+                (
+                    f"Review with status '{rev_status}' must not carry "
+                    "review.approval metadata."
+                ),
+            )
+        )
 
     imp = data.get("implementation_verification", {})
     for idx, rec in enumerate(imp.get("conformance_records", [])):
@@ -626,7 +920,7 @@ def _check_integrity_and_history(
     history = data.get("version_history", [])
     versions: list[str] = []
     seen_versions: set[str] = set()
-    prev_tuple: tuple[int, ...] | None = None
+    prev_tuple: tuple[int, int, int] | None = None
     for idx, entry in enumerate(history):
         ver = entry["version"]
         ver_tuple = _parse_version_tuple(ver)
@@ -684,13 +978,79 @@ def _check_integrity_and_history(
                         ),
                     )
                 )
+        intro_ver = lc.get("introduced_in_version")
+        mod_ver = lc.get("last_modified_in_version")
+        app_ver = lc.get("approved_in_version")
+        if intro_ver in seen_versions:
+            intro_t = _parse_version_tuple(intro_ver)
+            if (
+                mod_ver in seen_versions
+                and _parse_version_tuple(mod_ver) < intro_t
+            ):
+                findings.append(
+                    ValidationFinding(
+                        f"decisions[{idx}].lifecycle.last_modified_in_version",
+                        "invalid_version_order",
+                        (
+                            f"Decision '{did}' last_modified_in_version "
+                            f"'{mod_ver}' precedes introduced_in_version "
+                            f"'{intro_ver}'."
+                        ),
+                    )
+                )
+            if (
+                app_ver is not None
+                and app_ver in seen_versions
+                and _parse_version_tuple(app_ver) < intro_t
+            ):
+                findings.append(
+                    ValidationFinding(
+                        f"decisions[{idx}].lifecycle.approved_in_version",
+                        "invalid_version_order",
+                        (
+                            f"Decision '{did}' approved_in_version "
+                            f"'{app_ver}' precedes introduced_in_version "
+                            f"'{intro_ver}'."
+                        ),
+                    )
+                )
+
+    for idx, req in enumerate(
+        data["review_evolution"].get("expansion_requests", [])
+    ):
+        eid = req["id"]
+        res_ver = req["processing"].get("resolved_in_version")
+        if res_ver is not None and res_ver not in seen_versions:
+            findings.append(
+                ValidationFinding(
+                    f"review_evolution.expansion_requests[{idx}]"
+                    ".processing.resolved_in_version",
+                    "unknown_version_ref",
+                    (
+                        f"Expansion '{eid}' resolved_in_version '{res_ver}' "
+                        "is not in version_history."
+                    ),
+                )
+            )
 
 
 def validate_transition(
     previous: dict[str, Any], current: dict[str, Any]
 ) -> list[ValidationFinding]:
-    """Validate version increment, ID stability, and answer preservation."""
+    """Validate review ID, version increment, history, and answer retention."""
     findings: list[ValidationFinding] = []
+    if previous["review"]["id"] != current["review"]["id"]:
+        findings.append(
+            ValidationFinding(
+                "review.id",
+                "review_id_changed",
+                (
+                    f"Review ID changed from '{previous['review']['id']}' to "
+                    f"'{current['review']['id']}'."
+                ),
+            )
+        )
+
     prev_ver = _parse_version_tuple(previous["review"]["version"])
     curr_ver = _parse_version_tuple(current["review"]["version"])
     if curr_ver <= prev_ver:
@@ -704,6 +1064,26 @@ def validate_transition(
                 ),
             )
         )
+
+    curr_hist = {e["version"] for e in current.get("version_history", [])}
+    for entry in previous.get("version_history", []):
+        pver = entry["version"]
+        if pver not in curr_hist:
+            findings.append(
+                ValidationFinding(
+                    "version_history",
+                    "dropped_version_history",
+                    f"Prior version_history entry '{pver}' disappeared.",
+                )
+            )
+
+    reapproval_ids: set[str] = set()
+    for entry in current.get("version_history", []):
+        if entry.get("version") == current["review"]["version"]:
+            report = entry.get("change_report") or {}
+            reapproval_ids.update(
+                report.get("decisions_requiring_reapproval") or []
+            )
 
     curr_decisions = {d["id"]: d for d in current.get("decisions", [])}
     for prev_dec in previous.get("decisions", []):
@@ -722,16 +1102,81 @@ def validate_transition(
             continue
 
         prev_hd = prev_dec["human_decision"]
+        curr_dec = curr_decisions[did]
+        curr_hd = curr_dec["human_decision"]
+        prev_lc = prev_dec["lifecycle"]
+        curr_lc = curr_dec["lifecycle"]
+
+        if curr_lc.get("introduced_in_version") != prev_lc.get(
+            "introduced_in_version"
+        ):
+            findings.append(
+                ValidationFinding(
+                    f"decisions.{did}.lifecycle.introduced_in_version",
+                    "provenance_not_preserved",
+                    (
+                        f"Decision '{did}' changed introduced_in_version from "
+                        f"'{prev_lc.get('introduced_in_version')}' to "
+                        f"'{curr_lc.get('introduced_in_version')}'."
+                    ),
+                )
+            )
+
         if prev_hd["disposition"] == "pending":
+            for note_key in (
+                "selected_option_id",
+                "custom_solution",
+                "free_text",
+                "additional_requirements",
+                "decided_by",
+                "decided_at",
+            ):
+                if curr_hd.get(note_key) != prev_hd.get(note_key):
+                    findings.append(
+                        ValidationFinding(
+                            f"decisions.{did}.human_decision.{note_key}",
+                            "answer_not_preserved",
+                            (
+                                f"Human input '{note_key}' on pending "
+                                f"decision '{did}' changed during regeneration."
+                            ),
+                        )
+                    )
+            if curr_hd["disposition"] != "pending":
+                findings.append(
+                    ValidationFinding(
+                        f"decisions.{did}.human_decision.disposition",
+                        "answer_not_preserved",
+                        (
+                            f"Pending decision '{did}' disposition changed "
+                            f"to '{curr_hd['disposition']}' during "
+                            "regeneration."
+                        ),
+                    )
+                )
+            if curr_lc["review_status"] != "superseded":
+                for lc_key in ("approval_status", "approved_in_version"):
+                    if curr_lc.get(lc_key) != prev_lc.get(lc_key):
+                        findings.append(
+                            ValidationFinding(
+                                f"decisions.{did}.lifecycle.{lc_key}",
+                                "approval_not_preserved",
+                                (
+                                    f"Pending decision '{did}' lifecycle field "
+                                    f"'{lc_key}' changed during regeneration."
+                                ),
+                            )
+                        )
             continue
 
-        curr_hd = curr_decisions[did]["human_decision"]
         preserved_keys = (
             "disposition",
             "selected_option_id",
             "custom_solution",
             "free_text",
             "additional_requirements",
+            "decided_by",
+            "decided_at",
         )
         for key in preserved_keys:
             if curr_hd.get(key) != prev_hd.get(key):
@@ -746,6 +1191,46 @@ def validate_transition(
                     )
                 )
 
+        reapproval_ok = (
+            prev_lc["approval_status"] == "approved"
+            and curr_lc["review_status"] == "needs_reapproval"
+            and did in reapproval_ids
+            and curr_lc["approval_status"] == "pending"
+            and curr_lc["approved_in_version"] is None
+        )
+        if curr_lc["review_status"] != "superseded" and not reapproval_ok:
+            for lc_key in ("approval_status", "approved_in_version"):
+                if curr_lc.get(lc_key) != prev_lc.get(lc_key):
+                    findings.append(
+                        ValidationFinding(
+                            f"decisions.{did}.lifecycle.{lc_key}",
+                            "approval_not_preserved",
+                            (
+                                f"Lifecycle field '{lc_key}' for '{did}' "
+                                "changed without superseding or recorded "
+                                "reapproval."
+                            ),
+                        )
+                    )
+
+    curr_exp_ids = {
+        req["id"]
+        for req in current["review_evolution"].get("expansion_requests", [])
+    }
+    for prev_req in previous["review_evolution"].get("expansion_requests", []):
+        eid = prev_req["id"]
+        if eid not in curr_exp_ids:
+            findings.append(
+                ValidationFinding(
+                    f"review_evolution.expansion_requests.{eid}",
+                    "dropped_expansion_request",
+                    (
+                        f"Prior expansion request '{eid}' disappeared; keep it "
+                        "resolved, deferred, rejected, or open."
+                    ),
+                )
+            )
+
     return findings
 
 
@@ -753,7 +1238,7 @@ def validate_review_data(
     data: Any,
     schema_path: Path = DEFAULT_SCHEMA_PATH,
     *,
-    previous_data: dict[str, Any] | None = None,
+    previous_data: Any = None,
     strict_completion: bool = False,
 ) -> list[ValidationFinding]:
     """Run JSON Schema, semantic, and optional transition checks."""
@@ -761,8 +1246,11 @@ def validate_review_data(
     if findings or not isinstance(data, dict):
         return findings
 
-    domain_sections, _ = _check_domains(data, findings)
-    decisions_by_id = _check_decisions(data, domain_sections, findings)
+    _check_all_datetimes(data, findings)
+    domain_sections, domain_applicable, _ = _check_domains(data, findings)
+    decisions_by_id = _check_decisions(
+        data, domain_sections, domain_applicable, findings
+    )
     _check_uncertainties_and_evolution(
         data, domain_sections, decisions_by_id, findings
     )
@@ -770,7 +1258,12 @@ def validate_review_data(
 
     if strict_completion:
         for did, dec in decisions_by_id.items():
+            lc = dec["lifecycle"]
+            rev_st = lc["review_status"]
+            if rev_st == "superseded":
+                continue
             disp = dec["human_decision"]["disposition"]
+            app_st = lc["approval_status"]
             if disp in {"pending", "requires_investigation"}:
                 findings.append(
                     ValidationFinding(
@@ -779,9 +1272,39 @@ def validate_review_data(
                         f"Decision '{did}' is still '{disp}'.",
                     )
                 )
+            elif rev_st in {
+                "unreviewed",
+                "needs_investigation",
+                "needs_reapproval",
+            }:
+                findings.append(
+                    ValidationFinding(
+                        f"decisions.{did}.lifecycle.review_status",
+                        "incomplete_decision",
+                        f"Decision '{did}' review_status is '{rev_st}'.",
+                    )
+                )
+            elif app_st == "pending":
+                findings.append(
+                    ValidationFinding(
+                        f"decisions.{did}.lifecycle.approval_status",
+                        "incomplete_decision",
+                        f"Decision '{did}' approval_status is 'pending'.",
+                    )
+                )
 
     if previous_data is not None:
-        findings.extend(validate_transition(previous_data, data))
+        prev_findings = validate_review_data(previous_data, schema_path)
+        if prev_findings or not isinstance(previous_data, dict):
+            findings.append(
+                ValidationFinding(
+                    "previous",
+                    "invalid_previous_review",
+                    "Previous review YAML failed validation.",
+                )
+            )
+        else:
+            findings.extend(validate_transition(previous_data, data))
 
     return findings
 
@@ -840,7 +1363,13 @@ def main(argv: list[str] | None = None) -> int:
             previous_data=prev_data,
             strict_completion=args.strict_completion,
         )
-    except (OSError, yaml.YAMLError, ValueError, RuntimeError) as exc:
+    except (
+        OSError,
+        yaml.YAMLError,
+        ValueError,
+        TypeError,
+        RuntimeError,
+    ) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 

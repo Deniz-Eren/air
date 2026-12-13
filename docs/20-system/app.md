@@ -1,14 +1,15 @@
 # System and Software Requirements — APP
 
-Domain `APP`: Generated interactive offline HTML review application, Mermaid
-diagrams, decision controls, and YAML persistence.
+Domain `APP`: Generated, offline HTML application for reviews, Mermaid diagrams,
+decision controls, and YAML persistence.
 
-```{sys} Generate an offline interactive HTML review application
+```{sys} Generate an offline HTML application for reviews
 :id: SYS_APP_0001
 :status: active
 
 AIR must generate a disposable, offline-capable HTML5, CSS, and vanilla
-JavaScript review application directly from the canonical YAML specification.
+JavaScript application for reviews directly from the canonical YAML
+specification.
 ```
 
 ```{swr} Preselect current implementation and export valid YAML
@@ -27,17 +28,19 @@ recommendations, support free-text responses, and export valid YAML for
 :derives: SYS_APP_0001
 :traces: ADR_0005
 
-AIR must write all generated HTML review pages and disposable browser assets
-into the `build/air/` directory of the target project for {need}`SYS_APP_0001`.
+AIR must write all generated HTML pages for reviews and disposable browser
+assets into the `build/air/` directory of the target project for
+{need}`SYS_APP_0001`.
 ```
 
-```{swr} Target docs/70-validation/air/ for HTML application YAML outputs
+```{swr} Target docs/70-validation/air/ for YAML outputs of the HTML application
 :id: SWR_APP_0003
 :status: active
 :derives: SYS_APP_0001
 :traces: ADR_0007
 
-The generated HTML review application must target `docs/70-validation/air/` of
-the target project for its YAML outputs for {need}`SYS_APP_0001`. It must guide
-and support saving updated review and handover YAML files into that folder.
+The generated HTML application for reviews must target `docs/70-validation/air/`
+of the target project for its YAML outputs for {need}`SYS_APP_0001`. It must
+guide the human and let the human save review and handover YAML files into that
+folder.
 ```

@@ -12,7 +12,7 @@ description: >
 
 ## Setup
 
-Create the virtual environment and install pinned dependencies from
+Make the virtual environment and install pinned dependencies from
 `requirements.txt`:
 
 ```bash
@@ -22,7 +22,7 @@ python3 -m venv .venv
 
 ## Smoke test
 
-Verify that all required packages load from `.venv`:
+Verify that all necessary packages load from `.venv`:
 
 ```bash
 .venv/bin/python -c "import sphinx, sphinx_needs, myst_parser"
@@ -30,7 +30,7 @@ Verify that all required packages load from `.venv`:
 .venv/bin/ruff --version
 ```
 
-## Use
+## Activate and Run
 
 Activate `.venv` in your shell or call binaries directly through `.venv/bin/`:
 
@@ -43,8 +43,8 @@ automatically before they run CMake, CTest, pytest, and Ruff.
 
 ## Dependencies
 
-Declare all Python runtime, documentation, test, lint, and format dependencies
-in `requirements.txt`. After you change `requirements.txt`:
+Declare all Python runtime, documentation, test, static analysis, and formatter
+dependencies in `requirements.txt`. After you change `requirements.txt`:
 
 1. Run `.venv/bin/pip install -r requirements.txt`.
 2. Add or update the summary attribution entry in

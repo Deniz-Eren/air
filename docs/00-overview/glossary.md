@@ -9,4 +9,4 @@
 | Forward link | Relationship recorded one time on the lower item. |
 | Need | One uniquely identified engineering item in Sphinx-Needs. |
 | Review Freeze | Locked state that stops edits before regeneration. |
-| STE | Controlled technical English checked with `ste-writing-skill`. |
+| STE | Controlled technical English verified with `ste-writing-skill`. |

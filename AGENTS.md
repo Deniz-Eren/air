@@ -1,6 +1,6 @@
 # AI Agent Governance
 
-This file has the highest authority for AI agents that work in **air**. The
+This file has the highest authority for AI agents that operate in **air**. The
 skill files in [docs/skills/](docs/skills/) hold the full procedures. This file
 links to them and does not copy their content.
 
@@ -11,20 +11,31 @@ links to them and does not copy their content.
 `operations.commit_mode` in `.agent-scaffolding.yml` is the single source of
 truth for the commit mode and for commit signatures. Read the mode from that
 file. The [git skill](docs/skills/git/SKILL.md) specifies the behavior of each
-mode. This file does not repeat those rules.
+mode. This file does not copy those rules.
 
 ---
 
-## Predict -> Act -> Verify
+## Predict -> Act -> Audit -> Verify
 
 1. **Predict:** Examine the task, plan the steps, and find possible failures
    before you act.
-2. **Act:** Do the planned steps. Make one atomic commit after each phase.
-3. **Verify:** Run the checks (build, tests, format, lint, and docs), and make
-   sure that they pass.
+2. **Act:** Do the planned steps. Stage new files (`git add -N`) before checks
+   so `tag_scan.py` includes them.
+3. **Audit (before you close a `TSK_` or commit):** Map each mandatory clause to
+   exact code and a falsifiable test. Split deferred work into a new open
+   `TSK_`. Run a read-only adversarial audit with
+   [docs/agents/review.md](docs/agents/review.md) through a `review` subagent
+   with a fresh context. Give the subagent only the active `TSK_` ID, canonical
+   specification paths, and changed file paths (never author rationale,
+   summaries, or re-audit claims). Use a self-audit only when the host platform
+   has no subagent tool.
+4. **Verify:** Run `scripts/formatter-agent.sh` and `scripts/build-agent.sh` (or
+   their subagents), confirm `FORMAT: PASS`, `BUILD: PASS`, and `REVIEW: PASS`,
+   then make one atomic commit.
 
-If verification fails, return to Act, repair the defect, and verify again. Do
-not start the next phase until the current phase passes.
+If audit or verification fails, return to Act, repair the defect, and re-run
+until all checks pass. Do not start the next phase until the current phase
+passes.
 
 ---
 
@@ -62,9 +73,9 @@ the scripts and report only the summary line and failures.
 
 ## Token and Context Management
 
-- Load a skill only when the task needs it.
+- Load a skill only when necessary for the task.
 - Link to skill files and documents. Do not copy their content.
-- Give a summary of earlier context. Do not repeat it.
+- Give a summary of earlier context. Do not state it again.
 - Read related files in one batch.
 - Write `~` or `$HOME`. Do not write an absolute home path.
 
@@ -81,9 +92,9 @@ inline for each commit. Do not change git config:
 git -c user.name="<name>" -c user.email="<email>" commit -F <message-file>
 ```
 
-Each commit message obeys Conventional Commits. It ends with an empty line and
-an `Assisted-by:` footer that gives the agent and model **of the current
-session**. Do not copy them from earlier commits:
+Each commit message obeys Conventional Commits. Put an empty line at the end
+before an `Assisted-by:` footer. Name the agent and model **of the current
+session**, and do not copy them from earlier commits:
 
 ```text
 <type>[scope]: <description>
@@ -93,8 +104,8 @@ Assisted-by: <AgentName>:<Model> [+ <Tool> ...]
 
 In HITL mode, stop before each commit and print `WAITING FOR GPG SIGNATURE`. Run
 `scripts/install-git-hooks.sh` one time on each repository instance to install
-the `pre-commit` and `commit-msg` hooks. Check whether hooks are installed first
-(`scripts/install-git-hooks.sh --check`). Do not bypass hooks with
+the `pre-commit` and `commit-msg` hooks. Verify whether hooks are installed
+first (`scripts/install-git-hooks.sh --check`). Do not bypass hooks with
 `--no-verify`. For the full procedure, see the [git
 skill](docs/skills/git/SKILL.md).
 
@@ -106,8 +117,11 @@ Before each commit, make sure that:
 
 - [ ] Git hooks are installed (`scripts/install-git-hooks.sh`), and `pre-commit`
       and `commit-msg` pass
+- [ ] Read-only adversarial audit completed with a fresh-context subagent from
+      [docs/agents/review.md](docs/agents/review.md) (`REVIEW: PASS`)
 - [ ] The commit message obeys Conventional Commits and has `Assisted-by:`
-- [ ] The CMake build, CTest traceability checks, pytest, and lint pass
+- [ ] CMake compilation, CTest traceability checks, pytest, and static analysis
+      pass
 - [ ] The Ruff formatter reports no findings
 - [ ] [docs/records/TASKS.md](docs/records/TASKS.md) and
       [docs/records/HISTORY.md](docs/records/HISTORY.md) are current
@@ -118,7 +132,7 @@ Before each commit, make sure that:
       [docs/00-overview/wdr/](docs/00-overview/wdr/)
 - [ ] [docs/THIRD-PARTY-NOTICES.md](docs/THIRD-PARTY-NOTICES.md) lists each new
       third-party component
-- [ ] All new and changed source files have Doxygen or copyright headers per
+- [ ] All new and changed source files have Doxygen or copyright headers from
       [docs/records/CONVENTIONS.md](docs/records/CONVENTIONS.md)
 - [ ] All changed documentation obeys STE with `ste-writing-skill`
 - [ ] No IMMUTABLE document changed
@@ -135,9 +149,13 @@ skill](docs/skills/state-management/SKILL.md).
   [docs/00-overview/context.md](docs/00-overview/context.md), decisions in
   per-ID files, and records in [docs/records/](docs/records/)
   ([ADR_0002](docs/30-architecture/adr/ADR_0002.md)).
-- **STE documentation:** Write all project documents in STE using
+- **STE documentation:** Write all project documents in STE with
   `ste-writing-skill` and do a manual STE check in addition to automated scans
   ([CNV_0005](docs/records/CONVENTIONS.md)).
+- **Adversarial review:** Before you close a `TSK_` or commit substantial
+  changes, run a fresh-context read-only review with
+  [docs/agents/review.md](docs/agents/review.md)
+  ([WDR_0002](docs/00-overview/wdr/WDR_0002.md)).
 - **Source text rules:** Obey the 80-column limit, greedy prose packing, and
   Doxygen file headers in `.editorconfig` and `.docs-traceability-setup.yml`
   ([CNV_0002](docs/records/CONVENTIONS.md),

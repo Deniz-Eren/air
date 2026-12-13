@@ -25,7 +25,7 @@ Run one test file with verbose output:
 .venv/bin/pytest -v tests/traceability/test_tag_scan.py
 ```
 
-Run tests matching a keyword:
+Run tests that match a keyword:
 
 ```bash
 .venv/bin/pytest -k audit

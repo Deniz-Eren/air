@@ -7,8 +7,8 @@ packages, and answer-preserving regeneration.
 :id: SYS_EVOLUTION_0001
 :status: active
 
-AIR must let the human submit expansion requests in the review application,
-freeze editing, export a handover package, and regenerate the review safely.
+AIR must let the human submit expansion requests in the review application, stop
+edits, export a handover package, and regenerate the review safely.
 ```
 
 ```{swr} Preserve identifiers and answers across regeneration

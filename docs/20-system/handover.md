@@ -16,7 +16,7 @@ define a clear handover contract for a separate refactoring agent.
 :status: active
 :derives: SYS_HANDOVER_0001
 
-AIR must define verification procedures that produce a conformance report
-mapping approved decisions to implementation evidence for
+AIR must define verification procedures that produce a conformance report that
+maps approved decisions to implementation evidence for
 {need}`SYS_HANDOVER_0001`.
 ```

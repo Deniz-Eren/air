@@ -23,9 +23,9 @@ metadata:
 
 `air` reverses conventional AI-assisted development. AIR examines an existing
 repository in read-only mode and assesses its architecture independently. It
-teaches the human owner how the system works through an interactive HTML review
-application. Human choices stay in a standardized, versioned YAML specification
-that guides later refactoring and conformance checks.
+teaches the human owner how the system operates through an interactive HTML
+application for reviews. Human choices stay in a standardized, versioned YAML
+specification that guides later refactoring and conformance checks.
 
 > **Scope:** The distributable skill consists of this `SKILL.md`,
 > [references/](references/), [assets/](assets/), and [scripts/](scripts/).
@@ -56,14 +56,15 @@ evidence, uncertainties, impact links, comparisons, and knowledge checks.
 
 Every target project reviewed with `air` uses two separated locations:
 
-- **Enduring review and approval YAML (`<target>/docs/70-validation/air/`):**
-  Create `<target>/docs/70-validation/air/` and copy
-  [validation-air-index.md](assets/templates/validation-air-index.md) to
-  `<target>/docs/70-validation/air/index.md` when missing. Store all canonical
-  review, frozen handover, and approved YAML files in this folder.
-- **Disposable HTML review application (`<target>/build/air/`):** Generate all
-  HTML, CSS, JavaScript, and bundled browser assets into `<target>/build/air/`.
-  Direct all YAML exports from the HTML app back into
+- **Enduring review and approval YAML (`<target>/docs/70-validation/air/`):** If
+  `<target>/docs/70-validation/air/index.md` does not exist, make
+  `<target>/docs/70-validation/air/` and copy
+  [validation-air-index.md](assets/templates/validation-air-index.md) there.
+  Store all canonical review, frozen handover, and approved YAML files in this
+  folder.
+- **Disposable HTML application for reviews (`<target>/build/air/`):** Generate
+  all HTML, CSS, JavaScript, and bundled browser assets into
+  `<target>/build/air/`. Direct all YAML output from the HTML app back into
   `<target>/docs/70-validation/air/`.
 
 ## Operating Lifecycle
@@ -86,9 +87,9 @@ assume the current stack or architecture must stay unchanged.
 
 ### Phase 3: Review YAML and HTML Generation
 
-1. Ensure `<target>/docs/70-validation/air/` and
+1. Make sure that `<target>/docs/70-validation/air/` and
    `<target>/docs/70-validation/air/index.md` exist.
-2. Author the canonical review YAML in `<target>/docs/70-validation/air/` using
+2. Author the canonical review YAML in `<target>/docs/70-validation/air/` with
    [references/yaml-schema.md](references/yaml-schema.md) and
    [references/questionnaire-design.md](references/questionnaire-design.md)
    (starter:
@@ -101,8 +102,8 @@ assume the current stack or architecture must stay unchanged.
      "<target>/docs/70-validation/air/air-review-v1.0.yaml"
    ```
 
-4. Generate the offline HTML review application into `<target>/build/air/` so
-   the human opens it locally and exports updated YAML back to
+4. Generate the offline HTML application for reviews into `<target>/build/air/`.
+   The human opens it locally and exports updated YAML back to
    `<target>/docs/70-validation/air/`.
 
 ### Phase 4: Human Review
@@ -115,37 +116,39 @@ and saves updated YAML to `<target>/docs/70-validation/air/`.
 
 When the human finds gaps or errors, they record AIR Expansion Requests
 (`AIR-EXP-*`), freeze the review (`review.status: frozen`), and export the
-handover YAML to `<target>/docs/70-validation/air/`. The agent re-investigates,
-adds questions and diagrams, keeps every previous ID and answer, increments
-`review.version`, records a `change_report`, validates transitions with
-`--previous`, and regenerates `<target>/build/air/`.
+handover YAML to `<target>/docs/70-validation/air/`. The agent examines the
+repository again, adds questions and diagrams, and keeps every previous ID and
+answer. It increments `review.version`, records a `change_report`, validates
+transitions with `--previous`, and regenerates `<target>/build/air/`.
 
 ### Phase 6: Review Completion and Approval
 
 Validate the final YAML with `scripts/validate_review.py`. Confirm zero open
-expansion requests, non-empty `project.commit_ref`, explicit human approval
-metadata (`decided_by`, `decided_at`, `approved_in_version`, `review.approval`),
-and seal `review.integrity.content_sha256` using `--print-sha256`. Leave
-deferred items explicitly unresolved. Produce the final AIR review report.
+expansion requests, non-empty `project.commit_ref`, and full approval metadata
+(`decided_by`, `decided_at`, `approved_in_version`, `review.approval`). Seal
+`review.integrity.content_sha256` with `--print-sha256`. Leave deferred items
+explicitly unresolved. Produce the final AIR report.
 
 ### Phase 7: Refactoring Handover
 
 Hand the approved YAML in `<target>/docs/70-validation/air/` to a separate
-implementation workflow. Before changing code, the implementation agent must
+implementation workflow. Before code changes, the implementation agent must
 validate the YAML, inspect dependencies and risks, present a phased refactoring
-plan, and obtain human approval.
+plan, and get human approval.
 
 ### Phase 8: Implementation Conformance Verification
 
 Verify the refactored repository against the approved YAML specification across
 requirements, architecture, interfaces, builds, tests, security, and docs.
-Record `implementation_verification.conformance_records` without altering the
+Record `implementation_verification.conformance_records` and do not change the
 approved human decisions.
 
 ## Example Natural-Language Invocations
 
 - *"Run an AIR review on this repository and generate the HTML app."*
 - *"Start an AIR review on `~/projects/my-service`."*
+- *"Continue the in-progress AIR review in `docs/70-validation/air/` and refresh
+  `build/air/`."*
 - *"Validate `docs/70-validation/air/air-review-v1.0.yaml`."*
 - *"Process the frozen AIR expansion requests in `docs/70-validation/air/` and
   regenerate `build/air/`."*

@@ -14,8 +14,13 @@
 from __future__ import annotations
 
 import copy
+import datetime
+import io
+import json
 import sys
+import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +30,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from validate_review import (
+    _check_all_datetimes,
+    _check_human_decision,
     compute_content_sha256,
     main,
     validate_review_data,
@@ -37,103 +44,407 @@ def _load_sample() -> dict[str, Any]:
     return yaml.safe_load(SAMPLE_PATH.read_text(encoding="utf-8"))
 
 
+def _make_approved_review() -> dict[str, Any]:
+    good = _load_sample()
+    good["review"]["status"] = "approved"
+    good["review"]["approval"] = {
+        "approved_by": "Project Owner",
+        "approved_at": "2026-12-13T11:30:00Z",
+        "approved_version": "1.0",
+        "approval_note": "Approved for phased refactoring.",
+    }
+    good["review_evolution"]["status"] = "completed"
+    good["review_evolution"]["expansion_requests"][0]["processing"][
+        "status"
+    ] = "resolved"
+    good["review_evolution"]["expansion_requests"][0]["processing"][
+        "resolved_in_version"
+    ] = "1.0"
+    good["refactoring_handover"]["ready_for_handover"] = True
+    good["refactoring_handover"]["approved_at"] = "2026-12-13T11:30:00Z"
+    good["review"]["integrity"]["content_sha256"] = compute_content_sha256(good)
+    return good
+
+
 class ValidateReviewTests(unittest.TestCase):
-    """Tests for AIR Review YAML JSON Schema and integrity validation."""
+    """Falsifiable tests for AIR Review YAML schema and semantic rules."""
 
     def test_sample_review_is_valid(self) -> None:
-        data = _load_sample()
-        self.assertEqual(validate_review_data(data), [])
+        self.assertEqual(validate_review_data(_load_sample()), [])
 
-    def test_cli_validates_and_prints_sha256(self) -> None:
-        self.assertEqual(main([str(SAMPLE_PATH), "--json"]), 0)
-        self.assertEqual(main([str(SAMPLE_PATH), "--print-sha256"]), 0)
+    def test_cli_json_print_sha256_and_exit_codes(self) -> None:
+        out = io.StringIO()
+        with redirect_stdout(out):
+            rc = main([str(SAMPLE_PATH), "--json"])
+        self.assertEqual(rc, 0)
+        payload = json.loads(out.getvalue())
+        self.assertTrue(payload["valid"])
+        self.assertEqual(payload["findings"], [])
+
+        sha_out = io.StringIO()
+        with redirect_stdout(sha_out):
+            rc_sha = main([str(SAMPLE_PATH), "--print-sha256"])
+        self.assertEqual(rc_sha, 0)
+        self.assertEqual(
+            sha_out.getvalue().strip(), compute_content_sha256(_load_sample())
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            bad_yaml = Path(tmp) / "invalid.yaml"
+            bad_data = _load_sample()
+            bad_data["decisions"][0]["domain"] = "missing"
+            bad_yaml.write_text(yaml.safe_dump(bad_data), encoding="utf-8")
+            err_out = io.StringIO()
+            with redirect_stdout(err_out):
+                rc1 = main([str(bad_yaml), "--json"])
+            self.assertEqual(rc1, 1)
+            rep = json.loads(err_out.getvalue())
+            self.assertFalse(rep["valid"])
+            self.assertEqual(rep["findings"][0]["code"], "unknown_domain")
+
+            missing_err = io.StringIO()
+            with redirect_stderr(missing_err):
+                rc2 = main([str(Path(tmp) / "does-not-exist.yaml")])
+            self.assertEqual(rc2, 2)
+            self.assertIn("error:", missing_err.getvalue())
+
+            # Syntactically broken YAML returns exit code 2
+            broken_yaml = Path(tmp) / "broken.yaml"
+            broken_yaml.write_text("review: [unclosed\n", encoding="utf-8")
+            broken_err = io.StringIO()
+            with redirect_stderr(broken_err):
+                rc_broken = main([str(broken_yaml)])
+            self.assertEqual(rc_broken, 2)
+            self.assertIn("error:", broken_err.getvalue())
+            self.assertIn("parsing", broken_err.getvalue())
+
+            unquoted = Path(tmp) / "unquoted.yaml"
+            unquoted.write_text(
+                SAMPLE_PATH.read_text(encoding="utf-8").replace(
+                    '"2026-12-13T09:00:00Z"', "2026-12-13T09:00:00Z", 1
+                ),
+                encoding="utf-8",
+            )
+            uq_err = io.StringIO()
+            with redirect_stderr(uq_err):
+                rc_uq_sha = main([str(unquoted), "--print-sha256"])
+            self.assertEqual(rc_uq_sha, 2)
+
+            uq_out = io.StringIO()
+            with redirect_stdout(uq_out):
+                rc_uq_val = main([str(unquoted), "--json"])
+            self.assertEqual(rc_uq_val, 1)
+            self.assertEqual(
+                json.loads(uq_out.getvalue())["findings"][0]["code"],
+                "schema_error",
+            )
+
+            # Plain-text stdout for valid and invalid YAML
+            plain_ok = io.StringIO()
+            with redirect_stdout(plain_ok):
+                self.assertEqual(main([str(SAMPLE_PATH)]), 0)
+            self.assertIn("VALID:", plain_ok.getvalue())
+
+            plain_bad = io.StringIO()
+            with redirect_stdout(plain_bad):
+                self.assertEqual(main([str(bad_yaml)]), 1)
+            self.assertIn("[unknown_domain]", plain_bad.getvalue())
+
+            # Non-mapping YAML with --print-sha256 returns exit code 2
+            list_yaml = Path(tmp) / "list.yaml"
+            list_yaml.write_text("- item1\n- item2\n", encoding="utf-8")
+            list_err = io.StringIO()
+            with redirect_stderr(list_err):
+                self.assertEqual(main([str(list_yaml), "--print-sha256"]), 2)
+            self.assertIn("mapping", list_err.getvalue())
+
+            # CLI --strict-completion returns exit code 1 on sample
+            sc_out = io.StringIO()
+            with redirect_stdout(sc_out):
+                self.assertEqual(
+                    main([str(SAMPLE_PATH), "--strict-completion"]), 1
+                )
+            self.assertIn("[incomplete_decision]", sc_out.getvalue())
+
+            # CLI --previous succeeds on valid v1.1 and fails on same version
+            v11 = Path(tmp) / "v11.yaml"
+            v11_data = _load_sample()
+            v11_data["review"]["version"] = "1.1"
+            v11_data["version_history"].append(
+                {
+                    "version": "1.1",
+                    "timestamp": "2026-12-13T11:00:00Z",
+                    "summary": "Expansion.",
+                }
+            )
+            v11.write_text(yaml.safe_dump(v11_data), encoding="utf-8")
+            prev_ok = io.StringIO()
+            with redirect_stdout(prev_ok):
+                self.assertEqual(
+                    main([str(v11), "--previous", str(SAMPLE_PATH)]), 0
+                )
+            self.assertIn("VALID:", prev_ok.getvalue())
+
+            prev_bad = io.StringIO()
+            with redirect_stdout(prev_bad):
+                self.assertEqual(
+                    main([str(SAMPLE_PATH), "--previous", str(SAMPLE_PATH)]), 1
+                )
+            self.assertIn("[version_not_incremented]", prev_bad.getvalue())
+
+            # CLI --schema valid path returns 0; missing path returns 2
+            schema_file = ROOT / "assets" / "schemas" / "air-review.schema.json"
+            sch_ok = io.StringIO()
+            with redirect_stdout(sch_ok):
+                self.assertEqual(
+                    main([str(SAMPLE_PATH), "--schema", str(schema_file)]), 0
+                )
+            self.assertIn("VALID:", sch_ok.getvalue())
+
+            sch_err = io.StringIO()
+            with redirect_stderr(sch_err):
+                self.assertEqual(
+                    main(
+                        [
+                            str(SAMPLE_PATH),
+                            "--schema",
+                            str(Path(tmp) / "missing-schema.json"),
+                        ]
+                    ),
+                    2,
+                )
+            self.assertIn("error:", sch_err.getvalue())
+
+    def test_invalid_iso_datetime_rejected_by_schema_and_semantic_check(
+        self,
+    ) -> None:
+        data = _load_sample()
+        data["decisions"][0]["human_decision"]["decided_at"] = "not-a-date"
+        findings = validate_review_data(data)
+        self.assertTrue(findings)
+        self.assertTrue(all(f.code == "schema_error" for f in findings))
+        self.assertTrue(any("not-a-date" in f.message for f in findings))
+
+        sem_findings: list[Any] = []
+        _check_all_datetimes(data, sem_findings)
+        self.assertEqual([f.code for f in sem_findings], ["invalid_datetime"])
 
     def test_missing_required_field_and_bad_schema_major_fail(self) -> None:
         data = _load_sample()
         del data["review_evolution"]
-        findings = validate_review_data(data)
-        self.assertTrue(any(f.code == "schema_error" for f in findings))
+        self.assertTrue(
+            any(f.code == "schema_error" for f in validate_review_data(data))
+        )
 
         data2 = _load_sample()
         data2["schema_version"] = "2.0.0"
-        findings2 = validate_review_data(data2)
-        self.assertTrue(any(f.code == "schema_error" for f in findings2))
+        self.assertTrue(
+            any(f.code == "schema_error" for f in validate_review_data(data2))
+        )
 
     def test_strict_standardization_rejects_unlisted_keys(self) -> None:
         for mutator in (
+            lambda d: d.__setitem__("unlisted_root_key", "drift"),
             lambda d: d["project"].__setitem__("custom_field", "drift"),
             lambda d: d["domains"][0].__setitem__("extra_key", True),
             lambda d: d["decisions"][0].__setitem__("ad_hoc_owner", "alice"),
         ):
             data = _load_sample()
             mutator(data)
-            findings = validate_review_data(data)
-            self.assertTrue(any(f.code == "schema_error" for f in findings))
+            self.assertTrue(
+                any(
+                    f.code == "schema_error" for f in validate_review_data(data)
+                )
+            )
 
-        # Explicit extensions container is permitted
         ext_data = _load_sample()
+        ext_data["extensions"] = {"org": "acme"}
         ext_data["project"]["extensions"] = {"team": "platform"}
         ext_data["domains"][0]["extensions"] = {"criticality": "high"}
         ext_data["decisions"][0]["extensions"] = {"jira_key": "PLT-42"}
         self.assertEqual(validate_review_data(ext_data), [])
 
-    def test_duplicate_decision_id_fails(self) -> None:
-        data = _load_sample()
-        data["decisions"].append(copy.deepcopy(data["decisions"][0]))
-        findings = validate_review_data(data)
-        self.assertTrue(
-            any(f.code == "duplicate_decision_id" for f in findings)
+    def test_duplicate_identifiers_across_all_collections_fail(self) -> None:
+        d_dom = _load_sample()
+        d_dom["domains"].append(copy.deepcopy(d_dom["domains"][0]))
+        self.assertIn(
+            "duplicate_domain_id",
+            {f.code for f in validate_review_data(d_dom)},
         )
 
-    def test_unknown_domain_and_section_fail(self) -> None:
+        d_sec = _load_sample()
+        d_sec["domains"][0]["sections"].append(
+            copy.deepcopy(d_sec["domains"][0]["sections"][0])
+        )
+        self.assertIn(
+            "duplicate_section_id",
+            {f.code for f in validate_review_data(d_sec)},
+        )
+
+        d_kc = _load_sample()
+        d_kc["domains"][0]["knowledge_checks"].append(
+            copy.deepcopy(d_kc["domains"][0]["knowledge_checks"][0])
+        )
+        self.assertIn(
+            "duplicate_knowledge_check_id",
+            {f.code for f in validate_review_data(d_kc)},
+        )
+
+        d_dec = _load_sample()
+        d_dec["decisions"].append(copy.deepcopy(d_dec["decisions"][0]))
+        self.assertIn(
+            "duplicate_decision_id",
+            {f.code for f in validate_review_data(d_dec)},
+        )
+
+        d_opt = _load_sample()
+        d_opt["decisions"][0]["options"].append(
+            copy.deepcopy(d_opt["decisions"][0]["options"][0])
+        )
+        self.assertIn(
+            "duplicate_option_id",
+            {f.code for f in validate_review_data(d_opt)},
+        )
+
+        d_diag = _load_sample()
+        d_diag["decisions"][1]["diagrams"].append(
+            copy.deepcopy(d_diag["project"]["diagrams"][0])
+        )
+        self.assertIn(
+            "duplicate_diagram_id",
+            {f.code for f in validate_review_data(d_diag)},
+        )
+
+        # Duplicate diagram ID within project.diagrams
+        d_pdiag = _load_sample()
+        d_pdiag["project"]["diagrams"].append(
+            copy.deepcopy(d_pdiag["project"]["diagrams"][0])
+        )
+        self.assertIn(
+            "duplicate_diagram_id",
+            {f.code for f in validate_review_data(d_pdiag)},
+        )
+
+        d_unc = _load_sample()
+        d_unc["uncertainty_register"].append(
+            copy.deepcopy(d_unc["uncertainty_register"][0])
+        )
+        self.assertIn(
+            "duplicate_uncertainty_id",
+            {f.code for f in validate_review_data(d_unc)},
+        )
+
+        d_exp = _load_sample()
+        d_exp["review_evolution"]["expansion_requests"].append(
+            copy.deepcopy(d_exp["review_evolution"]["expansion_requests"][0])
+        )
+        self.assertIn(
+            "duplicate_expansion_id",
+            {f.code for f in validate_review_data(d_exp)},
+        )
+
+    def test_domain_section_and_inapplicable_domain_rules(self) -> None:
         data = _load_sample()
         data["decisions"][0]["domain"] = "missing_domain"
-        findings = validate_review_data(data)
-        self.assertTrue(any(f.code == "unknown_domain" for f in findings))
+        self.assertIn(
+            "unknown_domain", {f.code for f in validate_review_data(data)}
+        )
 
         data2 = _load_sample()
         data2["decisions"][0]["section"] = "missing_section"
-        findings2 = validate_review_data(data2)
-        self.assertTrue(any(f.code == "unknown_section" for f in findings2))
-
-    def test_unknown_option_and_fabricated_preselection_fail(self) -> None:
-        data = _load_sample()
-        data["decisions"][0]["current_implementation"]["option_id"] = "bad_opt"
-        findings = validate_review_data(data)
-        self.assertTrue(any(f.code == "unknown_option" for f in findings))
-
-        data2 = _load_sample()
-        data2["decisions"][0]["confidence"] = "unknown"
-        findings2 = validate_review_data(data2)
-        self.assertTrue(
-            any(f.code == "fabricated_preselection" for f in findings2)
+        self.assertIn(
+            "unknown_section", {f.code for f in validate_review_data(data2)}
         )
 
-    def test_verified_decision_without_evidence_fails(self) -> None:
-        data = _load_sample()
-        data["decisions"][0]["evidence"] = []
-        findings = validate_review_data(data)
-        self.assertTrue(
-            any(
-                f.code in {"schema_error", "missing_evidence"} for f in findings
+        data3 = _load_sample()
+        data3["domains"][3]["sections"] = [
+            {"id": "board", "title": "Board", "description": "HW."}
+        ]
+        data3["decisions"][0]["domain"] = "embedded_hardware"
+        data3["decisions"][0]["section"] = "board"
+        self.assertIn(
+            "inapplicable_domain", {f.code for f in validate_review_data(data3)}
+        )
+
+        # Inapplicable domain requires non-blank not_applicable_reason
+        na_null = _load_sample()
+        na_null["domains"][3]["not_applicable_reason"] = None
+        self.assertEqual(
+            [f.code for f in validate_review_data(na_null)], ["schema_error"]
+        )
+
+        na_ws = _load_sample()
+        na_ws["domains"][3]["not_applicable_reason"] = "   "
+        self.assertIn(
+            "missing_not_applicable_reason",
+            {f.code for f in validate_review_data(na_ws)},
+        )
+
+        # Applicable domain requires at least one section
+        empty_sec = _load_sample()
+        empty_sec["domains"][0]["sections"] = []
+        self.assertEqual(
+            [f.code for f in validate_review_data(empty_sec)], ["schema_error"]
+        )
+
+    def test_option_preselection_and_spans_multiple_rules(self) -> None:
+        for setter in (
+            lambda d: d["decisions"][0]["current_implementation"].__setitem__(
+                "option_id", "bad_opt"
+            ),
+            lambda d: d["decisions"][0]["recommendation"].__setitem__(
+                "option_id", "bad_opt"
+            ),
+            lambda d: d["decisions"][0]["human_decision"].__setitem__(
+                "selected_option_id", "bad_opt"
+            ),
+        ):
+            data = _load_sample()
+            setter(data)
+            self.assertIn(
+                "unknown_option", {f.code for f in validate_review_data(data)}
             )
+
+        data_u = _load_sample()
+        data_u["decisions"][0]["confidence"] = "unknown"
+        self.assertIn(
+            "fabricated_preselection",
+            {f.code for f in validate_review_data(data_u)},
         )
 
-    def test_decision_approval_traceability_rules(self) -> None:
-        # Unanswered cannot be approved
+        data_m = _load_sample()
+        data_m["decisions"][0]["current_implementation"]["spans_multiple"] = (
+            True
+        )
+        self.assertIn(
+            "spans_multiple_preselection",
+            {f.code for f in validate_review_data(data_m)},
+        )
+
+    def test_verified_decision_without_evidence_fails_schema(self) -> None:
+        for conf in ("verified", "documented"):
+            data = _load_sample()
+            data["decisions"][0]["confidence"] = conf
+            data["decisions"][0]["evidence"] = []
+            self.assertEqual(
+                [f.code for f in validate_review_data(data)], ["schema_error"]
+            )
+
+    def test_decision_approval_traceability_and_whitespace_rules(self) -> None:
         data = _load_sample()
         data["decisions"][0]["human_decision"]["disposition"] = "pending"
         data["decisions"][0]["lifecycle"]["approval_status"] = "approved"
-        findings = validate_review_data(data)
-        self.assertTrue(
-            any(
-                f.code in {"schema_error", "unanswered_approved"}
-                for f in findings
-            )
+        self.assertEqual(
+            [f.code for f in validate_review_data(data)], ["schema_error"]
         )
+        sem_unapp: list[Any] = []
+        opt_ids = {o["id"] for o in data["decisions"][0]["options"]}
+        _check_human_decision(
+            data["decisions"][0], "decisions[0]", opt_ids, sem_unapp
+        )
+        self.assertIn("unapprovable_disposition", {f.code for f in sem_unapp})
 
-        # Approved decision requires decided_by, decided_at, approved_in_version
-        for field_setter in (
+        for setter in (
             lambda d: d["decisions"][0]["human_decision"].__setitem__(
                 "decided_by", None
             ),
@@ -145,156 +456,608 @@ class ValidateReviewTests(unittest.TestCase):
             ),
         ):
             bad = _load_sample()
-            field_setter(bad)
-            res = validate_review_data(bad)
-            self.assertTrue(any(f.code == "schema_error" for f in res))
+            setter(bad)
+            self.assertEqual(
+                [f.code for f in validate_review_data(bad)], ["schema_error"]
+            )
 
-        # accept_existing must match current_implementation.option_id
+        ws = _load_sample()
+        ws["decisions"][0]["human_decision"]["decided_by"] = "   "
+        self.assertIn(
+            "blank_decided_by", {f.code for f in validate_review_data(ws)}
+        )
+
+        # Approved decision requires review_status == 'reviewed'
+        for bad_rev_status in (
+            "unreviewed",
+            "needs_investigation",
+            "needs_reapproval",
+        ):
+            bad_rs = _load_sample()
+            bad_rs["decisions"][0]["lifecycle"]["review_status"] = (
+                bad_rev_status
+            )
+            self.assertEqual(
+                [f.code for f in validate_review_data(bad_rs)], ["schema_error"]
+            )
+
+        unexp = _load_sample()
+        unexp["decisions"][3]["lifecycle"]["approved_in_version"] = "1.0"
+        self.assertIn(
+            "unexpected_approved_in_version",
+            {f.code for f in validate_review_data(unexp)},
+        )
+
         mismatch = _load_sample()
         mismatch["decisions"][0]["human_decision"]["selected_option_id"] = (
             "opt_meson"
         )
-        res_mis = validate_review_data(mismatch)
-        self.assertTrue(
-            any(f.code == "accept_existing_option_mismatch" for f in res_mis)
+        self.assertIn(
+            "accept_existing_option_mismatch",
+            {f.code for f in validate_review_data(mismatch)},
         )
+
+        # accept_existing on spans_multiple (option_id: null) rejects non-null
+        # selected_option_id
+        span_mismatch = _load_sample()
+        span_mismatch["decisions"][4]["human_decision"]["disposition"] = (
+            "accept_existing"
+        )
+        span_mismatch["decisions"][4]["human_decision"][
+            "selected_option_id"
+        ] = "opt_expected"
+        self.assertIn(
+            "accept_existing_option_mismatch",
+            {f.code for f in validate_review_data(span_mismatch)},
+        )
+
+        # Pending and requires_investigation cannot be reviewed or
+        # deferred/rejected
+        pend_rev = _load_sample()
+        pend_rev["decisions"][2]["human_decision"]["disposition"] = "pending"
+        pend_rev["decisions"][2]["lifecycle"]["review_status"] = "reviewed"
+        self.assertIn(
+            "pending_marked_reviewed",
+            {f.code for f in validate_review_data(pend_rev)},
+        )
+
+        inv_rev = _load_sample()
+        inv_rev["decisions"][2]["lifecycle"]["review_status"] = "reviewed"
+        self.assertIn(
+            "unresolved_marked_reviewed",
+            {f.code for f in validate_review_data(inv_rev)},
+        )
+
+        for bad_app_st in ("deferred", "rejected"):
+            pend_app = _load_sample()
+            pend_app["decisions"][2]["human_decision"]["disposition"] = (
+                "pending"
+            )
+            pend_app["decisions"][2]["lifecycle"]["approval_status"] = (
+                bad_app_st
+            )
+            self.assertIn(
+                "pending_approval_conflict",
+                {f.code for f in validate_review_data(pend_app)},
+            )
+
+            inv_app = _load_sample()
+            inv_app["decisions"][2]["lifecycle"]["approval_status"] = bad_app_st
+            self.assertIn(
+                "unresolved_approval_conflict",
+                {f.code for f in validate_review_data(inv_app)},
+            )
 
     def test_change_to_option_and_custom_solution_requirements(self) -> None:
         data = _load_sample()
         data["decisions"][1]["human_decision"]["selected_option_id"] = None
-        findings = validate_review_data(data)
-        self.assertTrue(
-            any(
-                f.code in {"schema_error", "missing_selected_option"}
-                for f in findings
-            )
+        self.assertEqual(
+            [f.code for f in validate_review_data(data)], ["schema_error"]
         )
 
         data2 = _load_sample()
         data2["decisions"][4]["human_decision"]["custom_solution"] = "   "
-        findings2 = validate_review_data(data2)
-        self.assertTrue(
-            any(f.code == "missing_custom_solution" for f in findings2)
+        self.assertIn(
+            "missing_custom_solution",
+            {f.code for f in validate_review_data(data2)},
         )
 
-    def test_self_reference_and_dangling_dependency_fail(self) -> None:
+    def test_decision_relationships_and_superseded_rules(self) -> None:
         data = _load_sample()
         data["decisions"][0]["relationships"]["depends_on"] = ["TECH-001"]
-        findings = validate_review_data(data)
-        self.assertTrue(any(f.code == "self_reference" for f in findings))
+        self.assertIn(
+            "self_reference", {f.code for f in validate_review_data(data)}
+        )
 
         data2 = _load_sample()
         data2["decisions"][0]["relationships"]["impacts"] = ["NOPE-999"]
-        findings2 = validate_review_data(data2)
-        self.assertTrue(
-            any(f.code == "unknown_decision_ref" for f in findings2)
+        self.assertIn(
+            "unknown_decision_ref",
+            {f.code for f in validate_review_data(data2)},
         )
 
-    def test_superseded_decision_requires_valid_successor(self) -> None:
-        data = _load_sample()
-        data["decisions"][0]["lifecycle"]["review_status"] = "superseded"
-        data["decisions"][0]["lifecycle"]["approval_status"] = "superseded"
-        data["decisions"][0]["lifecycle"]["superseded_by"] = None
-        findings = validate_review_data(data)
-        self.assertTrue(
-            any(
-                f.code in {"schema_error", "missing_successor"}
-                for f in findings
+        # Missing successor fails schema
+        sup_none = _load_sample()
+        sup_none["decisions"][0]["lifecycle"]["review_status"] = "superseded"
+        sup_none["decisions"][0]["lifecycle"]["approval_status"] = "superseded"
+        sup_none["decisions"][0]["lifecycle"]["superseded_by"] = None
+        self.assertEqual(
+            [f.code for f in validate_review_data(sup_none)], ["schema_error"]
+        )
+
+        # Contradictory superseded + approved fails schema
+        sup_mix = _load_sample()
+        sup_mix["decisions"][0]["lifecycle"]["review_status"] = "superseded"
+        sup_mix["decisions"][0]["lifecycle"]["superseded_by"] = "ARCH-001"
+        sup_mix_findings = validate_review_data(sup_mix)
+        self.assertTrue(sup_mix_findings)
+        self.assertTrue(all(f.code == "schema_error" for f in sup_mix_findings))
+
+        # Independent superseded anyOf synchronization branches fail schema
+        sup_rev_only = _load_sample()
+        sup_rev_only["decisions"][0]["lifecycle"]["review_status"] = (
+            "superseded"
+        )
+        sup_rev_only["decisions"][0]["lifecycle"]["approval_status"] = "pending"
+        sup_rev_only["decisions"][0]["lifecycle"]["approved_in_version"] = None
+        sup_rev_only["decisions"][0]["lifecycle"]["superseded_by"] = "ARCH-001"
+        self.assertEqual(
+            [f.code for f in validate_review_data(sup_rev_only)],
+            ["schema_error"],
+        )
+
+        sup_app_only = _load_sample()
+        sup_app_only["decisions"][0]["lifecycle"]["review_status"] = "reviewed"
+        sup_app_only["decisions"][0]["lifecycle"]["approval_status"] = (
+            "superseded"
+        )
+        sup_app_only["decisions"][0]["lifecycle"]["approved_in_version"] = None
+        sup_app_only["decisions"][0]["lifecycle"]["superseded_by"] = "ARCH-001"
+        self.assertEqual(
+            [f.code for f in validate_review_data(sup_app_only)],
+            ["schema_error"],
+        )
+
+        # Self-supersede and unknown successor
+        sup_self = _load_sample()
+        sup_self["decisions"][0]["lifecycle"]["review_status"] = "superseded"
+        sup_self["decisions"][0]["lifecycle"]["approval_status"] = "superseded"
+        sup_self["decisions"][0]["lifecycle"]["approved_in_version"] = None
+        sup_self["decisions"][0]["lifecycle"]["superseded_by"] = "TECH-001"
+        self.assertIn(
+            "self_reference", {f.code for f in validate_review_data(sup_self)}
+        )
+
+        sup_bad = copy.deepcopy(sup_self)
+        sup_bad["decisions"][0]["lifecycle"]["superseded_by"] = "NOPE-999"
+        self.assertIn(
+            "unknown_decision_ref",
+            {f.code for f in validate_review_data(sup_bad)},
+        )
+
+        # superseded_by set on non-superseded decision
+        unexp_sup = _load_sample()
+        unexp_sup["decisions"][0]["lifecycle"]["superseded_by"] = "ARCH-001"
+        self.assertIn(
+            "unexpected_successor",
+            {f.code for f in validate_review_data(unexp_sup)},
+        )
+
+    def test_uncertainty_expansion_and_conformance_references(self) -> None:
+        u_dom = _load_sample()
+        u_dom["uncertainty_register"][0]["domain"] = "no_domain"
+        self.assertIn(
+            "unknown_domain", {f.code for f in validate_review_data(u_dom)}
+        )
+
+        u_dec = _load_sample()
+        u_dec["uncertainty_register"][0]["related_decisions"] = ["NOPE-999"]
+        self.assertIn(
+            "unknown_decision_ref",
+            {f.code for f in validate_review_data(u_dec)},
+        )
+
+        # Verified/documented uncertainty requires at least one evidence record
+        for conf_val in ("verified", "documented"):
+            u_ev = _load_sample()
+            u_ev["uncertainty_register"][0]["confidence"] = conf_val
+            u_ev["uncertainty_register"][0]["evidence_examined"] = []
+            self.assertEqual(
+                [f.code for f in validate_review_data(u_ev)], ["schema_error"]
             )
+
+        e_dom = _load_sample()
+        e_dom["review_evolution"]["expansion_requests"][0]["target"][
+            "domain"
+        ] = "no_domain"
+        self.assertIn(
+            "unknown_domain", {f.code for f in validate_review_data(e_dom)}
         )
 
-    def test_sealed_approved_review_passes_and_unsealed_fails(self) -> None:
-        # Unsealed approved review fails schema
-        bad = _load_sample()
-        bad["review"]["status"] = "approved"
-        findings = validate_review_data(bad)
-        self.assertTrue(any(f.code == "schema_error" for f in findings))
-
-        # Properly sealed approved review passes
-        good = _load_sample()
-        good["review"]["status"] = "approved"
-        good["review"]["approval"] = {
-            "approved_by": "Project Owner",
-            "approved_at": "2026-12-13T11:30:00Z",
-            "approved_version": "1.0",
-            "approval_note": "Approved for phased refactoring.",
-        }
-        good["review_evolution"]["status"] = "completed"
-        good["review_evolution"]["expansion_requests"][0]["processing"][
-            "status"
-        ] = "resolved"
-        good["refactoring_handover"]["ready_for_handover"] = True
-        good["refactoring_handover"]["approved_at"] = "2026-12-13T11:30:00Z"
-        good["review"]["integrity"]["content_sha256"] = compute_content_sha256(
-            good
+        # add_domain permits a new domain name not yet in domains[]
+        e_add = _load_sample()
+        e_add["review_evolution"]["expansion_requests"][0]["type"] = (
+            "add_domain"
         )
+        e_add["review_evolution"]["expansion_requests"][0]["target"][
+            "domain"
+        ] = "new_custom_domain"
+        e_add["review_evolution"]["expansion_requests"][0]["target"][
+            "section"
+        ] = None
+        e_add["review_evolution"]["expansion_requests"][0]["target"][
+            "question_id"
+        ] = None
+        self.assertEqual(validate_review_data(e_add), [])
+
+        e_sec = _load_sample()
+        e_sec["review_evolution"]["expansion_requests"][0]["target"][
+            "section"
+        ] = "no_section"
+        self.assertIn(
+            "unknown_section", {f.code for f in validate_review_data(e_sec)}
+        )
+
+        # Target section without target domain fails
+        e_sec_nodom = _load_sample()
+        e_sec_nodom["review_evolution"]["expansion_requests"][0]["target"][
+            "domain"
+        ] = None
+        e_sec_nodom["review_evolution"]["expansion_requests"][0]["target"][
+            "section"
+        ] = "build_system"
+        self.assertIn(
+            "section_without_domain",
+            {f.code for f in validate_review_data(e_sec_nodom)},
+        )
+
+        # add_section permits a new section ID inside an existing domain
+        e_add_sec = _load_sample()
+        e_add_sec["review_evolution"]["expansion_requests"][0]["type"] = (
+            "add_section"
+        )
+        e_add_sec["review_evolution"]["expansion_requests"][0]["target"][
+            "section"
+        ] = "new_memory_section"
+        e_add_sec["review_evolution"]["expansion_requests"][0]["target"][
+            "question_id"
+        ] = None
+        self.assertEqual(validate_review_data(e_add_sec), [])
+
+        e_q = _load_sample()
+        e_q["review_evolution"]["expansion_requests"][0]["target"][
+            "question_id"
+        ] = "NOPE-999"
+        self.assertIn(
+            "unknown_decision_ref", {f.code for f in validate_review_data(e_q)}
+        )
+
+        e_ver = _load_sample()
+        e_ver["review_evolution"]["expansion_requests"][0]["processing"][
+            "resolved_in_version"
+        ] = "9.9"
+        self.assertIn(
+            "unknown_version_ref", {f.code for f in validate_review_data(e_ver)}
+        )
+
+        conf = _load_sample()
+        conf["implementation_verification"]["conformance_records"] = [
+            {
+                "decision_id": "NOPE-999",
+                "status": "implemented",
+                "evidence": [],
+                "notes": "Done.",
+            }
+        ]
+        self.assertIn(
+            "unknown_decision_ref", {f.code for f in validate_review_data(conf)}
+        )
+
+    def test_approved_handover_and_freeze_rules(self) -> None:
+        good = _make_approved_review()
         self.assertEqual(validate_review_data(good), [])
 
-        # Mismatched approved_version fails
+        # ready_for_handover without approved status fails
+        unapp = _load_sample()
+        unapp["review_evolution"]["expansion_requests"][0]["processing"][
+            "status"
+        ] = "resolved"
+        unapp["refactoring_handover"]["ready_for_handover"] = True
+        unapp["review"]["integrity"]["content_sha256"] = compute_content_sha256(
+            unapp
+        )
+        self.assertIn(
+            "unapproved_handover", {f.code for f in validate_review_data(unapp)}
+        )
+
+        # ready_for_handover without commit_ref or integrity hash fails
+        no_meta = copy.deepcopy(unapp)
+        no_meta["project"]["commit_ref"] = "   "
+        no_meta["review"]["integrity"]["content_sha256"] = None
+        codes = {f.code for f in validate_review_data(no_meta)}
+        self.assertIn("missing_commit_ref", codes)
+        self.assertIn("missing_integrity_hash", codes)
+
+        # Approved with open expansion fails
+        open_exp = copy.deepcopy(good)
+        open_exp["review_evolution"]["expansion_requests"][0]["processing"][
+            "status"
+        ] = "pending"
+        open_exp["review"]["integrity"]["content_sha256"] = (
+            compute_content_sha256(open_exp)
+        )
+        self.assertIn(
+            "unresolved_expansions",
+            {f.code for f in validate_review_data(open_exp)},
+        )
+
+        # Approved with blank approved_by fails
+        blank_app = copy.deepcopy(good)
+        blank_app["review"]["approval"]["approved_by"] = "   "
+        blank_app["review"]["integrity"]["content_sha256"] = (
+            compute_content_sha256(blank_app)
+        )
+        self.assertIn(
+            "blank_approved_by",
+            {f.code for f in validate_review_data(blank_app)},
+        )
+
+        # Approved with mismatched approved_version fails
         wrong_ver = copy.deepcopy(good)
         wrong_ver["review"]["approval"]["approved_version"] = "0.9"
         wrong_ver["review"]["integrity"]["content_sha256"] = (
             compute_content_sha256(wrong_ver)
         )
-        res_ver = validate_review_data(wrong_ver)
-        self.assertTrue(
-            any(f.code == "approved_version_mismatch" for f in res_ver)
+        self.assertIn(
+            "approved_version_mismatch",
+            {f.code for f in validate_review_data(wrong_ver)},
         )
 
-    def test_frozen_review_requires_seal_and_timestamp(self) -> None:
-        bad = _load_sample()
-        bad["review"]["status"] = "frozen"
-        bad["review_evolution"]["status"] = "idle"
-        findings = validate_review_data(bad)
-        self.assertTrue(
-            any(
-                f.code in {"schema_error", "freeze_state_mismatch"}
-                for f in findings
+        # Approved with empty decisions fails
+        empty_dec = copy.deepcopy(good)
+        empty_dec["decisions"] = []
+        empty_dec["uncertainty_register"] = []
+        empty_dec["review_evolution"]["expansion_requests"] = []
+        empty_dec["review"]["integrity"]["content_sha256"] = (
+            compute_content_sha256(empty_dec)
+        )
+        self.assertIn(
+            "empty_approved_review",
+            {f.code for f in validate_review_data(empty_dec)},
+        )
+
+        # Approved with zero approved decisions (all pending) fails
+        all_pend = copy.deepcopy(good)
+        for dec in all_pend["decisions"]:
+            dec["human_decision"]["disposition"] = "pending"
+            dec["human_decision"]["selected_option_id"] = None
+            dec["human_decision"]["custom_solution"] = None
+            dec["lifecycle"]["review_status"] = "unreviewed"
+            dec["lifecycle"]["approval_status"] = "pending"
+            dec["lifecycle"]["approved_in_version"] = None
+        all_pend["review"]["integrity"]["content_sha256"] = (
+            compute_content_sha256(all_pend)
+        )
+        self.assertIn(
+            "no_approved_decisions",
+            {f.code for f in validate_review_data(all_pend)},
+        )
+
+        # Approved with frozen or incomplete evolution status fails
+        frz_app = copy.deepcopy(good)
+        frz_app["review_evolution"]["status"] = "frozen"
+        frz_app["review"]["integrity"]["content_sha256"] = (
+            compute_content_sha256(frz_app)
+        )
+        codes_fa = {f.code for f in validate_review_data(frz_app)}
+        self.assertIn("frozen_handover", codes_fa)
+        self.assertIn("freeze_state_mismatch", codes_fa)
+
+        for bad_evo in ("expansion_requested", "regenerating"):
+            inc_evo = copy.deepcopy(good)
+            inc_evo["review_evolution"]["status"] = bad_evo
+            inc_evo["review"]["integrity"]["content_sha256"] = (
+                compute_content_sha256(inc_evo)
             )
+            self.assertIn(
+                "incomplete_evolution_state",
+                {f.code for f in validate_review_data(inc_evo)},
+            )
+
+        # Frozen review without active expansion fails
+        frz_no_exp = _load_sample()
+        frz_no_exp["review"]["status"] = "frozen"
+        frz_no_exp["review_evolution"]["status"] = "frozen"
+        frz_no_exp["review_evolution"]["frozen_at"] = "2026-12-13T10:35:00Z"
+        frz_no_exp["review_evolution"]["expansion_requests"][0]["processing"][
+            "status"
+        ] = "resolved"
+        frz_no_exp["review"]["integrity"]["content_sha256"] = (
+            compute_content_sha256(frz_no_exp)
+        )
+        self.assertIn(
+            "frozen_without_expansion",
+            {f.code for f in validate_review_data(frz_no_exp)},
         )
 
-        good = _load_sample()
-        good["review"]["status"] = "frozen"
-        good["review_evolution"]["status"] = "frozen"
-        good["review_evolution"]["frozen_at"] = "2026-12-13T10:35:00Z"
-        good["review"]["integrity"]["content_sha256"] = compute_content_sha256(
-            good
+        # Valid sealed frozen review passes
+        frz_ok = _load_sample()
+        frz_ok["review"]["status"] = "frozen"
+        frz_ok["review_evolution"]["status"] = "frozen"
+        frz_ok["review_evolution"]["frozen_at"] = "2026-12-13T10:35:00Z"
+        frz_ok["review"]["integrity"]["content_sha256"] = (
+            compute_content_sha256(frz_ok)
         )
-        self.assertEqual(validate_review_data(good), [])
+        self.assertEqual(validate_review_data(frz_ok), [])
 
-    def test_version_history_order_and_references(self) -> None:
+        # Non-approved review carrying review.approval fails
+        unexp_rev_app = _load_sample()
+        unexp_rev_app["review"]["approval"] = {
+            "approved_by": "Project Owner",
+            "approved_at": "2026-12-13T10:35:00Z",
+            "approved_version": "1.0",
+        }
+        self.assertIn(
+            "unexpected_review_approval",
+            {f.code for f in validate_review_data(unexp_rev_app)},
+        )
+
+        # Top-level schema allOf rules for frozen review
+        for mutate_frz in (
+            lambda d: d["project"].__setitem__("commit_ref", None),
+            lambda d: d["review"]["integrity"].__setitem__(
+                "content_sha256", None
+            ),
+            lambda d: d["review"].pop("integrity", None),
+            lambda d: d["review_evolution"].__setitem__("frozen_at", None),
+            lambda d: d["review_evolution"].__setitem__(
+                "status", "expansion_requested"
+            ),
+        ):
+            bad_frz = copy.deepcopy(frz_ok)
+            mutate_frz(bad_frz)
+            self.assertIn(
+                "schema_error", {f.code for f in validate_review_data(bad_frz)}
+            )
+
+        # Frozen review with whitespace-only commit_ref fails missing_commit_ref
+        frz_ws_ref = copy.deepcopy(frz_ok)
+        frz_ws_ref["project"]["commit_ref"] = "   "
+        frz_ws_ref["review"]["integrity"]["content_sha256"] = (
+            compute_content_sha256(frz_ws_ref)
+        )
+        self.assertIn(
+            "missing_commit_ref",
+            {f.code for f in validate_review_data(frz_ws_ref)},
+        )
+
+        # Top-level schema allOf rules for approved review
+        for mutate_app in (
+            lambda d: d["review"].__setitem__("approval", None),
+            lambda d: d["review"]["approval"].__setitem__("approved_by", None),
+            lambda d: d["review"]["approval"].__setitem__("approved_at", None),
+            lambda d: d["review"]["approval"].__setitem__(
+                "approved_version", None
+            ),
+            lambda d: d["project"].__setitem__("commit_ref", None),
+            lambda d: d["review"]["integrity"].__setitem__(
+                "content_sha256", None
+            ),
+        ):
+            bad_app = copy.deepcopy(good)
+            mutate_app(bad_app)
+            self.assertIn(
+                "schema_error", {f.code for f in validate_review_data(bad_app)}
+            )
+
+    def test_sha256_matches_when_integrity_initially_absent(self) -> None:
         data = _load_sample()
-        data["decisions"][0]["lifecycle"]["approved_in_version"] = "9.9"
-        findings = validate_review_data(data)
-        self.assertTrue(any(f.code == "unknown_version_ref" for f in findings))
+        del data["review"]["integrity"]
+        digest = compute_content_sha256(data)
+        data["review"]["integrity"] = {"content_sha256": digest}
+        self.assertEqual(validate_review_data(data), [])
 
-        data2 = _load_sample()
-        data2["version_history"].append(
+        data["project"]["summary"] = "Tampered summary."
+        self.assertIn(
+            "integrity_hash_mismatch",
+            {f.code for f in validate_review_data(data)},
+        )
+
+        bad_dt = _load_sample()
+        bad_dt["review"]["created_at"] = datetime.datetime(2026, 12, 13)
+        with self.assertRaises(ValueError):
+            compute_content_sha256(bad_dt)
+
+    def test_version_history_order_current_and_references(self) -> None:
+        for field in (
+            "approved_in_version",
+            "introduced_in_version",
+            "last_modified_in_version",
+        ):
+            data = _load_sample()
+            data["decisions"][0]["lifecycle"][field] = "9.9"
+            self.assertIn(
+                "unknown_version_ref",
+                {f.code for f in validate_review_data(data)},
+            )
+
+        # Equivalent 1.0 -> 1.0.0 is not strictly increasing
+        eq_ver = _load_sample()
+        eq_ver["review"]["version"] = "1.0.0"
+        eq_ver["version_history"].append(
+            {
+                "version": "1.0.0",
+                "timestamp": "2026-12-13T11:00:00Z",
+                "summary": "Equivalent patch zero.",
+            }
+        )
+        self.assertIn(
+            "unordered_version_history",
+            {f.code for f in validate_review_data(eq_ver)},
+        )
+
+        dup = _load_sample()
+        dup["version_history"].append(
             {
                 "version": "1.0",
                 "timestamp": "2026-12-13T11:00:00Z",
                 "summary": "Duplicate entry.",
             }
         )
-        findings2 = validate_review_data(data2)
-        self.assertTrue(
-            any(f.code == "duplicate_version_history" for f in findings2)
+        self.assertIn(
+            "duplicate_version_history",
+            {f.code for f in validate_review_data(dup)},
         )
 
-    def test_integrity_sha256_validation(self) -> None:
-        data = _load_sample()
-        data["review"]["integrity"]["content_sha256"] = compute_content_sha256(
-            data
+        unord = _load_sample()
+        unord["review"]["version"] = "0.9"
+        unord["version_history"].append(
+            {
+                "version": "0.9",
+                "timestamp": "2026-12-13T11:00:00Z",
+                "summary": "Out of order.",
+            }
         )
-        self.assertEqual(validate_review_data(data), [])
-
-        data["project"]["summary"] = "Tampered summary."
-        findings = validate_review_data(data)
-        self.assertTrue(
-            any(f.code == "integrity_hash_mismatch" for f in findings)
+        self.assertIn(
+            "unordered_version_history",
+            {f.code for f in validate_review_data(unord)},
         )
 
-    def test_transition_checks_version_ids_and_preserved_answers(self) -> None:
+        miss = _load_sample()
+        miss["review"]["version"] = "1.2"
+        self.assertIn(
+            "missing_current_version",
+            {f.code for f in validate_review_data(miss)},
+        )
+
+        # last_modified_in_version or approved_in_version before
+        # introduced_in_version fails invalid_version_order
+        for bad_field in ("last_modified_in_version", "approved_in_version"):
+            ord_dec = _load_sample()
+            ord_dec["review"]["version"] = "1.1"
+            ord_dec["version_history"].append(
+                {
+                    "version": "1.1",
+                    "timestamp": "2026-12-13T11:00:00Z",
+                    "summary": "Expansion.",
+                }
+            )
+            ord_dec["decisions"][0]["lifecycle"]["introduced_in_version"] = (
+                "1.1"
+            )
+            ord_dec["decisions"][0]["lifecycle"]["last_modified_in_version"] = (
+                "1.1"
+            )
+            ord_dec["decisions"][0]["lifecycle"]["approved_in_version"] = "1.1"
+            ord_dec["decisions"][0]["lifecycle"][bad_field] = "1.0"
+            self.assertIn(
+                "invalid_version_order",
+                {f.code for f in validate_review_data(ord_dec)},
+            )
+
+    def test_transition_checks_provenance_pending_notes_and_invalid_prev(
+        self,
+    ) -> None:
         prev = _load_sample()
         curr = _load_sample()
         curr["review"]["version"] = "1.1"
@@ -307,32 +1070,383 @@ class ValidateReviewTests(unittest.TestCase):
         )
         self.assertEqual(validate_review_data(curr, previous_data=prev), [])
 
-        same_ver = copy.deepcopy(prev)
-        findings_ver = validate_review_data(same_ver, previous_data=prev)
-        self.assertTrue(
-            any(f.code == "version_not_incremented" for f in findings_ver)
+        # Malformed previous review does not crash
+        self.assertIn(
+            "invalid_previous_review",
+            {f.code for f in validate_review_data(curr, previous_data={})},
         )
 
-        altered = copy.deepcopy(curr)
-        altered["decisions"][0]["human_decision"]["free_text"] = "Overwritten"
-        findings_ans = validate_review_data(altered, previous_data=prev)
-        self.assertTrue(
-            any(f.code == "answer_not_preserved" for f in findings_ans)
+        # Schema-valid frozen previous review with tampered SHA-256 fails
+        tampered_prev = _load_sample()
+        tampered_prev["review"]["status"] = "frozen"
+        tampered_prev["review_evolution"]["status"] = "frozen"
+        tampered_prev["review_evolution"]["frozen_at"] = "2026-12-13T10:35:00Z"
+        tampered_prev["review"]["integrity"]["content_sha256"] = "0" * 64
+        self.assertIn(
+            "invalid_previous_review",
+            {
+                f.code
+                for f in validate_review_data(curr, previous_data=tampered_prev)
+            },
         )
 
+        # Changed review ID fails
+        bad_id = copy.deepcopy(curr)
+        bad_id["review"]["id"] = "AIR-REV-999"
+        self.assertIn(
+            "review_id_changed",
+            {f.code for f in validate_review_data(bad_id, previous_data=prev)},
+        )
+
+        # Dropped prior version history entry fails
+        bad_hist = copy.deepcopy(curr)
+        bad_hist["version_history"] = [bad_hist["version_history"][-1]]
+        for d in bad_hist["decisions"]:
+            d["lifecycle"]["introduced_in_version"] = "1.1"
+            d["lifecycle"]["last_modified_in_version"] = "1.1"
+            if d["lifecycle"]["approved_in_version"] is not None:
+                d["lifecycle"]["approved_in_version"] = "1.1"
+        self.assertIn(
+            "dropped_version_history",
+            {
+                f.code
+                for f in validate_review_data(bad_hist, previous_data=prev)
+            },
+        )
+
+        # Same version or equivalent 1.0 -> 1.0.0 fails
+        self.assertIn(
+            "version_not_incremented",
+            {
+                f.code
+                for f in validate_review_data(
+                    copy.deepcopy(prev), previous_data=prev
+                )
+            },
+        )
+        eq_curr = _load_sample()
+        eq_curr["review"]["version"] = "1.0.0"
+        eq_curr["version_history"].append(
+            {
+                "version": "1.0.0",
+                "timestamp": "2026-12-13T11:00:00Z",
+                "summary": "Equivalent version.",
+            }
+        )
+        self.assertIn(
+            "version_not_incremented",
+            {f.code for f in validate_review_data(eq_curr, previous_data=prev)},
+        )
+
+        # Valid needs_reapproval transition recorded in change_report passes
+        reapp_ok = copy.deepcopy(curr)
+        reapp_ok["version_history"][-1]["change_report"] = {
+            "decisions_requiring_reapproval": ["TECH-001"]
+        }
+        reapp_ok["decisions"][0]["lifecycle"]["review_status"] = (
+            "needs_reapproval"
+        )
+        reapp_ok["decisions"][0]["lifecycle"]["approval_status"] = "pending"
+        reapp_ok["decisions"][0]["lifecycle"]["approved_in_version"] = None
+        self.assertEqual(validate_review_data(reapp_ok, previous_data=prev), [])
+
+        # Unrecorded needs_reapproval transition fails approval_not_preserved
+        reapp_unrec = copy.deepcopy(curr)
+        reapp_unrec["decisions"][0]["lifecycle"]["review_status"] = (
+            "needs_reapproval"
+        )
+        reapp_unrec["decisions"][0]["lifecycle"]["approval_status"] = "pending"
+        reapp_unrec["decisions"][0]["lifecycle"]["approved_in_version"] = None
+        self.assertIn(
+            "approval_not_preserved",
+            {
+                f.code
+                for f in validate_review_data(reapp_unrec, previous_data=prev)
+            },
+        )
+
+        # Altering decided_by or approval_status fails
+        bad_by = copy.deepcopy(curr)
+        bad_by["decisions"][0]["human_decision"]["decided_by"] = "Someone Else"
+        self.assertIn(
+            "answer_not_preserved",
+            {f.code for f in validate_review_data(bad_by, previous_data=prev)},
+        )
+
+        bad_app = copy.deepcopy(curr)
+        bad_app["decisions"][0]["lifecycle"]["approval_status"] = "pending"
+        bad_app["decisions"][0]["lifecycle"]["approved_in_version"] = None
+        self.assertIn(
+            "approval_not_preserved",
+            {f.code for f in validate_review_data(bad_app, previous_data=prev)},
+        )
+
+        # Flipping deferred -> pending fails approval_not_preserved
+        flip_def = copy.deepcopy(curr)
+        flip_def["decisions"][3]["lifecycle"]["approval_status"] = "pending"
+        self.assertIn(
+            "approval_not_preserved",
+            {
+                f.code
+                for f in validate_review_data(flip_def, previous_data=prev)
+            },
+        )
+
+        # Manufacturing pending -> approved on non-pending disposition fails
+        prev_unapp = _load_sample()
+        prev_unapp["decisions"][0]["lifecycle"]["approval_status"] = "pending"
+        prev_unapp["decisions"][0]["lifecycle"]["approved_in_version"] = None
+        mfg_app = copy.deepcopy(prev_unapp)
+        mfg_app["review"]["version"] = "1.1"
+        mfg_app["version_history"].append(
+            {
+                "version": "1.1",
+                "timestamp": "2026-12-13T11:00:00Z",
+                "summary": "Expansion.",
+            }
+        )
+        mfg_app["decisions"][0]["lifecycle"]["approval_status"] = "approved"
+        mfg_app["decisions"][0]["lifecycle"]["approved_in_version"] = "1.1"
+        self.assertIn(
+            "approval_not_preserved",
+            {
+                f.code
+                for f in validate_review_data(mfg_app, previous_data=prev_unapp)
+            },
+        )
+
+        # Mutating introduced_in_version fails provenance_not_preserved
+        bad_intro = copy.deepcopy(curr)
+        bad_intro["decisions"][0]["lifecycle"]["introduced_in_version"] = "1.1"
+        self.assertIn(
+            "provenance_not_preserved",
+            {
+                f.code
+                for f in validate_review_data(bad_intro, previous_data=prev)
+            },
+        )
+
+        # Wiping draft fields on a pending decision fails
+        prev_pend = _load_sample()
+        prev_pend["decisions"][2]["human_decision"]["disposition"] = "pending"
+        prev_pend["decisions"][2]["human_decision"]["free_text"] = "Keep note."
+        prev_pend["decisions"][2]["human_decision"][
+            "additional_requirements"
+        ] = ["Keep requirement."]
+        prev_pend["decisions"][2]["human_decision"]["selected_option_id"] = (
+            prev_pend["decisions"][2]["options"][0]["id"]
+        )
+        prev_pend["decisions"][2]["human_decision"]["custom_solution"] = (
+            "Draft approach."
+        )
+        for wipe_key, empty_val in (
+            ("free_text", None),
+            ("additional_requirements", []),
+            ("selected_option_id", None),
+            ("custom_solution", None),
+        ):
+            curr_pend = copy.deepcopy(prev_pend)
+            curr_pend["review"]["version"] = "1.1"
+            curr_pend["version_history"].append(
+                {
+                    "version": "1.1",
+                    "timestamp": "2026-12-13T11:00:00Z",
+                    "summary": "Expansion.",
+                }
+            )
+            curr_pend["decisions"][2]["human_decision"][wipe_key] = empty_val
+            self.assertIn(
+                "answer_not_preserved",
+                {
+                    f.code
+                    for f in validate_review_data(
+                        curr_pend, previous_data=prev_pend
+                    )
+                },
+            )
+
+        # Silently manufacturing approval on a pending decision fails
+        mfg_pend = copy.deepcopy(prev_pend)
+        mfg_pend["review"]["version"] = "1.1"
+        mfg_pend["version_history"].append(
+            {
+                "version": "1.1",
+                "timestamp": "2026-12-13T11:00:00Z",
+                "summary": "Expansion.",
+            }
+        )
+        mfg_pend["decisions"][2]["human_decision"]["disposition"] = (
+            "accept_existing"
+        )
+        mfg_pend["decisions"][2]["human_decision"]["selected_option_id"] = (
+            mfg_pend["decisions"][2]["current_implementation"]["option_id"]
+        )
+        mfg_pend["decisions"][2]["human_decision"]["decided_by"] = "Agent"
+        mfg_pend["decisions"][2]["human_decision"]["decided_at"] = (
+            "2026-12-13T11:00:00Z"
+        )
+        mfg_pend["decisions"][2]["lifecycle"]["review_status"] = "reviewed"
+        mfg_pend["decisions"][2]["lifecycle"]["approval_status"] = "approved"
+        mfg_pend["decisions"][2]["lifecycle"]["approved_in_version"] = "1.1"
+        mfg_pend_codes = {
+            f.code
+            for f in validate_review_data(mfg_pend, previous_data=prev_pend)
+        }
+        self.assertIn("answer_not_preserved", mfg_pend_codes)
+        self.assertIn("approval_not_preserved", mfg_pend_codes)
+
+        # Fabricating human input on initially empty pending decision fails
+        prev_empty = _load_sample()
+        prev_empty["decisions"][2]["human_decision"]["disposition"] = "pending"
+        prev_empty["decisions"][2]["human_decision"]["free_text"] = None
+        prev_empty["decisions"][2]["human_decision"][
+            "additional_requirements"
+        ] = []
+        prev_empty["decisions"][2]["human_decision"]["selected_option_id"] = (
+            None
+        )
+        prev_empty["decisions"][2]["human_decision"]["custom_solution"] = None
+        prev_empty["decisions"][2]["human_decision"]["decided_by"] = None
+        prev_empty["decisions"][2]["human_decision"]["decided_at"] = None
+        for inj_key, inj_val in (
+            ("free_text", "Injected note."),
+            ("additional_requirements", ["Injected req."]),
+            (
+                "selected_option_id",
+                prev_empty["decisions"][2]["options"][0]["id"],
+            ),
+            ("custom_solution", "Injected solution."),
+            ("decided_by", "Agent"),
+            ("decided_at", "2026-12-13T11:00:00Z"),
+        ):
+            inj_curr = copy.deepcopy(prev_empty)
+            inj_curr["review"]["version"] = "1.1"
+            inj_curr["version_history"].append(
+                {
+                    "version": "1.1",
+                    "timestamp": "2026-12-13T11:00:00Z",
+                    "summary": "Expansion.",
+                }
+            )
+            inj_curr["decisions"][2]["human_decision"][inj_key] = inj_val
+            self.assertIn(
+                "answer_not_preserved",
+                {
+                    f.code
+                    for f in validate_review_data(
+                        inj_curr, previous_data=prev_empty
+                    )
+                },
+            )
+
+        # Overwriting disposition while superseding a pending decision fails
+        sup_pend = copy.deepcopy(prev_empty)
+        sup_pend["review"]["version"] = "1.1"
+        sup_pend["version_history"].append(
+            {
+                "version": "1.1",
+                "timestamp": "2026-12-13T11:00:00Z",
+                "summary": "Expansion.",
+            }
+        )
+        sup_pend["decisions"][2]["lifecycle"]["review_status"] = "superseded"
+        sup_pend["decisions"][2]["lifecycle"]["approval_status"] = "superseded"
+        sup_pend["decisions"][2]["lifecycle"]["superseded_by"] = "ARCH-001"
+        sup_pend["decisions"][2]["human_decision"]["disposition"] = (
+            "accept_existing"
+        )
+        sup_pend["decisions"][2]["human_decision"]["selected_option_id"] = (
+            sup_pend["decisions"][2]["current_implementation"]["option_id"]
+        )
+        self.assertIn(
+            "answer_not_preserved",
+            {
+                f.code
+                for f in validate_review_data(
+                    sup_pend, previous_data=prev_empty
+                )
+            },
+        )
+
+        # Dropping a previous decision ID fails
         dropped = copy.deepcopy(curr)
         dropped["decisions"] = [
             d for d in dropped["decisions"] if d["id"] != "DATA-001"
         ]
-        findings_drop = validate_review_data(dropped, previous_data=prev)
-        self.assertTrue(
-            any(f.code == "dropped_decision_id" for f in findings_drop)
+        self.assertIn(
+            "dropped_decision_id",
+            {f.code for f in validate_review_data(dropped, previous_data=prev)},
         )
 
-    def test_strict_completion_flags_unresolved_decisions(self) -> None:
-        data = _load_sample()
-        findings = validate_review_data(data, strict_completion=True)
-        self.assertTrue(any(f.code == "incomplete_decision" for f in findings))
+        # Dropping a prior expansion request fails
+        dropped_exp = copy.deepcopy(curr)
+        dropped_exp["review_evolution"]["expansion_requests"] = []
+        self.assertIn(
+            "dropped_expansion_request",
+            {
+                f.code
+                for f in validate_review_data(dropped_exp, previous_data=prev)
+            },
+        )
+
+    def test_strict_completion_skips_superseded_and_allows_defer(self) -> None:
+        # Active requires_investigation (CONC-001) fails strict completion
+        self.assertIn(
+            "incomplete_decision",
+            {
+                f.code
+                for f in validate_review_data(
+                    _load_sample(), strict_completion=True
+                )
+            },
+        )
+
+        # Active pending fails strict completion
+        pend = _load_sample()
+        pend["decisions"][2]["human_decision"]["disposition"] = "pending"
+        self.assertIn(
+            "incomplete_decision",
+            {
+                f.code
+                for f in validate_review_data(pend, strict_completion=True)
+            },
+        )
+
+        # Superseded decision with archived requires_investigation + deferred
+        # DATA-001 passes strict completion
+        sup = _load_sample()
+        sup["decisions"][2]["lifecycle"]["review_status"] = "superseded"
+        sup["decisions"][2]["lifecycle"]["approval_status"] = "superseded"
+        sup["decisions"][2]["lifecycle"]["superseded_by"] = "ARCH-001"
+        self.assertEqual(validate_review_data(sup, strict_completion=True), [])
+
+        # needs_reapproval or unreviewed with approval_status pending fails
+        for bad_rev_st in ("needs_reapproval", "unreviewed"):
+            incomp = copy.deepcopy(sup)
+            incomp["decisions"][0]["lifecycle"]["review_status"] = bad_rev_st
+            incomp["decisions"][0]["lifecycle"]["approval_status"] = "pending"
+            incomp["decisions"][0]["lifecycle"]["approved_in_version"] = None
+            self.assertIn(
+                "incomplete_decision",
+                {
+                    f.code
+                    for f in validate_review_data(
+                        incomp, strict_completion=True
+                    )
+                },
+            )
+
+        # Reviewed decision still awaiting approval fails strict completion
+        pend_app = copy.deepcopy(sup)
+        pend_app["decisions"][0]["lifecycle"]["approval_status"] = "pending"
+        pend_app["decisions"][0]["lifecycle"]["approved_in_version"] = None
+        self.assertIn(
+            "incomplete_decision",
+            {
+                f.code
+                for f in validate_review_data(pend_app, strict_completion=True)
+            },
+        )
 
 
 if __name__ == "__main__":

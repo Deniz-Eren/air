@@ -7,6 +7,7 @@
 # Copyright (c) 2026 Deniz Eren <deniz.eren@outlook.com>
 # SPDX-License-Identifier: MIT
 #
+
 # Validates Conventional Commits headers, blank line separation, uppercase
 # BREAKING CHANGE tokens, Assisted-by footers, and 80-column subject/body lines.
 set -euo pipefail
@@ -61,9 +62,11 @@ if [ "$LINE_COUNT" -ge 2 ]; then
 fi
 
 # 3. Uppercase BREAKING CHANGE / BREAKING-CHANGE footer token.
+BC_ANY='^[[:space:]]*breaking[[:space:]-]change:'
+BC_OK='^(BREAKING CHANGE|BREAKING-CHANGE): '
 while IFS= read -r line; do
-  if printf '%s\n' "$line" | grep -qiE '^[[:space:]]*breaking[[:space:]-]change:' \
-     && ! printf '%s\n' "$line" | grep -qE '^(BREAKING CHANGE|BREAKING-CHANGE): '; then
+  if printf '%s\n' "$line" | grep -qiE "$BC_ANY" \
+     && ! printf '%s\n' "$line" | grep -qE "$BC_OK"; then
     errors+=("breaking change footer must use uppercase token")
     break
   fi

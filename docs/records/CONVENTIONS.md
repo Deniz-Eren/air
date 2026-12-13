@@ -40,7 +40,7 @@ Test files link `VER_` IDs.
 :traces: ADR_0002
 
 Wrap source and documentation files to the 80-column limit in `.editorconfig`
-and pack prose paragraphs greedily as validated by `docs-traceability-setup`.
+and pack prose paragraphs greedily so `docs-traceability-setup` validates them.
 ```
 
 ### CNV_0003 — File Header and Copyright Blocks
@@ -65,9 +65,9 @@ and `# SPDX-License-Identifier: MIT` at the top of YAML, TOML, and INI files.
 
 Use UPPERCASE filenames for record files in `docs/records/` and
 `docs/THIRD-PARTY-NOTICES.md`. Use lowercase `<domain>.md` filenames in
-`docs/20-system/` through `docs/60-verification/`, `<ID>.md` filenames for
-decisions, `docs/skills/<name>/SKILL.md` for skills, and `docs/agents/<name>.md`
-for agent definitions.
+`docs/20-system/` through `docs/60-verification/`. Use `<ID>.md` for decisions,
+`docs/skills/<name>/SKILL.md` for skills, and `docs/agents/<name>.md` for agent
+definitions.
 ```
 
 ### CNV_0005 — Technical Writing with STE
@@ -77,8 +77,8 @@ for agent definitions.
 :status: active
 :traces: WDR_0001
 
-Write all project documentation in STE with `ste-writing-skill`. Do automated
-scans and manually verify word meaning, part of speech, active voice, and
+Write all project documentation in STE with `ste-writing-skill`. Run automated
+checks and manually verify word meaning, part of speech, active voice, and
 three-word noun clusters. Keep technical terms in `technical_terms.txt` and
 multi-word phrases in `allowed_phrases.txt`.
 ```

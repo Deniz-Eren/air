@@ -1,29 +1,30 @@
 # AIR Questionnaire Design and Visualization Rules
 
-Follow these authoring rules in Phase 3 and Phase 5 when writing `decisions`
-entries in the canonical AIR Review YAML.
+Obey these rules in Phase 3 and Phase 5 when you write `decisions` entries in
+the canonical AIR Review YAML.
 
 ## 1. Atomic Decisions
 
 Present each substantial design choice as one independent decision item. Do not
 bundle two unrelated choices into one question. Every decision must populate all
-fields required by
+mandatory fields from
 [air-review.schema.json](../assets/schemas/air-review.schema.json):
 
 - `id`, `domain`, `section`, `title`, `question`
 - `context`, `why_it_matters`
-- `current_implementation` (`summary`, `option_id`, `spans_multiple`)
+- `current_implementation` (`summary`, `option_id`, optional `spans_multiple`)
 - `evidence`, `documented_intention`, `inferred_rationale`, `confidence`
 - `options` (`id`, `label`, `summary`, `advantages`, `disadvantages`,
   `consequences`, optional `is_other`)
-- `recommendation` (`option_id`, `rationale`, `subjective_tradeoff`)
+- `recommendation` (`option_id`, `rationale`, optional `subjective_tradeoff`)
 - `consequences` (`accept_existing`, `change`)
 - `human_decision` (`disposition`, `selected_option_id`, `custom_solution`,
   `free_text`, `additional_requirements`, `decided_by`, `decided_at`)
 - `relationships` (`depends_on`, `impacts`, `related_decisions`,
   `related_requirements`, `related_components`)
 - `lifecycle` (`review_status`, `approval_status`, `approved_in_version`,
-  `superseded_by`, `introduced_in_version`, `last_modified_in_version`)
+  `introduced_in_version`, `last_modified_in_version`, optional `superseded_by`
+  necessary when `superseded`)
 
 ## 2. Preselection Rules
 
@@ -43,7 +44,7 @@ fields required by
 - Add an `Other` option (`is_other: true`) when open-ended alternatives make
   sense. Every decision also supports `custom_solution` and `free_text`.
 - Base `recommendation.rationale` on actual project requirements, constraints,
-  and evidence. Avoid generic textbook advice.
+  and evidence. Do not give generic textbook advice.
 - Set `subjective_tradeoff: true` when reasonable engineers can disagree and
   explain the trade-off clearly.
 
@@ -51,15 +52,14 @@ fields required by
 
 - Write `context` and `why_it_matters` for a project owner who wants a solid
   mental model of the system. Explain technical terms in project context.
-- Support every `verified` and `documented` item with at least one `evidence`
-  entry citing real repository-relative `path`, `kind`, `summary`, and where
-  practical `lines` and `symbol`.
+- Support every `verified` and `documented` item with one or more `evidence`
+  entries (`path`, `kind`, `summary`). Add `lines` and `symbol` where practical.
 - Never fabricate file paths, symbols, or line numbers.
 
 ## 5. Project-Specific Mermaid Visualizations
 
 Add Mermaid diagrams in `project.diagrams`, `decisions[].diagrams`, and
-`architecture_comparison.*.diagram_mermaid` whenever a visual clarifies the
+`architecture_comparison.*.diagram_mermaid` whenever a diagram clarifies the
 system. Supported diagram types are `system_architecture`, `component`,
 `dependency`, `sequence`, `data_flow`, `state_machine`, `lifecycle`,
 `deployment`, `comparison`, and `error_recovery`.
@@ -68,5 +68,5 @@ system. Supported diagram types are `system_architecture`, `component`,
   placeholder boxes.
 - Quote node labels that contain parentheses, colons, or brackets (for example
   `A["EventLoop::step (UDP)"]`) so Mermaid renders cleanly offline.
-- Provide comparative diagrams for major architectural recommendations showing
-  the current topology next to the recommended topology.
+- Add comparative diagrams for major architectural recommendations that show the
+  current topology next to the recommended topology.

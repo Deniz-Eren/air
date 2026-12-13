@@ -1,7 +1,7 @@
 # Documentation Contributor Guide
 
-This guide tells how the docs-as-code traceability model of `air` operates. The
-Sphinx build does not include this file.
+This guide tells how the docs-as-code traceability model of `air` operates.
+Sphinx does not include this file when it builds docs.
 
 ## Layout and Model
 
@@ -39,7 +39,7 @@ only. Sphinx-Needs calculates all back-links, indexes, and coverage views.
 ## Build and Test Procedures
 
 For the virtual environment setup, see the [dev-environment
-skill](skills/dev-environment/SKILL.md). For the CMake build and CTest
+skill](skills/dev-environment/SKILL.md). For the CMake targets and CTest
 verification steps, see the [cmake skill](skills/cmake/SKILL.md).
 
 ## Source Text and STE Rules

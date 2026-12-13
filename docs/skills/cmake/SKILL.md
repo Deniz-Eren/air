@@ -8,9 +8,9 @@ description: >
 
 # CMake and CTest
 
-`air` uses an out-of-source CMake build (`build.cmake_mode: subdirectory`) with
-root `CMakeLists.txt` and `docs/CMakeLists.txt`. All build artifacts stay in
-`build/docs/`.
+`air` builds documentation out-of-source with CMake (`build.cmake_mode:`
+`subdirectory`), root `CMakeLists.txt`, and `docs/CMakeLists.txt`. All generated
+artifacts stay in `build/docs/`.
 
 ## Commands
 

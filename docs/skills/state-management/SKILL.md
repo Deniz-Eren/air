@@ -11,7 +11,8 @@ description: >
 # State Management
 
 `air` keeps state records in the layered Sphinx-Needs model in `docs/`. Do not
-erase old entries or use IDs again. Write dates in ISO format (`YYYY-MM-DD`).
+erase earlier entries or use IDs again. Write dates in ISO format
+(`YYYY-MM-DD`).
 
 ## Tasks, Roadmap, and History
 
@@ -41,13 +42,13 @@ Add one file for each significant decision:
 2. Make `<ID>.md` with `:id: <ID>`, `:status: accepted`, and sections `##
    Context`, `## Decision`, `## Rejected alternatives`, and `## Consequences`.
 3. To supersede an earlier decision, add `:supersedes: <OLD_ID>` on the new
-   record and change the old record to `:status: superseded`.
+   record and change the earlier record to `:status: superseded`.
 
 ## Conventions
 
 Edit standing rules in position in
 [docs/records/CONVENTIONS.md](../../records/CONVENTIONS.md) (`CNV_<NNNN>`).
-Trace each convention to its initial decision. Retire old conventions with
+Trace each convention to its initial decision. Retire earlier conventions with
 `:status: obsolete`.
 
 ## CHANGELOG.md

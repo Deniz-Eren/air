@@ -9,6 +9,6 @@ and schema validator.
 :satisfies: SYS_SCHEMA_0001, SWR_SCHEMA_0001, SWR_SCHEMA_0002, SWR_SCHEMA_0003
 :traces: ADR_0004, ADR_0006, ADR_0007
 
-This subsystem defines the independently versioned AIR YAML review specification
-and its JSON Schema validation tooling for {need}`SYS_SCHEMA_0001`.
+This subsystem defines the independently versioned YAML specification for AIR
+reviews and its JSON Schema validation tooling for {need}`SYS_SCHEMA_0001`.
 ```

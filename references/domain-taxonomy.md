@@ -11,7 +11,7 @@ not an oversized questionnaire filled with trivial questions.
 - Set `applicable: false` with a clear `not_applicable_reason` when a baseline
   domain does not apply to the target project.
 - Add project-specific domains whenever the target has major concerns outside
-  the 11 baseline domains. No core schema change is needed.
+  the 11 baseline domains. No core schema change is necessary.
 
 ## Baseline Domains
 
@@ -26,11 +26,11 @@ not an oversized questionnaire filled with trivial questions.
   versioning, and compatibility.
 - **`detailed_design` — Detailed Software Design:** Interfaces and contracts,
   data structures, object models, algorithms, state management, error handling,
-  concurrency, synchronisation, resource ownership, and lifecycles.
+  concurrency, synchronization, resource ownership, and lifecycles.
 - **`data_architecture` — Data Architecture:** Data models, persistence, file
   formats, configuration, serialization, validation, migrations, and data
   integrity.
-- **`execution_behaviour` — Execution and Operational Behaviour:** Startup and
+- **`execution_behaviour` — Execution and Operational Behavior:** Startup and
   shutdown, execution flow, scheduling, threading, async tasks, logging,
   diagnostics, fault handling, and recovery.
 - **`security_reliability` — Security and Reliability:** Trust boundaries,
@@ -51,7 +51,7 @@ not an oversized questionnaire filled with trivial questions.
 
 ## Project-Specific Extension Packs
 
-Add custom lowercase snake_case domain IDs when applicable:
+Add custom domain IDs in lowercase `snake_case` when applicable:
 
 ### Embedded and Control Systems
 
@@ -77,7 +77,7 @@ Add custom lowercase snake_case domain IDs when applicable:
 - `skill_portability`: Platform compatibility, token budget, progressive
   loading.
 - `cli_ergonomics`: Subcommands, exit codes, machine-readable output, offline
-  use.
+  operation.
 
 ## Decision ID Conventions
 
@@ -86,5 +86,5 @@ a short domain prefix plus a zero-padded sequence number:
 
 - `PROJ-001`, `ARCH-001`, `TECH-001`, `DES-001`, `CONC-001`, `DATA-001`,
   `EXEC-001`, `SEC-001`, `TEST-001`, `DEV-001`, `DOC-001`, `EVOL-001`.
-- Custom domains follow the same rule (for example `HW-001`, `RT-001`,
-  `API-001`, `CLI-001`).
+- Custom domains obey the same rule (for example `HW-001`, `RT-001`, `API-001`,
+  `CLI-001`).

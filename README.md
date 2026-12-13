@@ -1,7 +1,7 @@
 # air
 
-Architectural and Implementation Review (AIR) agent skill for examining,
-understanding, and specifying software projects.
+Architectural and Implementation Review (AIR) agent skill that examines,
+explains, and specifies software projects.
 
 ## Commands
 

@@ -16,8 +16,9 @@ architectural assessment across software projects and AI coding platforms.
 :status: active
 :derives: SYS_CORE_0001
 
-The AIR skill must separate the main skill instructions from modular workflow,
-taxonomy, schema, and template reference files for {need}`SYS_CORE_0001`.
+The AIR skill must separate the primary skill instructions from modular
+workflow, taxonomy, schema, and template reference files for
+{need}`SYS_CORE_0001`.
 ```
 
 ````{sys} Maintain automated docs-as-code traceability
@@ -25,7 +26,7 @@ taxonomy, schema, and template reference files for {need}`SYS_CORE_0001`.
 :status: active
 
 The `air` repository must validate links, statuses, tags, and in-code
-traceability markers automatically during the default documentation build.
+traceability markers automatically during default documentation generation.
 
 ```{swr} Audit exported traceability models
 :id: SWR_CORE_0002

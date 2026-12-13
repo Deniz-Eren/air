@@ -4,12 +4,12 @@ The canonical AIR Review YAML file is the single source of truth for each AIR
 review. Each target project keeps its AIR review and approval YAML files in
 `docs/70-validation/air/`. That folder also contains
 `docs/70-validation/air/index.md` to explain the YAML files and name the `air`
-skill. AIR generates the disposable HTML review pages in `build/air/` of the
-target project and directs HTML YAML exports back into
+skill. AIR generates the disposable HTML pages for reviews in `build/air/` of
+the target project and directs HTML YAML exports back into
 `docs/70-validation/air/`.
 
 The machine-readable JSON Schema (Draft 2020-12) is in
-[air-review.schema.json](../assets/schemas/air-review.schema.json). A complete
+[air-review.schema.json](../assets/schemas/air-review.schema.json). A full
 sample review is in [sample-review.yaml](../assets/examples/sample-review.yaml).
 
 ## Independent Versioning
@@ -38,7 +38,7 @@ AIR versions four products separately:
 | `review_evolution` | Freeze state and AIR Expansion Requests (`AIR-EXP-*`). |
 | `version_history` | Ordered review versions and change reports. |
 | `refactoring_handover` | Handover readiness, priorities, risks, deviations. |
-| `implementation_verification` | Records mapping decisions to code evidence. |
+| `implementation_verification` | Records that map decisions to code evidence. |
 | `extensions` | Optional project-specific custom data. |
 
 ## Decisions, Confidence, and Dispositions
@@ -58,7 +58,7 @@ Each entry in `decisions` keeps four concepts separate:
 - `verified`: Confirmed directly in source, configuration, build, or test files.
 - `documented`: Stated in documentation without direct code confirmation.
 - `inferred`: Deduced from structure or naming without explicit documentation.
-- `unknown`: Cannot be verified from repository artifacts.
+- `unknown`: Repository artifacts do not confirm the choice.
 
 Items marked `verified` or `documented` must include at least one `evidence`
 record. Items with a preselected `current_implementation.option_id` must not use
@@ -69,11 +69,11 @@ record. Items with a preselected `current_implementation.option_id` must not use
 - `pending`: No human choice yet. Do not treat `pending` as approved.
 - `accept_existing`: Keep the current implementation.
 - `change_to_option`: Adopt another listed option (`selected_option_id`
-  required).
-- `custom_solution`: Use a human-written approach (`custom_solution` required).
+  necessary).
+- `custom_solution`: Use a human-written approach (`custom_solution` necessary).
 - `defer`: Leave unresolved deliberately for a later decision.
 - `not_applicable`: Mark the question outside the scope of this project.
-- `requires_investigation`: Hold until the agent investigates further.
+- `requires_investigation`: Hold until the agent investigates more.
 
 Only `accept_existing`, `change_to_option`, `custom_solution`, and
 `not_applicable` permit `lifecycle.approval_status: approved`.
@@ -93,7 +93,7 @@ When `review.status` is `frozen`:
 - The HTML application disables decision edits and exports a handover package.
 
 When `review.status` is `approved` or `refactoring_handover.ready_for_handover`
-is `true`, no `pending` or `in_progress` expansion requests can remain.
+is `true`, no `pending` or `in_progress` expansion requests can stay open.
 
 ## Cross-Project Standardization
 
@@ -107,16 +107,17 @@ custom data belongs only inside the optional `extensions` object on the root,
 AIR enforces auditable approval records directly in the JSON Schema and
 validator:
 
-- **Per-decision approval:** An `approved` decision requires an approvable
+- **Per-decision approval:** An `approved` decision must have an approvable
   disposition (`accept_existing`, `change_to_option`, `custom_solution`, or
   `not_applicable`), non-empty `decided_by`, ISO-8601 `decided_at`, and
   `lifecycle.approved_in_version` present in `version_history`.
-- **Review-level approval:** A review with `review.status: approved` requires
+- **Review-level approval:** A review with `review.status: approved` must have
   `project.commit_ref`, `review.approval` (`approved_by`, `approved_at`, and
   `approved_version` equal to `review.version`), zero open expansion requests,
   and a verified `review.integrity.content_sha256` digest.
-- **Frozen review integrity:** A `frozen` review requires `frozen_at`, at least
-  one open expansion request, and a verified `content_sha256` digest.
+- **Frozen review integrity:** A `frozen` review must have `project.commit_ref`,
+  `frozen_at`, at least one open expansion request, and a verified
+  `content_sha256` digest.
 
 ## Validation Procedure
 
@@ -126,7 +127,7 @@ Validate a review YAML file with `scripts/validate_review.py`:
 python3 scripts/validate_review.py path/to/air-review.yaml
 ```
 
-Compute the canonical `content_sha256` digest before sealing a frozen or
+Compute the canonical `content_sha256` digest before you seal a frozen or
 approved review:
 
 ```bash
@@ -139,18 +140,27 @@ Validate regeneration preservation against an earlier review version:
 python3 scripts/validate_review.py v1.1.yaml --previous v1.0.yaml
 ```
 
-The validator checks JSON Schema compliance, unique IDs, and referential
-integrity. It also checks dispositions, approvals, evidence, freeze state,
+Additional validator options:
+
+- `--strict-completion`: Fails when an active decision has `pending` or
+  `requires_investigation` disposition, `unreviewed`, `needs_investigation`, or
+  `needs_reapproval` review status, or `pending` approval status.
+- `--json`: Emit machine-readable JSON findings on standard output.
+- `--schema <path>`: Validate against a custom JSON Schema file path instead of
+  `assets/schemas/air-review.schema.json`.
+
+The validator verifies JSON Schema compliance, unique IDs, and referential
+integrity. It also validates dispositions, approvals, evidence, freeze state,
 handover readiness, version increments, stable IDs, and preserved human answers.
 Exit codes are `0` (valid), `1` (findings), and `2` (CLI or YAML error).
 
 ## Schema Versioning and Migration
 
-- **Patch (`1.0.x`):** Clarify descriptions or tighten messages without breaking
-  valid YAML files.
-- **Minor (`1.x.0`):** Add optional fields or enum values. Old files remain
+- **Patch (`1.0.x`):** Clarify descriptions or tighten messages and keep valid
+  YAML files valid.
+- **Minor (`1.x.0`):** Add optional fields or enum values. Earlier files stay
   valid with no migration.
-- **Major (`x.0.0`):** Change required fields or semantics. Keep the earlier
-  schema file and supply a migration script. The script reads the old
+- **Major (`x.0.0`):** Change mandatory fields or semantics. Keep the earlier
+  schema file and supply a migration script. The script reads the previous
   `schema_version`, writes the new `schema_version`, and keeps all decisions and
   IDs.

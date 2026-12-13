@@ -31,6 +31,12 @@
       },
       "then": {
         "properties": {
+          "project": {
+            "required": ["commit_ref"],
+            "properties": {
+              "commit_ref": { "type": "string", "minLength": 1 }
+            }
+          },
           "review": {
             "required": ["integrity"],
             "properties": {
@@ -683,8 +689,9 @@
                 }
               },
               "lifecycle": {
-                "required": ["approved_in_version"],
+                "required": ["review_status", "approved_in_version"],
                 "properties": {
+                  "review_status": { "const": "reviewed" },
                   "approved_in_version": {
                     "type": "string",
                     "pattern": "^[0-9]+\\.[0-9]+(\\.[0-9]+)?$"
@@ -724,8 +731,10 @@
           "then": {
             "properties": {
               "lifecycle": {
-                "required": ["superseded_by"],
+                "required": ["review_status", "approval_status", "superseded_by"],
                 "properties": {
+                  "review_status": { "const": "superseded" },
+                  "approval_status": { "const": "superseded" },
                   "superseded_by": {
                     "type": "string",
                     "pattern": "^[A-Z][A-Z0-9_-]{2,48}$"
@@ -1019,6 +1028,21 @@
         "resolution_status"
       ],
       "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "confidence": { "enum": ["verified", "documented"] }
+            },
+            "required": ["confidence"]
+          },
+          "then": {
+            "properties": {
+              "evidence_examined": { "minItems": 1 }
+            }
+          }
+        }
+      ],
       "properties": {
         "id": {
           "type": "string",
@@ -1180,7 +1204,8 @@
               "type": ["string", "null"]
             },
             "resolved_in_version": {
-              "type": ["string", "null"]
+              "type": ["string", "null"],
+              "pattern": "^[0-9]+\\.[0-9]+(\\.[0-9]+)?$"
             }
           }
         },

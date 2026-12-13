@@ -7,9 +7,10 @@
 # Copyright (c) 2026 Deniz Eren <deniz.eren@outlook.com>
 # SPDX-License-Identifier: MIT
 #
+
 # Runs formatter checks, CMake/CTest/pytest/Ruff build checks, record header
-# checks, relative link checks, placeholder checks, home-path checks, and
-# source-text checks before each commit.
+# checks, relative link checks, placeholder checks, home-path checks,
+# source-text checks, and STE checks before each commit.
 # shellcheck disable=SC2016  # Backticks in regex patterns are literal
 set -euo pipefail
 
@@ -52,7 +53,7 @@ echo "==> pre-commit: formatter checks"
 if [ -x scripts/formatter-agent.sh ]; then
   scripts/formatter-agent.sh
 elif [ -x .venv/bin/ruff ]; then
-  .venv/bin/ruff format --check config tools tests
+  .venv/bin/ruff format --check config tools tests scripts
 fi
 
 echo "==> pre-commit: build, test, and lint"
@@ -66,7 +67,7 @@ else
     .venv/bin/pytest -q
   fi
   if [ -x .venv/bin/ruff ]; then
-    .venv/bin/ruff check config tools tests
+    .venv/bin/ruff check config tools tests scripts
   fi
 fi
 
@@ -154,15 +155,29 @@ while IFS= read -r f; do
 done < <(git diff --cached --name-only --diff-filter=ACMR)
 
 # Run docs-traceability-setup source-text checks when available locally.
-TEXT_CHECK="$HOME/.gemini/skills/docs-traceability-setup/scripts/check_text.py"
-if [ "${#STAGED[@]}" -gt 0 ] && [ -f "$TEXT_CHECK" ]; then
+TEXT_CHECK=""
+for base in "$HOME/.agents/skills" "$HOME/.gemini/skills"; do
+  cand="$base/docs-traceability-setup/scripts/check_text.py"
+  if [ -f "$cand" ]; then
+    TEXT_CHECK="$cand"
+    break
+  fi
+done
+if [ "${#STAGED[@]}" -gt 0 ] && [ -n "$TEXT_CHECK" ]; then
   if ! python3 "$TEXT_CHECK" --root "$ROOT" "${STAGED[@]}"; then
     doc_fail=1
   fi
 fi
 
 # Run ste-writing-skill ERROR checks on staged markdown files when available.
-STE_CHECK="$HOME/.gemini/skills/ste-writing-skill/scripts/ste_check.py"
+STE_CHECK=""
+for base in "$HOME/.agents/skills" "$HOME/.gemini/skills"; do
+  cand="$base/ste-writing-skill/scripts/ste_check.py"
+  if [ -f "$cand" ]; then
+    STE_CHECK="$cand"
+    break
+  fi
+done
 STAGED_MD=()
 for f in "${STAGED[@]}"; do
   case "$f" in
@@ -170,7 +185,7 @@ for f in "${STAGED[@]}"; do
     *.md) STAGED_MD+=("$f") ;;
   esac
 done
-if [ "${#STAGED_MD[@]}" -gt 0 ] && [ -f "$STE_CHECK" ]; then
+if [ "${#STAGED_MD[@]}" -gt 0 ] && [ -n "$STE_CHECK" ]; then
   if ! python3 "$STE_CHECK" scan "${STAGED_MD[@]}" >/dev/null; then
     echo "FAIL  ste_check.py reported STE ERROR findings on staged docs" >&2
     python3 "$STE_CHECK" scan "${STAGED_MD[@]}" >&2 || true

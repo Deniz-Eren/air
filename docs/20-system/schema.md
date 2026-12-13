@@ -1,7 +1,7 @@
 # System and Software Requirements — SCHEMA
 
-Domain `SCHEMA`: Canonical AIR YAML review specification, machine-readable JSON
-Schema, and automated integrity validation.
+Domain `SCHEMA`: Canonical YAML specification for AIR reviews, machine-readable
+JSON Schema, and automated integrity validation.
 
 ```{sys} Define a formal versioned AIR YAML specification
 :id: SYS_SCHEMA_0001
@@ -16,7 +16,7 @@ decisions, uncertainties, and evolution history in a canonical YAML model.
 :status: active
 :derives: SYS_SCHEMA_0001
 
-AIR must validate review YAML files against a versioned JSON Schema and check
+AIR must validate review YAML files against a versioned JSON Schema and verify
 identifier uniqueness, referential integrity, and state rules for
 {need}`SYS_SCHEMA_0001`.
 ```
@@ -28,9 +28,9 @@ identifier uniqueness, referential integrity, and state rules for
 :traces: ADR_0006
 
 AIR must reject unlisted core fields across projects for
-{need}`SYS_SCHEMA_0001`. It must require `decided_by`, `decided_at`,
-`approved_in_version`, `commit_ref`, and verified `content_sha256` digests on
-frozen or approved reviews.
+{need}`SYS_SCHEMA_0001`. Frozen or approved reviews must include `decided_by`,
+`decided_at`, `approved_in_version`, `commit_ref`, and verified `content_sha256`
+digests.
 ```
 
 ```{swr} Store canonical review YAML and index in docs/70-validation/air/

@@ -15,35 +15,38 @@ Changelog](https://keepachangelog.com).
 
 - Release heading: `## [x.y.z] - YYYY-MM-DD`.
 - The entries in each category are newest first.
-- Write each entry as a complete sentence with a period at the end.
+- Write each entry as a full sentence with a period at the end.
 
 ## [Unreleased]
 
 ### Added
 
-- Foundational AIR Agent Skill entry point (`SKILL.md`), modular references
-  (`methodology.md`, `workflows.md`, `domain-taxonomy.md`,
+- Added an adversarial reviewer agent with a fresh, read-only context
+  (`docs/agents/review.md`), `WDR_0002`, and a mandatory pre-commit audit step
+  in `AGENTS.md`.
+- Added the foundational entry point of the AIR agent skill (`SKILL.md`),
+  modular references (`methodology.md`, `workflows.md`, `domain-taxonomy.md`,
   `questionnaire-design.md`), starter YAML template
   (`assets/templates/questionnaire-starter.yaml`), and structure unit tests.
-- Validation layer (`docs/70-validation/air/index.md`), target-project template
-  (`assets/templates/validation-air-index.md`), `ADR_0007`, `SWR_SCHEMA_0003`,
-  and `SWR_APP_0003` mandating `docs/70-validation/air/` for canonical review
-  and approval YAML files and HTML application YAML outputs.
-- Strict cross-project schema enforcement (`additionalProperties: false` with
+- Added the validation layer (`docs/70-validation/air/index.md`), target
+  template (`assets/templates/validation-air-index.md`), `ADR_0007`,
+  `SWR_SCHEMA_0003`, and `SWR_APP_0003` to store review YAML and YAML outputs of
+  the HTML application in `docs/70-validation/air/`.
+- Added strict cross-project schema checks (`additionalProperties: false` with
   explicit `extensions`), approval traceability (`decided_by`, `decided_at`,
-  `approved_in_version`, `review.approval`, `commit_ref`, and sealed
-  `content_sha256` digests), `--print-sha256`, and `SWR_SCHEMA_0002`.
-- AIR YAML specification v1.0.0 (`assets/schemas/air-review.schema.json`),
-  schema reference (`references/yaml-schema.md`), realistic sample review
+  `approved_in_version`, `review.approval`, `commit_ref`, and verified
+  `content_sha256` seals), `--print-sha256`, and `SWR_SCHEMA_0002`.
+- Added the AIR YAML specification v1.0.0
+  (`assets/schemas/air-review.schema.json`), schema reference
+  (`references/yaml-schema.md`), realistic sample review
   (`assets/examples/sample-review.yaml`), validator
   (`scripts/validate_review.py`), unit tests, and `ADR_0006`.
-- Architecture decision (`ADR_0005`) and software requirement (`SWR_APP_0002`)
-  specifying `build/air/` of the target project as the output directory for
-  generated HTML review pages.
-- Layered Sphinx-Needs traceability model for the `CORE`, `SCHEMA`, `APP`,
-  `EVOLUTION`, and `HANDOVER` domains.
-- Project scaffolding with `agent-scaffolding` 0.4.0 and
+- Added `ADR_0005` and `SWR_APP_0002` so generated HTML pages for reviews go
+  into `build/air/` of the target project.
+- Added the layered Sphinx-Needs traceability model for the `CORE`, `SCHEMA`,
+  `APP`, `EVOLUTION`, and `HANDOVER` domains.
+- Added project scaffolding with `agent-scaffolding` 0.4.0 and
   `docs-traceability-setup` 0.1.0, configured in `.agent-scaffolding.yml` and
   `.docs-traceability-setup.yml`.
-- Immutable pre-existing bootstrap specification at
+- Imported the immutable pre-existing bootstrap specification at
   `docs/records/bootstrap/inception-prompt.md`.

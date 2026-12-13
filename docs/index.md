@@ -13,9 +13,9 @@ decisions through verification and records.
 - [Interfaces](40-interfaces/index.md): Interface Control Documents (ICDs).
 - [Components](50-components/index.md): White-box component specifications.
 - [Verification](60-verification/index.md): Verification items, traceability
-  coverage tables, and code trace.
-- [Validation](70-validation/index.md): Enduring human validation and AIR
-  review/approval YAML records.
+  coverage tables, and code traceability.
+- [Validation](70-validation/index.md): Enduring human validation and AIR review
+  and approval YAML records.
 - [Records](records/index.md): Conventions, tasks, roadmap, and history.
 
 ```{toctree}

@@ -54,7 +54,7 @@ Assisted-by: <AgentName>:<Model> [+ <Tool> ...]
 ## Git hooks
 
 This repository keeps tracked `pre-commit` and `commit-msg` hooks in
-`scripts/hooks/`. Check whether hooks are installed before you install them:
+`scripts/hooks/`. Verify whether hooks are installed before you install them:
 
 ```bash
 scripts/install-git-hooks.sh --check || scripts/install-git-hooks.sh
@@ -62,7 +62,8 @@ scripts/install-git-hooks.sh --check || scripts/install-git-hooks.sh
 
 - **`scripts/hooks/pre-commit`:** Runs `scripts/formatter-agent.sh`,
   `scripts/build-agent.sh`, record header checks, relative link checks,
-  placeholder checks, home-path checks, and source-text checks.
+  placeholder checks, home-path checks, source-text checks, and STE checks
+  (`ste_check.py`).
 - **`scripts/hooks/commit-msg`:** Validates Conventional Commits syntax, blank
   line separation, uppercase `BREAKING CHANGE:` tokens, the `Assisted-by:`
   footer, and 80-column subject/body line length. For commits without AI help,

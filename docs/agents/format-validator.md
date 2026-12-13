@@ -1,7 +1,7 @@
 ---
 name: format-validator
 description: >
-  Check Python source formatting for air in .venv and report files that do not
+  Verify Python source formatting for air in .venv and report files that do not
   obey ruff.toml. Use before commits and after edits to Python files.
 ---
 

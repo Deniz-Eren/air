@@ -3,12 +3,12 @@ name: ruff
 description: >
   Run Ruff static analysis and Python source formatting for air using ruff.toml.
   Use this skill when you lint or format Python files in config/, tools/,
-  tests/, or future src/ directories.
+  tests/, scripts/, or future src/ directories.
 ---
 
 # Ruff
 
-`air` uses `ruff` inside `.venv` for both Python linting and Python formatting.
+`air` uses `ruff` inside `.venv` for Python linting and Python formatting.
 Configuration stays minimal in `ruff.toml` (`line-length = 80` to match
 `.editorconfig`, and `target-version = "py311"`).
 
@@ -20,7 +20,7 @@ Run static analysis (lint only):
 .venv/bin/ruff check config tools tests scripts
 ```
 
-Check Python formatting without edits:
+Examine Python formatting without edits:
 
 ```bash
 .venv/bin/ruff format --check config tools tests scripts
