@@ -14,19 +14,21 @@ active `TSK_`, canonical specifications, `git diff`, and the files on disk.
 ## Instructions
 
 1. Read `git diff` and every new or changed file across `SKILL.md`,
-   `references/`, `assets/`, `scripts/`, `tests/`, and `docs/`. Do not modify a
-   file. Never accept commit messages, comments, re-audit claims, or author
-   summaries as proof.
+   `references/`, `assets/`, `scripts/`, `tools/`, `tests/`, and `docs/`. Do not
+   modify a file. Never accept commit messages, comments, re-audit claims, or
+   author summaries as proof.
 2. Examine each mandatory clause of the active `TSK_` and its traced `SYS_`,
    `SWR_`, and `ADR_` items on disk. Also verify the matching sections of
    `docs/records/bootstrap/inception-prompt.md`. Flag a missing clause or
    deferred work not split into an open `TSK_`.
 3. For schema and validator changes, verify strict standardization
-   (`additionalProperties: false` with explicit `extensions`). Verify approval
-   traceability (`decided_by`, `decided_at`, `approved_in_version`,
-   `review.approval`, `commit_ref`, `content_sha256`). Verify
-   unanswered-as-approved rejection, freeze and handover integrity, and
-   `--previous` answer preservation.
+   (`additionalProperties: false` with explicit `extensions`). Verify
+   per-reviewer approval traceability (`approvals[]` and `comments[]` with `{
+   name, email }`, `decided_at`, `approved_in_version`, `review.approvals[]`,
+   `commit_ref`, `content_sha256`). Verify unanswered-as-approved rejection,
+   freeze and handover integrity, `--previous` answer preservation, merged
+   multi-reviewer YAML files, signed approval gates, and stale-approval
+   invalidation.
 4. For HTML review app and evolution changes, verify offline operation and
    disposable output in `build/air/` (`ADR_0005`). Verify canonical YAML storage
    and export in `docs/70-validation/air/` with `index.md` (`ADR_0007`). Verify

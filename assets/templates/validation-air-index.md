@@ -12,9 +12,10 @@ records:
   evidence with confidence levels (`verified`, `documented`, `inferred`, or
   `unknown`).
 - Independent agent alternatives, recommendations, trade-offs, and diagrams.
-- Explicit approval records from the human (`decided_by`, `decided_at`,
-  `approved_in_version`), review-level approval metadata, target `commit_ref`,
-  and canonical integrity digests (`content_sha256`).
+- Explicit per-reviewer approval and comment records (`approvals[]` and
+  `comments[]` with `{ name, email }`, `decided_at`, `approved_in_version`),
+  review-level `review.approvals[]`, target `commit_ref`, source and item
+  `content_sha256` fingerprints, and canonical integrity digests.
 - Uncertainty registers, formal expansion requests (`review_evolution`), version
   history, refactoring handover readiness, and conformance records.
 
@@ -29,6 +30,10 @@ understand, validate, evolve, and execute refactoring from these YAML files:
 - **Interactive HTML review:** Generate the disposable HTML pages for reviews
   into `build/air/` with the `air` skill, and save exported YAML outputs back
   into `docs/70-validation/air/`.
+- **Multi-reviewer YAML and hooks:** Multiple reviewers can keep separate YAML
+  files in this folder and combine them with `tools/air/merge_reviews.py`.
+  Install `tools/air/install_target_hooks.py` to enforce signed approval commits
+  and stale-approval invalidation.
 - **Evolution and handover:** Give frozen YAML files from this folder to the
   `air` skill to regenerate the questionnaire without answer loss. Hand approved
   YAML files to a refactoring agent under the AIR handover contract.

@@ -12,8 +12,10 @@ review:
   status: "expansion_requested"
   created_at: "2026-12-13T09:00:00Z"
   updated_at: "2026-12-13T10:30:00Z"
-  reviewer: "Project Owner"
-  approval: null
+  reviewer:
+    name: "Project Owner"
+    email: "owner@example.com"
+  approvals: []
   integrity:
     content_sha256: null
     generator_mode: "single_agent"
@@ -165,11 +167,26 @@ decisions:
       disposition: "accept_existing"
       selected_option_id: "opt_cmake"
       custom_solution: null
-      free_text: "CMake works well across Linux and macOS contributors."
       additional_requirements:
         - "Keep out-of-source builds under build/."
-      decided_by: "Project Owner"
-      decided_at: "2026-12-13T09:45:00Z"
+      approvals:
+        - id: "APP-TECH-001-1"
+          reviewer:
+            name: "Project Owner"
+            email: "owner@example.com"
+          disposition: "accept_existing"
+          selected_option_id: "opt_cmake"
+          custom_solution: null
+          decided_at: "2026-12-13T09:45:00Z"
+          approved_in_version: "1.0"
+          status: "approved"
+      comments:
+        - id: "CMT-TECH-001-1"
+          author:
+            name: "Project Owner"
+            email: "owner@example.com"
+          created_at: "2026-12-13T09:45:00Z"
+          text: "CMake works well across Linux and macOS contributors."
     relationships:
       depends_on: []
       impacts: []
@@ -296,11 +313,26 @@ decisions:
       disposition: "change_to_option"
       selected_option_id: "opt_bounded_queue"
       custom_solution: null
-      free_text: "Adopt bounded queue and expose dropped-frame counter metric."
       additional_requirements:
         - "Queue capacity must be configurable with a safe default of 4096 frames."
-      decided_by: "Project Owner"
-      decided_at: "2026-12-13T10:05:00Z"
+      approvals:
+        - id: "APP-ARCH-001-1"
+          reviewer:
+            name: "Project Owner"
+            email: "owner@example.com"
+          disposition: "change_to_option"
+          selected_option_id: "opt_bounded_queue"
+          custom_solution: null
+          decided_at: "2026-12-13T10:05:00Z"
+          approved_in_version: "1.0"
+          status: "approved"
+      comments:
+        - id: "CMT-ARCH-001-1"
+          author:
+            name: "Project Owner"
+            email: "owner@example.com"
+          created_at: "2026-12-13T10:05:00Z"
+          text: "Adopt bounded queue and expose dropped-frame counter metric."
     relationships:
       depends_on: []
       impacts:
@@ -376,10 +408,15 @@ decisions:
       disposition: "requires_investigation"
       selected_option_id: null
       custom_solution: null
-      free_text: "Need deeper breakdown of shutdown deadlock and TSan coverage."
       additional_requirements: []
-      decided_by: "Project Owner"
-      decided_at: "2026-12-13T10:15:00Z"
+      approvals: []
+      comments:
+        - id: "CMT-CONC-001-1"
+          author:
+            name: "Project Owner"
+            email: "owner@example.com"
+          created_at: "2026-12-13T10:15:00Z"
+          text: "Need deeper breakdown of shutdown deadlock and TSan coverage."
     relationships:
       depends_on:
         - "ARCH-001"
@@ -453,10 +490,25 @@ decisions:
       disposition: "defer"
       selected_option_id: null
       custom_solution: null
-      free_text: "Defer until v2 telemetry frame fields are finalized."
       additional_requirements: []
-      decided_by: "Project Owner"
-      decided_at: "2026-12-13T10:20:00Z"
+      approvals:
+        - id: "APP-DATA-001-1"
+          reviewer:
+            name: "Project Owner"
+            email: "owner@example.com"
+          disposition: "defer"
+          selected_option_id: null
+          custom_solution: null
+          decided_at: "2026-12-13T10:20:00Z"
+          approved_in_version: null
+          status: "deferred"
+      comments:
+        - id: "CMT-DATA-001-1"
+          author:
+            name: "Project Owner"
+            email: "owner@example.com"
+          created_at: "2026-12-13T10:20:00Z"
+          text: "Defer until v2 telemetry frame fields are finalized."
     relationships:
       depends_on: []
       impacts: []
@@ -533,11 +585,28 @@ decisions:
       custom_solution: >
         Use a lightweight StatusOr<T> value type with structured JSON error
         codes logged to stderr and bounded retry on SQLITE_BUSY.
-      free_text: "Prefer explicit StatusOr over exceptions in the daemon."
       additional_requirements:
         - "Log SQLITE_BUSY retries with elapsed wait milliseconds."
-      decided_by: "Project Owner"
-      decided_at: "2026-12-13T10:25:00Z"
+      approvals:
+        - id: "APP-ERR-001-1"
+          reviewer:
+            name: "Project Owner"
+            email: "owner@example.com"
+          disposition: "custom_solution"
+          selected_option_id: null
+          custom_solution: >
+            Use a lightweight StatusOr<T> value type with structured JSON error
+            codes logged to stderr and bounded retry on SQLITE_BUSY.
+          decided_at: "2026-12-13T10:25:00Z"
+          approved_in_version: "1.0"
+          status: "approved"
+      comments:
+        - id: "CMT-ERR-001-1"
+          author:
+            name: "Project Owner"
+            email: "owner@example.com"
+          created_at: "2026-12-13T10:25:00Z"
+          text: "Prefer explicit StatusOr over exceptions in the daemon."
     relationships:
       depends_on:
         - "ARCH-001"

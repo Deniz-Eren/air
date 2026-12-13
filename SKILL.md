@@ -28,9 +28,10 @@ application for reviews. Human choices stay in a standardized, versioned YAML
 specification that guides later refactoring and conformance checks.
 
 > **Scope:** The distributable skill consists of this `SKILL.md`,
-> [references/](references/), [assets/](assets/), and [scripts/](scripts/).
-> `AGENTS.md` and `docs/` in the `air` repository govern development of `air`
-> itself and are **not** instructions for target repositories.
+> [references/](references/), [assets/](assets/), [scripts/](scripts/), and
+> [tools/air/](tools/air/). `AGENTS.md` and `docs/` in the `air` repository
+> govern development of `air` itself and are **not** instructions for target
+> repositories.
 
 In commands below, `$SKILL` is the directory that holds this `SKILL.md`, and
 `<target>` is the root of the repository under review.
@@ -60,8 +61,9 @@ Every target project reviewed with `air` uses two separated locations:
   `<target>/docs/70-validation/air/index.md` does not exist, make
   `<target>/docs/70-validation/air/` and copy
   [validation-air-index.md](assets/templates/validation-air-index.md) there.
-  Store all canonical review, frozen handover, and approved YAML files in this
-  folder.
+  Keep all canonical review, frozen handover, per-reviewer, and approved YAML
+  files in this folder. Multiple reviewers can keep separate YAML files in this
+  folder and merge them with `tools/air/merge_reviews.py`.
 - **Disposable HTML application for reviews (`<target>/build/air/`):** Generate
   all HTML, CSS, JavaScript, and bundled browser assets into
   `<target>/build/air/`. Direct all YAML output from the HTML app back into
@@ -102,15 +104,31 @@ assume the current stack or architecture must stay unchanged.
      "<target>/docs/70-validation/air/air-review-v1.0.yaml"
    ```
 
-4. Generate the offline HTML application for reviews into `<target>/build/air/`.
-   The human opens it locally and exports updated YAML back to
-   `<target>/docs/70-validation/air/`.
+4. Install the target-repository approval hooks when `<target>` uses Git:
+
+   ```bash
+   python3 "$SKILL/tools/air/install_target_hooks.py" "<target>"
+   ```
+
+5. Generate the offline HTML application for reviews into `<target>/build/air/`.
+   Pre-fill reviewer `{ name, email }` from `git config user.name` and `git
+   config user.email`. The human opens it locally and exports updated YAML back
+   to `<target>/docs/70-validation/air/`.
 
 ### Phase 4: Human Review
 
-The human opens `<target>/build/air/index.html`, inspects explanations and
-Mermaid diagrams, selects dispositions, adds free-text notes or requirements,
-and saves updated YAML to `<target>/docs/70-validation/air/`.
+The human opens `<target>/build/air/index.html`, inspects descriptions and
+Mermaid diagrams, selects dispositions, adds per-reviewer `comments` and
+`approvals` with `{ name, email }`, and writes updated YAML to
+`<target>/docs/70-validation/air/`. Multiple reviewers can commit separate YAML
+files and combine them with:
+
+```bash
+python3 "$SKILL/tools/air/merge_reviews.py" \
+  "<target>/docs/70-validation/air/alice.yaml" \
+  "<target>/docs/70-validation/air/bob.yaml" \
+  -o "<target>/docs/70-validation/air/air-review-v1.0.yaml"
+```
 
 ### Phase 5: Review Evolution Cycle
 
@@ -128,10 +146,20 @@ examines the repository again, adds questions, diagrams, and applicable
 ### Phase 6: Review Completion and Approval
 
 Validate the final YAML with `scripts/validate_review.py`. Confirm zero open
-expansion requests, non-empty `project.commit_ref`, and full approval metadata
-(`decided_by`, `decided_at`, `approved_in_version`, `review.approval`). Seal
-`review.integrity.content_sha256` with `--print-sha256`. Leave deferred items
-explicitly unresolved. Produce the final AIR report.
+expansion requests, non-empty `project.commit_ref`, and per-reviewer approval
+records (`approvals[]` with `{ name, email }`, `decided_at`,
+`approved_in_version`, and `review.approvals[]`). Stamp item and source
+fingerprints with `tools/air/verify_approvals.py fix --stamp-hashes --repo
+"<target>"`, then seal `review.integrity.content_sha256` with `--print-sha256`.
+Sign commits that add newly approved items (`git commit -S`) with a key whose
+email matches `reviewer.email`. Leave deferred items explicitly unresolved.
+Produce the final AIR report.
+
+When an approved YAML item or cited source file, symbol, or line range changes
+later, the target `pre-commit` hook blocks the commit. Run
+`tools/air/verify_approvals.py fix --repo "<target>"` to set affected items to
+`needs_reapproval` and remove stale `approvals` and `comments`. Then stage the
+updated YAML.
 
 ### Phase 7: Refactoring Handover
 

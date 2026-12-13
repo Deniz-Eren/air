@@ -59,18 +59,40 @@ For each significant design area discovered in Phase 1:
      "<target>/docs/70-validation/air/air-review-v1.0.yaml"
    ```
 
-5. Generate the offline HTML application for reviews into `<target>/build/air/`
-   from the validated YAML. Confirm that the HTML export flow targets
-   `<target>/docs/70-validation/air/`.
+5. Install the target-repository approval hooks when `<target>` is a Git
+   repository:
+
+   ```bash
+   python3 "$SKILL/tools/air/install_target_hooks.py" "<target>"
+   ```
+
+6. Generate the offline HTML application for reviews into `<target>/build/air/`
+   from the validated YAML. Pre-fill reviewer `{ name, email }` from `git config
+   user.name` and `git config user.email`. Confirm that the HTML export flow
+   targets `<target>/docs/70-validation/air/`.
 
 ## Phase 4: Human Review
 
 1. Tell the human to open `<target>/build/air/index.html` in a browser.
 2. The human reviews diagrams, evidence, and trade-offs, selects dispositions,
-   writes free-text notes or extra requirements, and exports updated YAML into
-   `<target>/docs/70-validation/air/`.
+   writes per-reviewer `comments` and `approvals` with `{ name, email }`, and
+   exports updated YAML into `<target>/docs/70-validation/air/`.
 3. Browser local storage is only a crash-recovery aid, not permanent storage.
-4. **Continuation review (no expansion cycle):** To resume an `in_progress`
+4. **Multiple reviewers:** Different reviewers can keep separate YAML files in
+   `<target>/docs/70-validation/air/`. Combine them into one file while you keep
+   every reviewer approval and comment:
+
+   ```bash
+   python3 "$SKILL/tools/air/merge_reviews.py" \
+     "<target>/docs/70-validation/air/alice.yaml" \
+     "<target>/docs/70-validation/air/bob.yaml" \
+     -o "<target>/docs/70-validation/air/air-review-v1.0.yaml"
+   ```
+
+   If two reviewers chose conflicting dispositions for one decision, resolve the
+   conflict or pass `--allow-conflicts` to downgrade that item to
+   `needs_reapproval`.
+5. **Continuation review (no expansion cycle):** To resume an `in_progress`
    review, load the latest YAML from `<target>/docs/70-validation/air/` into
    `<target>/build/air/index.html`. If `build/air/` is absent, regenerate it
    from that YAML and keep `review.version` and saved answers unchanged.
@@ -114,10 +136,24 @@ For each significant design area discovered in Phase 1:
    `reviewed`, `approval_status`: `deferred`). Omit `--strict-completion` only
    when you deliberately keep unresolved items `pending`. Never fabricate human
    approval.
-4. Record `decided_by`, `decided_at`, `approved_in_version`, `review.approval`,
-   and `project.commit_ref`. Compute `content_sha256` with `--print-sha256`,
-   write it to `review.integrity.content_sha256`, and re-validate.
-5. Write the final AIR report with the overview, architecture, approved and
+4. Record per-reviewer `approvals[]` (`reviewer: { name, email }`,
+   `decided_at`), `approved_in_version`, `review.approvals[]`, and
+   `project.commit_ref`. Stamp source and YAML item fingerprints:
+
+   ```bash
+   python3 "$SKILL/tools/air/verify_approvals.py" fix \
+     --stamp-hashes --repo "<target>"
+   ```
+
+   Compute `content_sha256` with `--print-sha256`, write it to
+   `review.integrity.content_sha256`, and re-validate.
+5. Commit newly approved items with a cryptographic Git signature (`git commit
+   -S`) whose signer email matches `reviewer.email`. Routine commits without new
+   approvals stay unsigned. If a later edit changes an approved item or cited
+   source code, `pre-commit` blocks the commit. Run
+   `tools/air/verify_approvals.py fix --repo "<target>"` and stage the
+   invalidated YAML.
+6. Write the final AIR report with the overview, architecture, approved and
    deferred decisions, and rejected choices. Include uncertainties, technical
    debt, risks, coverage, and refactoring priorities.
 

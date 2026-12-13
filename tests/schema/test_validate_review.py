@@ -47,12 +47,17 @@ def _load_sample() -> dict[str, Any]:
 def _make_approved_review() -> dict[str, Any]:
     good = _load_sample()
     good["review"]["status"] = "approved"
-    good["review"]["approval"] = {
-        "approved_by": "Project Owner",
-        "approved_at": "2026-12-13T11:30:00Z",
-        "approved_version": "1.0",
-        "approval_note": "Approved for phased refactoring.",
-    }
+    good["review"]["approvals"] = [
+        {
+            "reviewer": {
+                "name": "Project Owner",
+                "email": "owner@example.com",
+            },
+            "approved_at": "2026-12-13T11:30:00Z",
+            "approved_version": "1.0",
+            "approval_note": "Approved for phased refactoring.",
+        }
+    ]
     good["review_evolution"]["status"] = "completed"
     good["review_evolution"]["expansion_requests"][0]["processing"][
         "status"
@@ -219,7 +224,9 @@ class ValidateReviewTests(unittest.TestCase):
         self,
     ) -> None:
         data = _load_sample()
-        data["decisions"][0]["human_decision"]["decided_at"] = "not-a-date"
+        data["decisions"][0]["human_decision"]["approvals"][0]["decided_at"] = (
+            "not-a-date"
+        )
         findings = validate_review_data(data)
         self.assertTrue(findings)
         self.assertTrue(all(f.code == "schema_error" for f in findings))
@@ -446,11 +453,14 @@ class ValidateReviewTests(unittest.TestCase):
 
         for setter in (
             lambda d: d["decisions"][0]["human_decision"].__setitem__(
-                "decided_by", None
+                "approvals", []
             ),
-            lambda d: d["decisions"][0]["human_decision"].__setitem__(
-                "decided_at", None
-            ),
+            lambda d: d["decisions"][0]["human_decision"]["approvals"][0][
+                "reviewer"
+            ].__setitem__("email", "not-an-email"),
+            lambda d: d["decisions"][0]["human_decision"]["approvals"][
+                0
+            ].__setitem__("decided_at", None),
             lambda d: d["decisions"][0]["lifecycle"].__setitem__(
                 "approved_in_version", None
             ),
@@ -462,9 +472,65 @@ class ValidateReviewTests(unittest.TestCase):
             )
 
         ws = _load_sample()
-        ws["decisions"][0]["human_decision"]["decided_by"] = "   "
+        ws["decisions"][0]["human_decision"]["approvals"][0]["reviewer"][
+            "name"
+        ] = "   "
         self.assertIn(
-            "blank_decided_by", {f.code for f in validate_review_data(ws)}
+            "blank_actor_name", {f.code for f in validate_review_data(ws)}
+        )
+
+        # Duplicate approval ID and duplicate/blank comment checks
+        dup_app = _load_sample()
+        dup_app["decisions"][0]["human_decision"]["approvals"].append(
+            copy.deepcopy(
+                dup_app["decisions"][0]["human_decision"]["approvals"][0]
+            )
+        )
+        self.assertIn(
+            "duplicate_approval_id",
+            {f.code for f in validate_review_data(dup_app)},
+        )
+
+        dup_cmt = _load_sample()
+        dup_cmt["decisions"][0]["human_decision"]["comments"].append(
+            copy.deepcopy(
+                dup_cmt["decisions"][0]["human_decision"]["comments"][0]
+            )
+        )
+        self.assertIn(
+            "duplicate_comment_id",
+            {f.code for f in validate_review_data(dup_cmt)},
+        )
+
+        blank_cmt = _load_sample()
+        blank_cmt["decisions"][0]["human_decision"]["comments"][0]["text"] = (
+            "   "
+        )
+        self.assertIn(
+            "blank_comment_text",
+            {f.code for f in validate_review_data(blank_cmt)},
+        )
+
+        # Approved decision with only pending approval entry fails
+        miss_app = _load_sample()
+        miss_app["decisions"][0]["human_decision"]["approvals"][0]["status"] = (
+            "pending"
+        )
+        miss_app["decisions"][0]["human_decision"]["approvals"][0][
+            "approved_in_version"
+        ] = None
+        self.assertIn(
+            "missing_decision_approval",
+            {f.code for f in validate_review_data(miss_app)},
+        )
+
+        # Pending decision containing an approved entry fails
+        unexp_app = _load_sample()
+        unexp_app["decisions"][0]["lifecycle"]["approval_status"] = "pending"
+        unexp_app["decisions"][0]["lifecycle"]["approved_in_version"] = None
+        self.assertIn(
+            "unexpected_decision_approval",
+            {f.code for f in validate_review_data(unexp_app)},
         )
 
         # Approved decision requires review_status == 'reviewed'
@@ -791,20 +857,20 @@ class ValidateReviewTests(unittest.TestCase):
             {f.code for f in validate_review_data(open_exp)},
         )
 
-        # Approved with blank approved_by fails
+        # Approved with blank reviewer name fails
         blank_app = copy.deepcopy(good)
-        blank_app["review"]["approval"]["approved_by"] = "   "
+        blank_app["review"]["approvals"][0]["reviewer"]["name"] = "   "
         blank_app["review"]["integrity"]["content_sha256"] = (
             compute_content_sha256(blank_app)
         )
         self.assertIn(
-            "blank_approved_by",
+            "blank_actor_name",
             {f.code for f in validate_review_data(blank_app)},
         )
 
         # Approved with mismatched approved_version fails
         wrong_ver = copy.deepcopy(good)
-        wrong_ver["review"]["approval"]["approved_version"] = "0.9"
+        wrong_ver["review"]["approvals"][0]["approved_version"] = "0.9"
         wrong_ver["review"]["integrity"]["content_sha256"] = (
             compute_content_sha256(wrong_ver)
         )
@@ -832,6 +898,7 @@ class ValidateReviewTests(unittest.TestCase):
             dec["human_decision"]["disposition"] = "pending"
             dec["human_decision"]["selected_option_id"] = None
             dec["human_decision"]["custom_solution"] = None
+            dec["human_decision"]["approvals"] = []
             dec["lifecycle"]["review_status"] = "unreviewed"
             dec["lifecycle"]["approval_status"] = "pending"
             dec["lifecycle"]["approved_in_version"] = None
@@ -890,13 +957,18 @@ class ValidateReviewTests(unittest.TestCase):
         )
         self.assertEqual(validate_review_data(frz_ok), [])
 
-        # Non-approved review carrying review.approval fails
+        # Non-approved review carrying review.approvals fails
         unexp_rev_app = _load_sample()
-        unexp_rev_app["review"]["approval"] = {
-            "approved_by": "Project Owner",
-            "approved_at": "2026-12-13T10:35:00Z",
-            "approved_version": "1.0",
-        }
+        unexp_rev_app["review"]["approvals"] = [
+            {
+                "reviewer": {
+                    "name": "Project Owner",
+                    "email": "owner@example.com",
+                },
+                "approved_at": "2026-12-13T10:35:00Z",
+                "approved_version": "1.0",
+            }
+        ]
         self.assertIn(
             "unexpected_review_approval",
             {f.code for f in validate_review_data(unexp_rev_app)},
@@ -933,10 +1005,14 @@ class ValidateReviewTests(unittest.TestCase):
 
         # Top-level schema allOf rules for approved review
         for mutate_app in (
-            lambda d: d["review"].__setitem__("approval", None),
-            lambda d: d["review"]["approval"].__setitem__("approved_by", None),
-            lambda d: d["review"]["approval"].__setitem__("approved_at", None),
-            lambda d: d["review"]["approval"].__setitem__(
+            lambda d: d["review"].__setitem__("approvals", []),
+            lambda d: d["review"]["approvals"][0]["reviewer"].__setitem__(
+                "email", "bad-email"
+            ),
+            lambda d: d["review"]["approvals"][0].__setitem__(
+                "approved_at", None
+            ),
+            lambda d: d["review"]["approvals"][0].__setitem__(
                 "approved_version", None
             ),
             lambda d: d["project"].__setitem__("commit_ref", None),
@@ -1148,6 +1224,7 @@ class ValidateReviewTests(unittest.TestCase):
         )
         reapp_ok["decisions"][0]["lifecycle"]["approval_status"] = "pending"
         reapp_ok["decisions"][0]["lifecycle"]["approved_in_version"] = None
+        reapp_ok["decisions"][0]["human_decision"]["approvals"] = []
         self.assertEqual(validate_review_data(reapp_ok, previous_data=prev), [])
 
         # Unrecorded needs_reapproval transition fails approval_not_preserved
@@ -1157,6 +1234,7 @@ class ValidateReviewTests(unittest.TestCase):
         )
         reapp_unrec["decisions"][0]["lifecycle"]["approval_status"] = "pending"
         reapp_unrec["decisions"][0]["lifecycle"]["approved_in_version"] = None
+        reapp_unrec["decisions"][0]["human_decision"]["approvals"] = []
         self.assertIn(
             "approval_not_preserved",
             {
@@ -1165,9 +1243,11 @@ class ValidateReviewTests(unittest.TestCase):
             },
         )
 
-        # Altering decided_by or approval_status fails
+        # Altering approval reviewer identity or approval_status fails
         bad_by = copy.deepcopy(curr)
-        bad_by["decisions"][0]["human_decision"]["decided_by"] = "Someone Else"
+        bad_by["decisions"][0]["human_decision"]["approvals"][0]["reviewer"][
+            "name"
+        ] = "Someone Else"
         self.assertIn(
             "answer_not_preserved",
             {f.code for f in validate_review_data(bad_by, previous_data=prev)},
@@ -1176,6 +1256,7 @@ class ValidateReviewTests(unittest.TestCase):
         bad_app = copy.deepcopy(curr)
         bad_app["decisions"][0]["lifecycle"]["approval_status"] = "pending"
         bad_app["decisions"][0]["lifecycle"]["approved_in_version"] = None
+        bad_app["decisions"][0]["human_decision"]["approvals"] = []
         self.assertIn(
             "approval_not_preserved",
             {f.code for f in validate_review_data(bad_app, previous_data=prev)},
@@ -1196,6 +1277,7 @@ class ValidateReviewTests(unittest.TestCase):
         prev_unapp = _load_sample()
         prev_unapp["decisions"][0]["lifecycle"]["approval_status"] = "pending"
         prev_unapp["decisions"][0]["lifecycle"]["approved_in_version"] = None
+        prev_unapp["decisions"][0]["human_decision"]["approvals"] = []
         mfg_app = copy.deepcopy(prev_unapp)
         mfg_app["review"]["version"] = "1.1"
         mfg_app["version_history"].append(
@@ -1207,6 +1289,18 @@ class ValidateReviewTests(unittest.TestCase):
         )
         mfg_app["decisions"][0]["lifecycle"]["approval_status"] = "approved"
         mfg_app["decisions"][0]["lifecycle"]["approved_in_version"] = "1.1"
+        mfg_app["decisions"][0]["human_decision"]["approvals"] = [
+            {
+                "id": "APP-MFG-1",
+                "reviewer": {"name": "Agent", "email": "agent@example.com"},
+                "disposition": "accept_existing",
+                "selected_option_id": "opt_cmake",
+                "custom_solution": None,
+                "decided_at": "2026-12-13T11:00:00Z",
+                "approved_in_version": "1.1",
+                "status": "approved",
+            }
+        ]
         self.assertIn(
             "approval_not_preserved",
             {
@@ -1229,7 +1323,6 @@ class ValidateReviewTests(unittest.TestCase):
         # Wiping draft fields on a pending decision fails
         prev_pend = _load_sample()
         prev_pend["decisions"][2]["human_decision"]["disposition"] = "pending"
-        prev_pend["decisions"][2]["human_decision"]["free_text"] = "Keep note."
         prev_pend["decisions"][2]["human_decision"][
             "additional_requirements"
         ] = ["Keep requirement."]
@@ -1240,7 +1333,7 @@ class ValidateReviewTests(unittest.TestCase):
             "Draft approach."
         )
         for wipe_key, empty_val in (
-            ("free_text", None),
+            ("comments", []),
             ("additional_requirements", []),
             ("selected_option_id", None),
             ("custom_solution", None),
@@ -1281,10 +1374,20 @@ class ValidateReviewTests(unittest.TestCase):
         mfg_pend["decisions"][2]["human_decision"]["selected_option_id"] = (
             mfg_pend["decisions"][2]["current_implementation"]["option_id"]
         )
-        mfg_pend["decisions"][2]["human_decision"]["decided_by"] = "Agent"
-        mfg_pend["decisions"][2]["human_decision"]["decided_at"] = (
-            "2026-12-13T11:00:00Z"
-        )
+        mfg_pend["decisions"][2]["human_decision"]["approvals"] = [
+            {
+                "id": "APP-PEND-1",
+                "reviewer": {"name": "Agent", "email": "agent@example.com"},
+                "disposition": "accept_existing",
+                "selected_option_id": mfg_pend["decisions"][2][
+                    "current_implementation"
+                ]["option_id"],
+                "custom_solution": None,
+                "decided_at": "2026-12-13T11:00:00Z",
+                "approved_in_version": "1.1",
+                "status": "approved",
+            }
+        ]
         mfg_pend["decisions"][2]["lifecycle"]["review_status"] = "reviewed"
         mfg_pend["decisions"][2]["lifecycle"]["approval_status"] = "approved"
         mfg_pend["decisions"][2]["lifecycle"]["approved_in_version"] = "1.1"
@@ -1298,7 +1401,8 @@ class ValidateReviewTests(unittest.TestCase):
         # Fabricating human input on initially empty pending decision fails
         prev_empty = _load_sample()
         prev_empty["decisions"][2]["human_decision"]["disposition"] = "pending"
-        prev_empty["decisions"][2]["human_decision"]["free_text"] = None
+        prev_empty["decisions"][2]["human_decision"]["comments"] = []
+        prev_empty["decisions"][2]["human_decision"]["approvals"] = []
         prev_empty["decisions"][2]["human_decision"][
             "additional_requirements"
         ] = []
@@ -1306,18 +1410,27 @@ class ValidateReviewTests(unittest.TestCase):
             None
         )
         prev_empty["decisions"][2]["human_decision"]["custom_solution"] = None
-        prev_empty["decisions"][2]["human_decision"]["decided_by"] = None
-        prev_empty["decisions"][2]["human_decision"]["decided_at"] = None
         for inj_key, inj_val in (
-            ("free_text", "Injected note."),
+            (
+                "comments",
+                [
+                    {
+                        "id": "CMT-INJ-1",
+                        "author": {
+                            "name": "Agent",
+                            "email": "agent@example.com",
+                        },
+                        "created_at": "2026-12-13T11:00:00Z",
+                        "text": "Injected note.",
+                    }
+                ],
+            ),
             ("additional_requirements", ["Injected req."]),
             (
                 "selected_option_id",
                 prev_empty["decisions"][2]["options"][0]["id"],
             ),
             ("custom_solution", "Injected solution."),
-            ("decided_by", "Agent"),
-            ("decided_at", "2026-12-13T11:00:00Z"),
         ):
             inj_curr = copy.deepcopy(prev_empty)
             inj_curr["review"]["version"] = "1.1"
@@ -1426,6 +1539,7 @@ class ValidateReviewTests(unittest.TestCase):
             incomp["decisions"][0]["lifecycle"]["review_status"] = bad_rev_st
             incomp["decisions"][0]["lifecycle"]["approval_status"] = "pending"
             incomp["decisions"][0]["lifecycle"]["approved_in_version"] = None
+            incomp["decisions"][0]["human_decision"]["approvals"] = []
             self.assertIn(
                 "incomplete_decision",
                 {
@@ -1440,6 +1554,7 @@ class ValidateReviewTests(unittest.TestCase):
         pend_app = copy.deepcopy(sup)
         pend_app["decisions"][0]["lifecycle"]["approval_status"] = "pending"
         pend_app["decisions"][0]["lifecycle"]["approved_in_version"] = None
+        pend_app["decisions"][0]["human_decision"]["approvals"] = []
         self.assertIn(
             "incomplete_decision",
             {
@@ -1750,6 +1865,632 @@ class ValidateReviewTests(unittest.TestCase):
                 f.code
                 for f in validate_review_data(
                     reassigned_cw, previous_data=valid_dd
+                )
+            },
+        )
+
+        # Walkthrough and annotation per-item approvals and comments
+        cw_app = _make_drill_down_review()
+        cw_app["code_walkthroughs"][0]["lifecycle"] = {
+            "review_status": "reviewed",
+            "approval_status": "approved",
+            "approved_in_version": "1.0",
+        }
+        cw_app["code_walkthroughs"][0]["approvals"] = [
+            {
+                "id": "CW-APP-1",
+                "reviewer": {"name": "Alice", "email": "alice@example.com"},
+                "status": "approved",
+                "selected_option_id": "opt_atomic_counter",
+                "decided_at": "2026-12-13T10:35:00Z",
+                "approved_in_version": "1.0",
+            }
+        ]
+        cw_app["code_walkthroughs"][0]["comments"] = [
+            {
+                "id": "CW-CMT-1",
+                "author": {"name": "Bob", "email": "bob@example.com"},
+                "created_at": "2026-12-13T10:36:00Z",
+                "text": "Verified line-by-line.",
+            }
+        ]
+        cw_app["code_walkthroughs"][0]["annotations"][0]["approval_status"] = (
+            "approved"
+        )
+        cw_app["code_walkthroughs"][0]["annotations"][0]["approvals"] = [
+            {
+                "id": "ANN-APP-1",
+                "reviewer": {"name": "Alice", "email": "alice@example.com"},
+                "status": "approved",
+                "decided_at": "2026-12-13T10:35:00Z",
+                "approved_in_version": "1.0",
+            }
+        ]
+        cw_app["code_walkthroughs"][0]["annotations"][0]["comments"] = [
+            {
+                "id": "ANN-CMT-1",
+                "author": {"name": "Bob", "email": "bob@example.com"},
+                "created_at": "2026-12-13T10:36:00Z",
+                "text": "Good atomic fix.",
+            }
+        ]
+        self.assertEqual(validate_review_data(cw_app), [])
+
+        # Missing / unexpected walkthrough & annotation approvals and bad option
+        bad_cw_opt = copy.deepcopy(cw_app)
+        bad_cw_opt["code_walkthroughs"][0]["approvals"][0][
+            "selected_option_id"
+        ] = "opt_missing"
+        self.assertIn(
+            "unknown_option",
+            {f.code for f in validate_review_data(bad_cw_opt)},
+        )
+
+        miss_cw_app = copy.deepcopy(cw_app)
+        miss_cw_app["code_walkthroughs"][0]["approvals"][0]["status"] = (
+            "pending"
+        )
+        miss_cw_app["code_walkthroughs"][0]["approvals"][0][
+            "approved_in_version"
+        ] = None
+        self.assertIn(
+            "missing_walkthrough_approval",
+            {f.code for f in validate_review_data(miss_cw_app)},
+        )
+
+        unexp_cw_app = copy.deepcopy(cw_app)
+        unexp_cw_app["code_walkthroughs"][0]["lifecycle"]["approval_status"] = (
+            "pending"
+        )
+        unexp_cw_app["code_walkthroughs"][0]["lifecycle"][
+            "approved_in_version"
+        ] = None
+        self.assertIn(
+            "unexpected_walkthrough_approval",
+            {f.code for f in validate_review_data(unexp_cw_app)},
+        )
+
+        miss_ann_app = copy.deepcopy(cw_app)
+        miss_ann_app["code_walkthroughs"][0]["annotations"][0]["approvals"][0][
+            "status"
+        ] = "pending"
+        miss_ann_app["code_walkthroughs"][0]["annotations"][0]["approvals"][0][
+            "approved_in_version"
+        ] = None
+        self.assertIn(
+            "missing_annotation_approval",
+            {f.code for f in validate_review_data(miss_ann_app)},
+        )
+
+        unexp_ann_app = copy.deepcopy(cw_app)
+        unexp_ann_app["code_walkthroughs"][0]["annotations"][0][
+            "approval_status"
+        ] = "pending"
+        self.assertIn(
+            "unexpected_annotation_approval",
+            {f.code for f in validate_review_data(unexp_ann_app)},
+        )
+
+        bad_cw_ver = copy.deepcopy(cw_app)
+        bad_cw_ver["code_walkthroughs"][0]["approvals"][0][
+            "approved_in_version"
+        ] = "9.9"
+        self.assertIn(
+            "unknown_version_ref",
+            {f.code for f in validate_review_data(bad_cw_ver)},
+        )
+
+        # Transition must preserve walkthrough/annotation approvals and comments
+        prev_cw = copy.deepcopy(cw_app)
+        next_cw = copy.deepcopy(cw_app)
+        next_cw["review"]["version"] = "1.1"
+        next_cw["version_history"].append(
+            {
+                "version": "1.1",
+                "timestamp": "2026-12-13T11:00:00Z",
+                "summary": "Routine update.",
+            }
+        )
+        self.assertEqual(
+            validate_review_data(next_cw, previous_data=prev_cw), []
+        )
+
+        wiped_cw = copy.deepcopy(next_cw)
+        wiped_cw["code_walkthroughs"][0]["approvals"] = []
+        wiped_cw["code_walkthroughs"][0]["comments"] = []
+        wiped_cw["code_walkthroughs"][0]["lifecycle"]["approval_status"] = (
+            "pending"
+        )
+        wiped_cw["code_walkthroughs"][0]["lifecycle"]["approved_in_version"] = (
+            None
+        )
+        wiped_cw["code_walkthroughs"][0]["annotations"][0][
+            "approval_status"
+        ] = "pending"
+        wiped_cw["code_walkthroughs"][0]["annotations"][0]["approvals"] = []
+        wiped_cw["code_walkthroughs"][0]["annotations"][0]["comments"] = []
+        wiped_codes = {
+            f.code
+            for f in validate_review_data(wiped_cw, previous_data=prev_cw)
+        }
+        self.assertIn("walkthrough_answer_not_preserved", wiped_codes)
+        self.assertIn("walkthrough_approval_not_preserved", wiped_codes)
+        self.assertIn("annotation_answer_not_preserved", wiped_codes)
+
+        dropped_ann = copy.deepcopy(next_cw)
+        dropped_ann["code_walkthroughs"][0]["annotations"] = [
+            {
+                "path": "src/other.cpp",
+                "lines": "1-1",
+                "code": "return;",
+                "explanation": "Other line.",
+            }
+        ]
+        self.assertIn(
+            "dropped_reviewed_annotation",
+            {
+                f.code
+                for f in validate_review_data(
+                    dropped_ann, previous_data=prev_cw
+                )
+            },
+        )
+
+    def test_author_actor_validation_and_approval_outcome_mismatch(
+        self,
+    ) -> None:
+        bad_author = _load_sample()
+        bad_author["review"]["author"] = {
+            "name": "   ",
+            "email": "bot@example.com",
+        }
+        self.assertIn(
+            "blank_actor_name",
+            {f.code for f in validate_review_data(bad_author)},
+        )
+
+        tampered = _load_sample()
+        d0 = tampered["decisions"][0]
+        d0["human_decision"]["disposition"] = "change_to_option"
+        d0["human_decision"]["selected_option_id"] = d0["options"][1]["id"]
+        self.assertIn(
+            "approval_disposition_mismatch",
+            {f.code for f in validate_review_data(tampered)},
+        )
+
+        bad_accept = _load_sample()
+        d0_acc = bad_accept["decisions"][0]
+        d0_acc["human_decision"]["approvals"][0]["selected_option_id"] = d0_acc[
+            "options"
+        ][1]["id"]
+        codes = {f.code for f in validate_review_data(bad_accept)}
+        self.assertIn("accept_existing_option_mismatch", codes)
+        self.assertIn("approval_disposition_mismatch", codes)
+
+        # Walkthrough without lifecycle cannot hold approved entries; annotation
+        # IDs must be non-blank/unique and option refs must exist.
+        cw_bad = _load_sample()
+        cw_bad["review_evolution"]["expansion_requests"].append(
+            {
+                "id": "AIR-EXP-011",
+                "type": "drill_down_code",
+                "kind": "expansion",
+                "priority": "high",
+                "target": {
+                    "domain": "technology_stack",
+                    "section": "build_tooling",
+                    "code_targets": [{"path": "src/a.py", "kind": "file"}],
+                },
+                "request": {
+                    "title": "Drill down",
+                    "description": "Inspect code.",
+                    "drill_down_mode": "line_by_line",
+                },
+                "requested_actions": ["Annotate"],
+                "created_at": "2026-12-13T10:00:00Z",
+                "processing": {
+                    "status": "resolved",
+                    "agent_response": "Added.",
+                    "resolved_in_version": "1.0",
+                },
+                "review_impact": {
+                    "questionnaire_update_required": True,
+                    "existing_answers_must_be_preserved": True,
+                    "new_questions_require_approval": True,
+                },
+            }
+        )
+        cw_bad["code_walkthroughs"] = [
+            {
+                "id": "AIR-CW-011",
+                "title": "No lifecycle walkthrough",
+                "mode": "line_by_line",
+                "expansion_request_id": "AIR-EXP-011",
+                "summary": "Summary.",
+                "targets": [{"path": "src/a.py", "kind": "file"}],
+                "approvals": [
+                    {
+                        "id": "CW-APP-NOLC",
+                        "reviewer": {
+                            "name": "Alice",
+                            "email": "alice@example.com",
+                        },
+                        "status": "approved",
+                        "decided_at": "2026-12-13T10:35:00Z",
+                        "approved_in_version": "1.0",
+                    }
+                ],
+                "annotations": [
+                    {
+                        "id": "   ",
+                        "path": "src/a.py",
+                        "lines": "1-1",
+                        "code": "a = 1",
+                        "explanation": "Blank ID.",
+                    },
+                    {
+                        "id": "ANN-DUP",
+                        "path": "src/a.py",
+                        "lines": "2-2",
+                        "code": "b = 2",
+                        "explanation": "First.",
+                        "approval_status": "approved",
+                        "approvals": [
+                            {
+                                "id": "ANN-APP-OPT",
+                                "reviewer": {
+                                    "name": "Alice",
+                                    "email": "alice@example.com",
+                                },
+                                "status": "approved",
+                                "selected_option_id": "opt_nonexistent",
+                                "decided_at": "2026-12-13T10:35:00Z",
+                                "approved_in_version": "1.0",
+                            }
+                        ],
+                    },
+                    {
+                        "id": "ANN-DUP",
+                        "path": "src/a.py",
+                        "lines": "3-3",
+                        "code": "c = 3",
+                        "explanation": "Duplicate ID.",
+                    },
+                ],
+            }
+        ]
+        cw_bad_codes = {f.code for f in validate_review_data(cw_bad)}
+        self.assertIn("unexpected_walkthrough_approval", cw_bad_codes)
+        self.assertIn("blank_annotation_id", cw_bad_codes)
+        self.assertIn("duplicate_annotation_id", cw_bad_codes)
+        self.assertIn("unknown_option", cw_bad_codes)
+
+        # code_annotation.id: null is valid; unsynchronized superseded fails
+        cw_null_id = copy.deepcopy(cw_bad)
+        cw_null_id["code_walkthroughs"][0]["approvals"] = []
+        cw_null_id["code_walkthroughs"][0]["annotations"] = [
+            {
+                "id": None,
+                "path": "src/a.py",
+                "lines": "1-1",
+                "code": "a = 1",
+                "explanation": "Null annotation ID allowed by schema.",
+            }
+        ]
+        self.assertEqual(validate_review_data(cw_null_id), [])
+
+        cw_unsync = copy.deepcopy(cw_null_id)
+        cw_unsync["code_walkthroughs"][0]["lifecycle"] = {
+            "review_status": "superseded",
+            "approval_status": "pending",
+            "approved_in_version": None,
+        }
+        self.assertIn(
+            "schema_error",
+            {f.code for f in validate_review_data(cw_unsync)},
+        )
+
+        # Deferred decision cannot drop approvals even if in reapproval list
+        prev_def = _load_sample()
+        prev_def["decisions"][2]["human_decision"]["disposition"] = "defer"
+        prev_def["decisions"][2]["lifecycle"]["review_status"] = "reviewed"
+        prev_def["decisions"][2]["lifecycle"]["approval_status"] = "deferred"
+        prev_def["decisions"][2]["lifecycle"]["approved_in_version"] = None
+        prev_def["decisions"][2]["human_decision"]["approvals"] = [
+            {
+                "id": "APP-DEF-1",
+                "reviewer": {"name": "Alice", "email": "alice@example.com"},
+                "status": "pending",
+                "disposition": "defer",
+                "selected_option_id": None,
+                "custom_solution": None,
+                "decided_at": "2026-12-13T10:30:00Z",
+                "approved_in_version": None,
+            }
+        ]
+        self.assertEqual(validate_review_data(prev_def), [])
+        curr_def = copy.deepcopy(prev_def)
+        curr_def["review"]["version"] = "1.1"
+        curr_def["version_history"].append(
+            {
+                "version": "1.1",
+                "timestamp": "2026-12-13T11:00:00Z",
+                "summary": "Reapproval test.",
+                "change_report": {
+                    "decisions_requiring_reapproval": [
+                        prev_def["decisions"][2]["id"]
+                    ]
+                },
+            }
+        )
+        curr_def["decisions"][2]["lifecycle"]["review_status"] = (
+            "needs_reapproval"
+        )
+        curr_def["decisions"][2]["lifecycle"]["approval_status"] = "pending"
+        curr_def["decisions"][2]["human_decision"]["approvals"] = []
+        self.assertIn(
+            "answer_not_preserved",
+            {
+                f.code
+                for f in validate_review_data(curr_def, previous_data=prev_def)
+            },
+        )
+
+        # Fabricating walkthrough comments or annotation approvals/comments on
+        # previously empty items during --previous regeneration must fail!
+        prev_empty_cw = copy.deepcopy(cw_null_id)
+        curr_fab_cw = copy.deepcopy(prev_empty_cw)
+        curr_fab_cw["review"]["version"] = "1.1"
+        curr_fab_cw["version_history"].append(
+            {
+                "version": "1.1",
+                "timestamp": "2026-12-13T11:00:00Z",
+                "summary": "Fabrication check.",
+            }
+        )
+        curr_fab_cw["code_walkthroughs"][0]["comments"] = [
+            {
+                "id": "CW-FAB-1",
+                "author": {"name": "Agent", "email": "agent@example.com"},
+                "created_at": "2026-12-13T11:05:00Z",
+                "text": "Fabricated walkthrough comment.",
+            }
+        ]
+        curr_fab_cw["code_walkthroughs"][0]["annotations"][0][
+            "approval_status"
+        ] = "approved"
+        curr_fab_cw["code_walkthroughs"][0]["annotations"][0]["approvals"] = [
+            {
+                "id": "ANN-FAB-APP",
+                "reviewer": {"name": "Alice", "email": "alice@example.com"},
+                "status": "approved",
+                "decided_at": "2026-12-13T11:05:00Z",
+                "approved_in_version": "1.1",
+            }
+        ]
+        curr_fab_cw["code_walkthroughs"][0]["annotations"][0]["comments"] = [
+            {
+                "id": "ANN-FAB-CMT",
+                "author": {"name": "Agent", "email": "agent@example.com"},
+                "created_at": "2026-12-13T11:05:00Z",
+                "text": "Fabricated annotation comment.",
+            }
+        ]
+        fab_codes = {
+            f.code
+            for f in validate_review_data(
+                curr_fab_cw, previous_data=prev_empty_cw
+            )
+        }
+        self.assertIn("walkthrough_answer_not_preserved", fab_codes)
+        self.assertIn("annotation_answer_not_preserved", fab_codes)
+
+        # Per-approval approved_in_version preceding introduced_in_version fails
+        bad_ver_ord = _load_sample()
+        bad_ver_ord["review"]["version"] = "1.1"
+        bad_ver_ord["version_history"].append(
+            {
+                "version": "1.1",
+                "timestamp": "2026-12-13T11:00:00Z",
+                "summary": "Version 1.1.",
+            }
+        )
+        d0_vo = bad_ver_ord["decisions"][0]
+        d0_vo["lifecycle"]["introduced_in_version"] = "1.1"
+        d0_vo["lifecycle"]["last_modified_in_version"] = "1.1"
+        d0_vo["lifecycle"]["approved_in_version"] = "1.1"
+        d0_vo["human_decision"]["approvals"][0]["approved_in_version"] = "1.0"
+        self.assertIn(
+            "invalid_version_order",
+            {f.code for f in validate_review_data(bad_ver_ord)},
+        )
+
+        # Whitespace-only comment and approval IDs must be rejected
+        for kind in ("comment", "dec_app", "cw_app"):
+            ws_doc = _load_sample()
+            if kind == "comment":
+                ws_doc["decisions"][0]["human_decision"]["comments"][0][
+                    "id"
+                ] = "   "
+            elif kind == "dec_app":
+                ws_doc["decisions"][0]["human_decision"]["approvals"][0][
+                    "id"
+                ] = "   "
+            else:
+                ws_doc = copy.deepcopy(cw_null_id)
+                ws_doc["code_walkthroughs"][0]["lifecycle"] = {
+                    "review_status": "reviewed",
+                    "approval_status": "approved",
+                    "approved_in_version": "1.0",
+                }
+                ws_doc["code_walkthroughs"][0]["approvals"] = [
+                    {
+                        "id": "   ",
+                        "reviewer": {
+                            "name": "Alice",
+                            "email": "alice@example.com",
+                        },
+                        "status": "approved",
+                        "decided_at": "2026-12-13T10:35:00Z",
+                        "approved_in_version": "1.0",
+                    }
+                ]
+            self.assertIn(
+                "schema_error",
+                {f.code for f in validate_review_data(ws_doc)},
+                kind,
+            )
+
+        # Recorded needs_reapproval on walkthrough & annotation passes when
+        # comments are preserved, and fails when comments are dropped!
+        prev_re = copy.deepcopy(cw_null_id)
+        prev_re["code_walkthroughs"][0]["lifecycle"] = {
+            "review_status": "reviewed",
+            "approval_status": "approved",
+            "approved_in_version": "1.0",
+        }
+        prev_re["code_walkthroughs"][0]["approvals"] = [
+            {
+                "id": "CW-RE-1",
+                "reviewer": {"name": "Alice", "email": "alice@example.com"},
+                "status": "approved",
+                "decided_at": "2026-12-13T10:35:00Z",
+                "approved_in_version": "1.0",
+            }
+        ]
+        prev_re["code_walkthroughs"][0]["comments"] = [
+            {
+                "id": "CW-RE-CMT",
+                "author": {"name": "Alice", "email": "alice@example.com"},
+                "created_at": "2026-12-13T10:35:00Z",
+                "text": "Keep this walkthrough note.",
+            }
+        ]
+        prev_re["code_walkthroughs"][0]["annotations"][0]["approval_status"] = (
+            "approved"
+        )
+        prev_re["code_walkthroughs"][0]["annotations"][0]["approvals"] = [
+            {
+                "id": "ANN-RE-1",
+                "reviewer": {"name": "Alice", "email": "alice@example.com"},
+                "status": "approved",
+                "decided_at": "2026-12-13T10:35:00Z",
+                "approved_in_version": "1.0",
+            }
+        ]
+        prev_re["code_walkthroughs"][0]["annotations"][0]["comments"] = [
+            {
+                "id": "ANN-RE-CMT",
+                "author": {"name": "Alice", "email": "alice@example.com"},
+                "created_at": "2026-12-13T10:35:00Z",
+                "text": "Keep this annotation note.",
+            }
+        ]
+        self.assertEqual(validate_review_data(prev_re), [])
+
+        curr_re_ok = copy.deepcopy(prev_re)
+        curr_re_ok["review"]["version"] = "1.1"
+        curr_re_ok["version_history"].append(
+            {
+                "version": "1.1",
+                "timestamp": "2026-12-13T11:00:00Z",
+                "summary": "Walkthrough reapproval.",
+                "change_report": {
+                    "decisions_requiring_reapproval": ["AIR-CW-011"]
+                },
+            }
+        )
+        curr_re_ok["code_walkthroughs"][0]["lifecycle"] = {
+            "review_status": "needs_reapproval",
+            "approval_status": "pending",
+            "approved_in_version": None,
+        }
+        curr_re_ok["code_walkthroughs"][0]["approvals"] = []
+        curr_re_ok["code_walkthroughs"][0]["annotations"][0][
+            "approval_status"
+        ] = "needs_reapproval"
+        curr_re_ok["code_walkthroughs"][0]["annotations"][0]["approvals"] = []
+        self.assertEqual(
+            validate_review_data(curr_re_ok, previous_data=prev_re), []
+        )
+
+        curr_re_drop = copy.deepcopy(curr_re_ok)
+        curr_re_drop["code_walkthroughs"][0]["comments"] = []
+        curr_re_drop["code_walkthroughs"][0]["annotations"][0]["comments"] = []
+        drop_codes = {
+            f.code
+            for f in validate_review_data(curr_re_drop, previous_data=prev_re)
+        }
+        self.assertIn("walkthrough_answer_not_preserved", drop_codes)
+        self.assertIn("annotation_answer_not_preserved", drop_codes)
+
+        # During walkthrough needs_reapproval, fabricating an approval on a
+        # previously pending annotation or swapping approvals on an approved
+        # annotation while keeping approval_status == approved must fail!
+        prev_pend_ann = copy.deepcopy(prev_re)
+        prev_pend_ann["code_walkthroughs"][0]["annotations"].append(
+            {
+                "id": "ANN-PEND",
+                "path": "src/a.py",
+                "lines": "2-2",
+                "code": "b = 2",
+                "explanation": "Pending note.",
+                "approval_status": "pending",
+                "approvals": [],
+            }
+        )
+        curr_fab_ann = copy.deepcopy(curr_re_ok)
+        curr_fab_ann["code_walkthroughs"][0]["annotations"].append(
+            {
+                "id": "ANN-PEND",
+                "path": "src/a.py",
+                "lines": "2-2",
+                "code": "b = 2",
+                "explanation": "Pending note.",
+                "approval_status": "approved",
+                "approvals": [
+                    {
+                        "id": "ANN-FAKE",
+                        "reviewer": {
+                            "name": "Eve",
+                            "email": "eve@example.com",
+                        },
+                        "status": "approved",
+                        "decided_at": "2026-12-13T11:05:00Z",
+                        "approved_in_version": "1.1",
+                    }
+                ],
+            }
+        )
+        self.assertIn(
+            "annotation_answer_not_preserved",
+            {
+                f.code
+                for f in validate_review_data(
+                    curr_fab_ann, previous_data=prev_pend_ann
+                )
+            },
+        )
+
+        curr_swap_ann = copy.deepcopy(curr_re_ok)
+        curr_swap_ann["code_walkthroughs"][0]["annotations"][0][
+            "approval_status"
+        ] = "approved"
+        curr_swap_ann["code_walkthroughs"][0]["annotations"][0]["approvals"] = [
+            {
+                "id": "ANN-SWAP",
+                "reviewer": {"name": "Eve", "email": "eve@example.com"},
+                "status": "approved",
+                "decided_at": "2026-12-13T11:05:00Z",
+                "approved_in_version": "1.1",
+            }
+        ]
+        self.assertIn(
+            "annotation_answer_not_preserved",
+            {
+                f.code
+                for f in validate_review_data(
+                    curr_swap_ann, previous_data=prev_re
                 )
             },
         )

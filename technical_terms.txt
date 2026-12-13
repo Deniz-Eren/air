@@ -28,6 +28,7 @@ TN: drill-down          # category 19 — on-demand detailed code examination
 TN: evidence            # category 19 — verified repository source record
 TN: expansion           # category 19 — formal AIR questionnaire addition
 TN: file                # category 19 — stored data unit (rule 1.6 override)
+TN: fingerprint         # category 19 — cryptographic content hash
 TN: footer              # category 19 — commit trailer block
 TN: formatter           # category 19 — source code formatting tool
 TN: frontmatter         # category 19 — YAML metadata header block

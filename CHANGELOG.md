@@ -21,6 +21,13 @@ Changelog](https://keepachangelog.com).
 
 ### Added
 
+- Added multi-reviewer `{ name, email }` identity on approvals and comments, and
+  a CLI tool to merge multiple YAML files (`tools/air/merge_reviews.py`).
+- Added source SHA-256 fingerprints (`tools/air/code_fingerprint.py`),
+  target-repo conditional signature and stale-approval hooks
+  (`tools/air/verify_approvals.py`, `tools/air/install_target_hooks.py`,
+  `assets/templates/hooks/`), `ADR_0009`, `SWR_SCHEMA_0004`, and
+  `SWR_EVOLUTION_0003`.
 - Added on-demand code and structural drill-down support (`ADR_0008`,
   `SWR_EVOLUTION_0002`, `SWR_APP_0004`, `drill_down_code` expansion requests
   with `code_targets` and `drill_down_mode`, and validated `code_walkthroughs`
@@ -37,8 +44,8 @@ Changelog](https://keepachangelog.com).
   `SWR_SCHEMA_0003`, and `SWR_APP_0003` to store review YAML and YAML outputs of
   the HTML application in `docs/70-validation/air/`.
 - Added strict cross-project schema checks (`additionalProperties: false` with
-  explicit `extensions`), approval traceability (`decided_by`, `decided_at`,
-  `approved_in_version`, `review.approval`, `commit_ref`, and verified
+  explicit `extensions`), approval traceability (`approvals[]`, `decided_at`,
+  `approved_in_version`, `review.approvals[]`, `commit_ref`, and verified
   `content_sha256` seals), `--print-sha256`, and `SWR_SCHEMA_0002`.
 - Added the AIR YAML specification v1.0.0
   (`assets/schemas/air-review.schema.json`), schema reference
@@ -54,3 +61,9 @@ Changelog](https://keepachangelog.com).
   `.docs-traceability-setup.yml`.
 - Imported the immutable pre-existing bootstrap specification at
   `docs/records/bootstrap/inception-prompt.md`.
+
+### Changed
+
+- Replaced single-reviewer `decided_by`, `free_text`, and `review.approval`
+  fields with multi-reviewer `{ name, email }` `approvals[]`, `comments[]`, and
+  `review.approvals[]` lists (`ADR_0009`, `SWR_SCHEMA_0004`).

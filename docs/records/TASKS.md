@@ -29,28 +29,34 @@ id: TSK_0004
 status: open
 traces: >-
   SYS_APP_0001, SWR_APP_0001, SWR_APP_0002, SWR_APP_0003, SWR_APP_0004,
-  ADR_0005, ADR_0007, ADR_0008
+  ADR_0005, ADR_0007, ADR_0008, ADR_0009
 ---
 
 Make reusable HTML5, CSS, and vanilla JavaScript templates in
 `assets/templates/` with Mermaid diagrams. Generate disposable pages into
-`build/air/` and target `docs/70-validation/air/` for YAML outputs. Support
-autosave, preselection, dashboard views, evidence drill-down triggers, a
-drill-down request form, and offline `code_walkthroughs` views for
-{need}`SYS_APP_0001`.
+`build/air/` and target `docs/70-validation/air/` for YAML outputs. Pre-fill
+reviewer `{ name, email }` from Git user config and support per-item
+`approvals[]` and `comments[]`. Support autosave, preselection, dashboard views,
+evidence drill-down triggers, a drill-down request form, and offline
+`code_walkthroughs` views for {need}`SYS_APP_0001`.
 ```
 
 ### TSK_0005 — Make review evolution and regeneration workflow
 
 ```{task} Make review evolution and regeneration workflow
-:id: TSK_0005
-:status: open
-:traces: SYS_EVOLUTION_0001, SWR_EVOLUTION_0001, SWR_EVOLUTION_0002, ADR_0008
+---
+id: TSK_0005
+status: open
+traces: >-
+  SYS_EVOLUTION_0001, SWR_EVOLUTION_0001, SWR_EVOLUTION_0002,
+  SWR_EVOLUTION_0003, ADR_0008, ADR_0009
+---
 
 Make expansion requests, on-demand `drill_down_code` workflows, formal review
 freeze, and handover package output. Support safe regeneration with change
-reports and `code_walkthroughs` for {need}`SYS_EVOLUTION_0001`,
-{need}`SWR_EVOLUTION_0001`, and {need}`SWR_EVOLUTION_0002`.
+reports, merged multi-reviewer YAML, and `code_walkthroughs` for
+{need}`SYS_EVOLUTION_0001`, {need}`SWR_EVOLUTION_0001`,
+{need}`SWR_EVOLUTION_0002`, and {need}`SWR_EVOLUTION_0003`.
 ```
 
 ### TSK_0006 — Write refactoring handover contract and lifecycle tests

@@ -33,3 +33,16 @@ source files, classes, or functions only on human request for
 requests (`code_targets` and `drill_down_mode`) and validated
 `code_walkthroughs` linked to each source `AIR-EXP-*` request.
 ```
+
+```{swr} Merge reviewer YAML, verify signed approvals, and invalidate items
+:id: SWR_EVOLUTION_0003
+:status: active
+:derives: SYS_EVOLUTION_0001
+:traces: ADR_0009
+
+AIR must supply CLI tools in `tools/air/` to merge multiple reviewer YAML files
+and keep all per-user approvals and comments for {need}`SYS_EVOLUTION_0001`.
+Target hooks and CI checks must verify matching cryptographic signatures for
+newly approved items only. Pre-commit hooks must block commits with stale
+approvals and supply a `fix` subcommand to remove stale approvals and comments.
+```

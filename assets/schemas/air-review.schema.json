@@ -82,18 +82,13 @@
             }
           },
           "review": {
-            "required": ["approval", "integrity"],
+            "required": ["approvals", "integrity"],
             "properties": {
-              "approval": {
-                "type": "object",
-                "required": ["approved_by", "approved_at", "approved_version"],
-                "properties": {
-                  "approved_by": { "type": "string", "minLength": 1 },
-                  "approved_at": { "type": "string", "format": "date-time" },
-                  "approved_version": {
-                    "type": "string",
-                    "pattern": "^[0-9]+\\.[0-9]+(\\.[0-9]+)?$"
-                  }
+              "approvals": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "$ref": "#/$defs/review_approval"
                 }
               },
               "integrity": {
@@ -149,31 +144,26 @@
           "type": "string",
           "format": "date-time"
         },
+        "author": {
+          "oneOf": [
+            { "$ref": "#/$defs/actor" },
+            { "type": "null" }
+          ]
+        },
         "updated_at": {
           "type": "string",
           "format": "date-time"
         },
         "reviewer": {
-          "type": ["string", "null"]
+          "oneOf": [
+            { "$ref": "#/$defs/actor" },
+            { "type": "null" }
+          ]
         },
-        "approval": {
-          "type": ["object", "null"],
-          "additionalProperties": false,
-          "properties": {
-            "approved_by": {
-              "type": ["string", "null"]
-            },
-            "approved_at": {
-              "type": ["string", "null"],
-              "format": "date-time"
-            },
-            "approved_version": {
-              "type": ["string", "null"],
-              "pattern": "^[0-9]+\\.[0-9]+(\\.[0-9]+)?$"
-            },
-            "approval_note": {
-              "type": ["string", "null"]
-            }
+        "approvals": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/review_approval"
           }
         },
         "integrity": {
@@ -293,6 +283,244 @@
     }
   },
   "$defs": {
+    "actor": {
+      "type": "object",
+      "required": ["name", "email"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "email": {
+          "type": "string",
+          "format": "email"
+        }
+      }
+    },
+    "review_approval": {
+      "type": "object",
+      "required": ["reviewer", "approved_at", "approved_version"],
+      "additionalProperties": false,
+      "properties": {
+        "reviewer": {
+          "$ref": "#/$defs/actor"
+        },
+        "approved_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "approved_version": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+(\\.[0-9]+)?$"
+        },
+        "approval_note": {
+          "type": ["string", "null"]
+        }
+      }
+    },
+    "comment": {
+      "type": "object",
+      "required": ["id", "author", "created_at", "text"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^\\S(.*\\S)?$"
+        },
+        "author": {
+          "$ref": "#/$defs/actor"
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1
+        },
+        "additional_requirements": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "decision_approval": {
+      "type": "object",
+      "required": [
+        "id",
+        "reviewer",
+        "disposition",
+        "selected_option_id",
+        "custom_solution",
+        "decided_at",
+        "approved_in_version",
+        "status"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": { "const": "approved" }
+            },
+            "required": ["status"]
+          },
+          "then": {
+            "properties": {
+              "disposition": {
+                "enum": [
+                  "accept_existing",
+                  "change_to_option",
+                  "custom_solution",
+                  "not_applicable"
+                ]
+              },
+              "approved_in_version": {
+                "type": "string",
+                "pattern": "^[0-9]+\\.[0-9]+(\\.[0-9]+)?$"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "disposition": { "const": "change_to_option" }
+            },
+            "required": ["disposition"]
+          },
+          "then": {
+            "properties": {
+              "selected_option_id": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "disposition": { "const": "custom_solution" }
+            },
+            "required": ["disposition"]
+          },
+          "then": {
+            "properties": {
+              "custom_solution": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        }
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^\\S(.*\\S)?$"
+        },
+        "reviewer": {
+          "$ref": "#/$defs/actor"
+        },
+        "disposition": {
+          "type": "string",
+          "enum": [
+            "accept_existing",
+            "change_to_option",
+            "custom_solution",
+            "defer",
+            "not_applicable",
+            "requires_investigation"
+          ]
+        },
+        "selected_option_id": {
+          "type": ["string", "null"]
+        },
+        "custom_solution": {
+          "type": ["string", "null"]
+        },
+        "decided_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "approved_in_version": {
+          "type": ["string", "null"],
+          "pattern": "^[0-9]+\\.[0-9]+(\\.[0-9]+)?$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["approved", "deferred", "rejected", "pending"]
+        },
+        "item_sha256": {
+          "type": ["string", "null"],
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      }
+    },
+    "walkthrough_approval": {
+      "type": "object",
+      "required": [
+        "id",
+        "reviewer",
+        "status",
+        "decided_at",
+        "approved_in_version"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": { "const": "approved" }
+            },
+            "required": ["status"]
+          },
+          "then": {
+            "properties": {
+              "approved_in_version": {
+                "type": "string",
+                "pattern": "^[0-9]+\\.[0-9]+(\\.[0-9]+)?$"
+              }
+            }
+          }
+        }
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^\\S(.*\\S)?$"
+        },
+        "reviewer": {
+          "$ref": "#/$defs/actor"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["approved", "rejected", "pending", "needs_reapproval"]
+        },
+        "selected_option_id": {
+          "type": ["string", "null"]
+        },
+        "decided_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "approved_in_version": {
+          "type": ["string", "null"],
+          "pattern": "^[0-9]+\\.[0-9]+(\\.[0-9]+)?$"
+        },
+        "item_sha256": {
+          "type": ["string", "null"],
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      }
+    },
     "confidence": {
       "type": "string",
       "enum": ["verified", "documented", "inferred", "unknown"]
@@ -328,6 +556,10 @@
         "summary": {
           "type": "string",
           "minLength": 1
+        },
+        "content_sha256": {
+          "type": ["string", "null"],
+          "pattern": "^[a-f0-9]{64}$"
         }
       }
     },
@@ -681,7 +913,7 @@
           "then": {
             "properties": {
               "human_decision": {
-                "required": ["disposition", "decided_by", "decided_at"],
+                "required": ["disposition", "approvals"],
                 "properties": {
                   "disposition": {
                     "enum": [
@@ -691,8 +923,10 @@
                       "not_applicable"
                     ]
                   },
-                  "decided_by": { "type": "string", "minLength": 1 },
-                  "decided_at": { "type": "string", "format": "date-time" }
+                  "approvals": {
+                    "type": "array",
+                    "minItems": 1
+                  }
                 }
               },
               "lifecycle": {
@@ -879,10 +1113,9 @@
             "disposition",
             "selected_option_id",
             "custom_solution",
-            "free_text",
             "additional_requirements",
-            "decided_by",
-            "decided_at"
+            "approvals",
+            "comments"
           ],
           "additionalProperties": false,
           "properties": {
@@ -904,21 +1137,23 @@
             "custom_solution": {
               "type": ["string", "null"]
             },
-            "free_text": {
-              "type": ["string", "null"]
-            },
             "additional_requirements": {
               "type": "array",
               "items": {
                 "type": "string"
               }
             },
-            "decided_by": {
-              "type": ["string", "null"]
+            "approvals": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/decision_approval"
+              }
             },
-            "decided_at": {
-              "type": ["string", "null"],
-              "format": "date-time"
+            "comments": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/comment"
+              }
             }
           }
         },
@@ -1239,6 +1474,12 @@
           "type": "string",
           "format": "date-time"
         },
+        "author": {
+          "oneOf": [
+            { "$ref": "#/$defs/actor" },
+            { "type": "null" }
+          ]
+        },
         "processing": {
           "type": "object",
           "required": ["status", "agent_response"],
@@ -1506,6 +1747,10 @@
             "other",
             null
           ]
+        },
+        "content_sha256": {
+          "type": ["string", "null"],
+          "pattern": "^[a-f0-9]{64}$"
         }
       }
     },
@@ -1513,7 +1758,29 @@
       "type": "object",
       "required": ["path", "lines", "code", "explanation"],
       "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "approval_status": { "const": "approved" }
+            },
+            "required": ["approval_status"]
+          },
+          "then": {
+            "required": ["approvals"],
+            "properties": {
+              "approvals": {
+                "type": "array",
+                "minItems": 1
+              }
+            }
+          }
+        }
+      ],
       "properties": {
+        "id": {
+          "type": ["string", "null"]
+        },
         "path": {
           "type": "string",
           "minLength": 1
@@ -1549,6 +1816,26 @@
         },
         "related_decision_id": {
           "type": ["string", "null"]
+        },
+        "content_sha256": {
+          "type": ["string", "null"],
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "approval_status": {
+          "type": "string",
+          "enum": ["pending", "approved", "needs_reapproval"]
+        },
+        "approvals": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/walkthrough_approval"
+          }
+        },
+        "comments": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/comment"
+          }
         }
       }
     },
@@ -1579,6 +1866,72 @@
                 "minItems": 1
               }
             }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "lifecycle": {
+                "properties": {
+                  "approval_status": { "const": "approved" }
+                },
+                "required": ["approval_status"]
+              }
+            },
+            "required": ["lifecycle"]
+          },
+          "then": {
+            "required": ["approvals"],
+            "properties": {
+              "approvals": {
+                "type": "array",
+                "minItems": 1
+              },
+              "lifecycle": {
+                "required": ["review_status", "approved_in_version"],
+                "properties": {
+                  "review_status": { "const": "reviewed" },
+                  "approved_in_version": {
+                    "type": "string",
+                    "pattern": "^[0-9]+\\.[0-9]+(\\.[0-9]+)?$"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": ["lifecycle"]
+          },
+          "then": {
+            "anyOf": [
+              {
+                "properties": {
+                  "lifecycle": {
+                    "properties": {
+                      "review_status": { "const": "superseded" },
+                      "approval_status": { "const": "superseded" }
+                    },
+                    "required": ["review_status", "approval_status"]
+                  }
+                }
+              },
+              {
+                "properties": {
+                  "lifecycle": {
+                    "properties": {
+                      "review_status": {
+                        "not": { "const": "superseded" }
+                      },
+                      "approval_status": {
+                        "not": { "const": "superseded" }
+                      }
+                    }
+                  }
+                }
+              }
+            ]
           }
         }
       ],
@@ -1632,6 +1985,46 @@
           "type": "array",
           "items": {
             "$ref": "#/$defs/option"
+          }
+        },
+        "lifecycle": {
+          "type": "object",
+          "required": [
+            "review_status",
+            "approval_status",
+            "approved_in_version"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "review_status": {
+              "type": "string",
+              "enum": [
+                "unreviewed",
+                "reviewed",
+                "needs_reapproval",
+                "superseded"
+              ]
+            },
+            "approval_status": {
+              "type": "string",
+              "enum": ["pending", "approved", "rejected", "superseded"]
+            },
+            "approved_in_version": {
+              "type": ["string", "null"],
+              "pattern": "^[0-9]+\\.[0-9]+(\\.[0-9]+)?$"
+            }
+          }
+        },
+        "approvals": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/walkthrough_approval"
+          }
+        },
+        "comments": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/comment"
           }
         }
       }

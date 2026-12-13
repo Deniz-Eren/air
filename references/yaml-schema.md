@@ -111,22 +111,72 @@ every target project emits the same field names and types. Project-specific
 custom data belongs only inside the optional `extensions` object on the root,
 `project`, `domains[]`, or `decisions[]`.
 
-## Approval Traceability
+## Approval Traceability and Multi-Reviewer Identity
 
-AIR enforces auditable approval records directly in the JSON Schema and
-validator:
+AIR enforces auditable, per-reviewer approval records directly in the JSON
+Schema and validator:
 
+- **Reviewer identity (`$defs.actor`):** Every approval and comment carries a
+  `reviewer` or `author` object with non-empty `name` and valid `email`. The
+  HTML application and generators pre-fill this identity from `git config
+  user.name` and `git config user.email`.
+- **Multiple reviewers per item:** Reviews (`review.approvals[]`), decisions
+  (`human_decision.approvals[]`, `human_decision.comments[]`), code walkthroughs
+  (`code_walkthroughs[].approvals[]`, `comments[]`), and code annotations
+  (`annotations[].approvals[]`, `comments[]`) each hold lists so different
+  reviewers can approve or comment independently.
 - **Per-decision approval:** An `approved` decision must have an approvable
   disposition (`accept_existing`, `change_to_option`, `custom_solution`, or
-  `not_applicable`), non-empty `decided_by`, ISO-8601 `decided_at`, and
-  `lifecycle.approved_in_version` present in `version_history`.
+  `not_applicable`) and `lifecycle.approved_in_version` in `version_history`. It
+  must also include at least one `approved` entry in `human_decision.approvals`
+  with `{ name, email }` and ISO-8601 `decided_at`.
+- **Walkthrough and annotation approval:** An `approved` walkthrough or
+  annotation must include at least one `approved` entry in its `approvals[]`
+  list with `{ name, email }` and ISO-8601 `decided_at`.
 - **Review-level approval:** A review with `review.status: approved` must have
-  `project.commit_ref`, `review.approval` (`approved_by`, `approved_at`, and
-  `approved_version` equal to `review.version`), zero open expansion requests,
-  and a verified `review.integrity.content_sha256` digest.
+  `project.commit_ref`, zero open expansion requests, and a verified
+  `review.integrity.content_sha256` digest. It must also include at least one
+  `review.approvals[]` entry with `reviewer` (`{ name, email }`), `approved_at`,
+  and `approved_version` equal to `review.version`.
 - **Frozen review integrity:** A `frozen` review must have `project.commit_ref`,
   `frozen_at`, at least one open expansion request, and a verified
   `content_sha256` digest.
+- **Change fingerprints:** Evidence entries, `code_targets`, and `annotations`
+  support optional `content_sha256` digests (symbol or line-range SHA-256, or
+  whole-file SHA-256). Decision and walkthrough approvals support optional
+  `item_sha256` digests so `tools/air/verify_approvals.py` detects edits.
+
+## Combine Multi-Reviewer YAML and Approval Hooks (`tools/air/`)
+
+Target repositories can keep multiple AIR YAML files in
+`docs/70-validation/air/` from different reviewers and combine them with
+`tools/air/merge_reviews.py`:
+
+```bash
+python3 tools/air/merge_reviews.py alice.yaml bob.yaml -o merged.yaml
+```
+
+`tools/air/merge_reviews.py` keeps every per-user entry in `approvals[]` and
+`comments[]`. It returns exit code `1` on disposition conflicts unless you pass
+`--allow-conflicts`, which sets conflicting items to `needs_reapproval`.
+
+Install target-repository Git hooks (`pre-commit`, `post-commit`, `pre-push`)
+with `tools/air/install_target_hooks.py <target>`:
+
+- **`pre-commit` (`verify_approvals.py pre-commit`):** Validates staged AIR YAML
+  and blocks commits when an approved YAML item or cited source file, class,
+  function, or line range changed.
+- **`fix` (`verify_approvals.py fix`):** Sets stale items to `needs_reapproval`
+  (`approval_status: pending`, `approved_in_version: null`) and removes stale
+  `approvals[]` and `comments[]`. Pass `--stamp-hashes` to write current
+  `content_sha256` and `item_sha256` digests before approval commits.
+- **`post-commit` (`verify_approvals.py post-commit`):** Verifies a valid GPG or
+  SSH signature whose signer email matches `reviewer.email` only when a commit
+  adds newly approved items. Unsigned or mismatched approval commits roll back
+  with `git reset --soft HEAD~1` and keep staged files intact.
+- **`pre-push` and CI (`verify_approvals.py verify-range <rev-range>`):**
+  Verifies that every commit in the pushed range that adds new approvals has a
+  valid matching signature.
 
 ## Validation Procedure
 

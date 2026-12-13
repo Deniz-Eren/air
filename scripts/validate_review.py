@@ -44,6 +44,7 @@ ISO_DATETIME_RE = re.compile(
     r"^[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt][0-9]{2}:[0-9]{2}:[0-9]{2}"
     r"(?:\.[0-9]+)?(?:[Zz]|[+-][0-9]{2}:[0-9]{2})$"
 )
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
 @dataclass(frozen=True)
@@ -82,6 +83,69 @@ def _check_datetime_field(
                 f"Invalid ISO-8601 date-time string '{value}'.",
             )
         )
+
+
+def _check_actor(
+    actor: Any, location: str, findings: list[ValidationFinding]
+) -> None:
+    if not isinstance(actor, dict):
+        return
+    name = actor.get("name")
+    email = actor.get("email")
+    if not (isinstance(name, str) and name.strip()):
+        findings.append(
+            ValidationFinding(
+                f"{location}.name",
+                "blank_actor_name",
+                "Reviewer or author name must not be blank.",
+            )
+        )
+    if not (isinstance(email, str) and EMAIL_RE.fullmatch(email.strip())):
+        findings.append(
+            ValidationFinding(
+                f"{location}.email",
+                "invalid_email",
+                f"Invalid email address '{email}'.",
+            )
+        )
+
+
+def _check_comments_list(
+    comments: list[dict[str, Any]],
+    loc: str,
+    findings: list[ValidationFinding],
+) -> None:
+    seen_ids: set[str] = set()
+    for cidx, cmt in enumerate(comments):
+        cid = cmt["id"]
+        cloc = f"{loc}[{cidx}]"
+        if not isinstance(cid, str) or not cid.strip():
+            findings.append(
+                ValidationFinding(
+                    f"{cloc}.id",
+                    "blank_comment_id",
+                    "Comment ID must not be blank.",
+                )
+            )
+        if cid in seen_ids:
+            findings.append(
+                ValidationFinding(
+                    cloc,
+                    "duplicate_comment_id",
+                    f"Duplicate comment ID '{cid}'.",
+                )
+            )
+        seen_ids.add(cid)
+        _check_actor(cmt.get("author"), f"{cloc}.author", findings)
+        text = cmt.get("text")
+        if not (isinstance(text, str) and text.strip()):
+            findings.append(
+                ValidationFinding(
+                    f"{cloc}.text",
+                    "blank_comment_text",
+                    f"Comment '{cid}' text must not be blank.",
+                )
+            )
 
 
 def _has_non_json_types(obj: Any, path: str = "$") -> str | None:
@@ -192,17 +256,58 @@ def _check_all_datetimes(
     rev = data["review"]
     _check_datetime_field(rev.get("created_at"), "review.created_at", findings)
     _check_datetime_field(rev.get("updated_at"), "review.updated_at", findings)
-    approval = rev.get("approval")
-    if isinstance(approval, dict):
+    if isinstance(rev.get("author"), dict):
+        _check_actor(rev["author"], "review.author", findings)
+    if isinstance(rev.get("reviewer"), dict):
+        _check_actor(rev["reviewer"], "review.reviewer", findings)
+    for idx, app in enumerate(rev.get("approvals", [])):
         _check_datetime_field(
-            approval.get("approved_at"), "review.approval.approved_at", findings
-        )
-    for idx, dec in enumerate(data.get("decisions", [])):
-        _check_datetime_field(
-            dec["human_decision"].get("decided_at"),
-            f"decisions[{idx}].human_decision.decided_at",
+            app.get("approved_at"),
+            f"review.approvals[{idx}].approved_at",
             findings,
         )
+    for idx, dec in enumerate(data.get("decisions", [])):
+        hd = dec["human_decision"]
+        for aidx, app in enumerate(hd.get("approvals", [])):
+            _check_datetime_field(
+                app.get("decided_at"),
+                f"decisions[{idx}].human_decision.approvals[{aidx}].decided_at",
+                findings,
+            )
+        for cidx, cmt in enumerate(hd.get("comments", [])):
+            _check_datetime_field(
+                cmt.get("created_at"),
+                f"decisions[{idx}].human_decision.comments[{cidx}].created_at",
+                findings,
+            )
+    for idx, cw in enumerate(data.get("code_walkthroughs", [])):
+        for aidx, app in enumerate(cw.get("approvals", [])):
+            _check_datetime_field(
+                app.get("decided_at"),
+                f"code_walkthroughs[{idx}].approvals[{aidx}].decided_at",
+                findings,
+            )
+        for cidx, cmt in enumerate(cw.get("comments", [])):
+            _check_datetime_field(
+                cmt.get("created_at"),
+                f"code_walkthroughs[{idx}].comments[{cidx}].created_at",
+                findings,
+            )
+        for nidx, ann in enumerate(cw.get("annotations", [])):
+            for aidx, app in enumerate(ann.get("approvals", [])):
+                _check_datetime_field(
+                    app.get("decided_at"),
+                    f"code_walkthroughs[{idx}].annotations[{nidx}]"
+                    f".approvals[{aidx}].decided_at",
+                    findings,
+                )
+            for cidx, cmt in enumerate(ann.get("comments", [])):
+                _check_datetime_field(
+                    cmt.get("created_at"),
+                    f"code_walkthroughs[{idx}].annotations[{nidx}]"
+                    f".comments[{cidx}].created_at",
+                    findings,
+                )
     evo = data["review_evolution"]
     _check_datetime_field(
         evo.get("frozen_at"), "review_evolution.frozen_at", findings
@@ -213,6 +318,12 @@ def _check_all_datetimes(
             f"review_evolution.expansion_requests[{idx}].created_at",
             findings,
         )
+        if isinstance(req.get("author"), dict):
+            _check_actor(
+                req["author"],
+                f"review_evolution.expansion_requests[{idx}].author",
+                findings,
+            )
     for idx, ver in enumerate(data.get("version_history", [])):
         _check_datetime_field(
             ver.get("timestamp"),
@@ -514,7 +625,6 @@ def _check_human_decision(
     disp = hd["disposition"]
     sel = hd.get("selected_option_id")
     custom = hd.get("custom_solution")
-    decided_by = hd.get("decided_by")
     approval = lc["approval_status"]
     approved_ver = lc.get("approved_in_version")
 
@@ -592,6 +702,117 @@ def _check_human_decision(
                 )
             )
 
+    _check_comments_list(
+        hd.get("comments", []), f"{loc}.human_decision.comments", findings
+    )
+
+    seen_app_ids: set[str] = set()
+    approved_entries = 0
+    for aidx, app in enumerate(hd.get("approvals", [])):
+        aid = app["id"]
+        aloc = f"{loc}.human_decision.approvals[{aidx}]"
+        if not isinstance(aid, str) or not aid.strip():
+            findings.append(
+                ValidationFinding(
+                    f"{aloc}.id",
+                    "blank_approval_id",
+                    f"Approval ID in decision '{did}' must not be blank.",
+                )
+            )
+        if aid in seen_app_ids:
+            findings.append(
+                ValidationFinding(
+                    aloc,
+                    "duplicate_approval_id",
+                    f"Duplicate approval ID '{aid}' in decision '{did}'.",
+                )
+            )
+        seen_app_ids.add(aid)
+        _check_actor(app.get("reviewer"), f"{aloc}.reviewer", findings)
+
+        app_sel = app.get("selected_option_id")
+        if app_sel is not None and app_sel not in opt_ids:
+            findings.append(
+                ValidationFinding(
+                    f"{aloc}.selected_option_id",
+                    "unknown_option",
+                    f"Approval '{aid}' references unknown option '{app_sel}'.",
+                )
+            )
+        app_disp = app["disposition"]
+        app_custom = app.get("custom_solution")
+        if app_disp == "custom_solution" and not (
+            isinstance(app_custom, str) and app_custom.strip()
+        ):
+            findings.append(
+                ValidationFinding(
+                    f"{aloc}.custom_solution",
+                    "missing_custom_solution",
+                    f"Approval '{aid}' requires non-blank custom_solution.",
+                )
+            )
+        if app["status"] == "approved":
+            approved_entries += 1
+            if app_disp not in APPROVABLE_DISPOSITIONS:
+                findings.append(
+                    ValidationFinding(
+                        f"{aloc}.disposition",
+                        "unapprovable_disposition",
+                        (
+                            f"Approved entry '{aid}' cannot use disposition "
+                            f"'{app_disp}'."
+                        ),
+                    )
+                )
+            curr_opt = dec["current_implementation"].get("option_id")
+            if app_disp == "accept_existing" and app_sel != curr_opt:
+                findings.append(
+                    ValidationFinding(
+                        f"{aloc}.selected_option_id",
+                        "accept_existing_option_mismatch",
+                        (
+                            f"Approval '{aid}' accepts existing option "
+                            f"'{curr_opt}' but selected '{app_sel}'."
+                        ),
+                    )
+                )
+            norm_custom = (
+                custom.strip()
+                if isinstance(custom, str) and custom.strip()
+                else None
+            )
+            norm_app_custom = (
+                app_custom.strip()
+                if isinstance(app_custom, str) and app_custom.strip()
+                else None
+            )
+            if (
+                app_disp != disp
+                or app_sel != sel
+                or norm_app_custom != norm_custom
+            ):
+                findings.append(
+                    ValidationFinding(
+                        aloc,
+                        "approval_disposition_mismatch",
+                        (
+                            f"Approved entry '{aid}' outcome does not match "
+                            f"human_decision on decision '{did}'."
+                        ),
+                    )
+                )
+        elif app.get("approved_in_version") is not None:
+            findings.append(
+                ValidationFinding(
+                    f"{aloc}.approved_in_version",
+                    "unexpected_approved_in_version",
+                    (
+                        f"Approval '{aid}' with status '{app['status']}' must "
+                        "not set approved_in_version."
+                    ),
+                )
+            )
+
     if approval == "approved":
         if disp not in APPROVABLE_DISPOSITIONS:
             findings.append(
@@ -604,25 +825,40 @@ def _check_human_decision(
                     ),
                 )
             )
-        if not (isinstance(decided_by, str) and decided_by.strip()):
+        if approved_entries == 0:
             findings.append(
                 ValidationFinding(
-                    f"{loc}.human_decision.decided_by",
-                    "blank_decided_by",
-                    f"Approved decision '{did}' requires non-blank decided_by.",
+                    f"{loc}.human_decision.approvals",
+                    "missing_decision_approval",
+                    (
+                        f"Approved decision '{did}' requires at least one "
+                        "approval entry with status 'approved'."
+                    ),
                 )
             )
-    elif approved_ver is not None:
-        findings.append(
-            ValidationFinding(
-                f"{loc}.lifecycle.approved_in_version",
-                "unexpected_approved_in_version",
-                (
-                    f"Decision '{did}' is '{approval}' and must not set "
-                    "approved_in_version."
-                ),
+    else:
+        if approved_ver is not None:
+            findings.append(
+                ValidationFinding(
+                    f"{loc}.lifecycle.approved_in_version",
+                    "unexpected_approved_in_version",
+                    (
+                        f"Decision '{did}' is '{approval}' and must not set "
+                        "approved_in_version."
+                    ),
+                )
             )
-        )
+        if approval != "superseded" and approved_entries > 0:
+            findings.append(
+                ValidationFinding(
+                    f"{loc}.human_decision.approvals",
+                    "unexpected_decision_approval",
+                    (
+                        f"Decision '{did}' with approval_status '{approval}' "
+                        "cannot contain entries with status 'approved'."
+                    ),
+                )
+            )
 
 
 def _check_uncertainties_and_evolution(
@@ -860,37 +1096,39 @@ def _check_uncertainties_and_evolution(
                 )
             )
 
+    rev_approvals = data["review"].get("approvals", [])
     if rev_status == "approved":
-        approval = data["review"].get("approval") or {}
-        app_by = approval.get("approved_by")
-        if not (isinstance(app_by, str) and app_by.strip()):
+        if not rev_approvals:
             findings.append(
                 ValidationFinding(
-                    "review.approval.approved_by",
-                    "blank_approved_by",
-                    "Approved review requires non-blank approved_by.",
+                    "review.approvals",
+                    "missing_review_approval",
+                    "Approved review requires at least one review approval.",
                 )
             )
-        app_ver = approval.get("approved_version")
-        if app_ver != data["review"]["version"]:
-            findings.append(
-                ValidationFinding(
-                    "review.approval.approved_version",
-                    "approved_version_mismatch",
-                    (
-                        f"Approved version '{app_ver}' must match current "
-                        f"review version '{data['review']['version']}'."
-                    ),
+        for aidx, app in enumerate(rev_approvals):
+            aloc = f"review.approvals[{aidx}]"
+            _check_actor(app.get("reviewer"), f"{aloc}.reviewer", findings)
+            app_ver = app.get("approved_version")
+            if app_ver != data["review"]["version"]:
+                findings.append(
+                    ValidationFinding(
+                        f"{aloc}.approved_version",
+                        "approved_version_mismatch",
+                        (
+                            f"Approved version '{app_ver}' must match current "
+                            f"review version '{data['review']['version']}'."
+                        ),
+                    )
                 )
-            )
-    elif data["review"].get("approval") is not None:
+    elif rev_approvals:
         findings.append(
             ValidationFinding(
-                "review.approval",
+                "review.approvals",
                 "unexpected_review_approval",
                 (
                     f"Review with status '{rev_status}' must not carry "
-                    "review.approval metadata."
+                    "review.approvals entries."
                 ),
             )
         )
@@ -1026,6 +1264,188 @@ def _check_code_walkthroughs(
                 )
             cw_opt_ids.add(oid)
 
+        _check_comments_list(
+            cw.get("comments", []), f"{loc}.comments", findings
+        )
+        cw_app_ids: set[str] = set()
+        cw_approved_entries = 0
+        for aidx, app in enumerate(cw.get("approvals", [])):
+            aid = app["id"]
+            aloc = f"{loc}.approvals[{aidx}]"
+            if not isinstance(aid, str) or not aid.strip():
+                findings.append(
+                    ValidationFinding(
+                        f"{aloc}.id",
+                        "blank_approval_id",
+                        f"Approval ID in '{cwid}' must not be blank.",
+                    )
+                )
+            if aid in cw_app_ids:
+                findings.append(
+                    ValidationFinding(
+                        aloc,
+                        "duplicate_approval_id",
+                        f"Duplicate approval ID '{aid}' in '{cwid}'.",
+                    )
+                )
+            cw_app_ids.add(aid)
+            _check_actor(app.get("reviewer"), f"{aloc}.reviewer", findings)
+            app_sel = app.get("selected_option_id")
+            if app_sel is not None and app_sel not in cw_opt_ids:
+                findings.append(
+                    ValidationFinding(
+                        f"{aloc}.selected_option_id",
+                        "unknown_option",
+                        f"Walkthrough approval '{aid}' references unknown "
+                        f"option '{app_sel}'.",
+                    )
+                )
+            if app["status"] == "approved":
+                cw_approved_entries += 1
+            elif app.get("approved_in_version") is not None:
+                findings.append(
+                    ValidationFinding(
+                        f"{aloc}.approved_in_version",
+                        "unexpected_approved_in_version",
+                        f"Walkthrough approval '{aid}' must not set "
+                        "approved_in_version when not approved.",
+                    )
+                )
+
+        cw_lc = cw.get("lifecycle")
+        if isinstance(cw_lc, dict):
+            cw_app_st = cw_lc["approval_status"]
+            if cw_app_st == "approved":
+                if cw_approved_entries == 0:
+                    findings.append(
+                        ValidationFinding(
+                            f"{loc}.approvals",
+                            "missing_walkthrough_approval",
+                            f"Approved walkthrough '{cwid}' requires at least "
+                            "one approval entry with status 'approved'.",
+                        )
+                    )
+            else:
+                if cw_lc.get("approved_in_version") is not None:
+                    findings.append(
+                        ValidationFinding(
+                            f"{loc}.lifecycle.approved_in_version",
+                            "unexpected_approved_in_version",
+                            f"Walkthrough '{cwid}' is '{cw_app_st}' and must "
+                            "not set approved_in_version.",
+                        )
+                    )
+                if cw_app_st != "superseded" and cw_approved_entries > 0:
+                    findings.append(
+                        ValidationFinding(
+                            f"{loc}.approvals",
+                            "unexpected_walkthrough_approval",
+                            f"Walkthrough '{cwid}' is '{cw_app_st}' and cannot "
+                            "contain entries with status 'approved'.",
+                        )
+                    )
+        elif cw_approved_entries > 0:
+            findings.append(
+                ValidationFinding(
+                    f"{loc}.approvals",
+                    "unexpected_walkthrough_approval",
+                    f"Walkthrough '{cwid}' has no lifecycle block and cannot "
+                    "contain entries with status 'approved'.",
+                )
+            )
+
+        seen_ann_ids: set[str] = set()
+        for aidx, ann in enumerate(cw.get("annotations", [])):
+            anloc = f"{loc}.annotations[{aidx}]"
+            if "id" in ann and ann["id"] is not None:
+                raw_aid = ann["id"]
+                if not isinstance(raw_aid, str) or not raw_aid.strip():
+                    findings.append(
+                        ValidationFinding(
+                            f"{anloc}.id",
+                            "blank_annotation_id",
+                            f"Annotation ID in walkthrough '{cwid}' must not "
+                            "be blank.",
+                        )
+                    )
+                elif raw_aid in seen_ann_ids:
+                    findings.append(
+                        ValidationFinding(
+                            f"{anloc}.id",
+                            "duplicate_annotation_id",
+                            f"Duplicate annotation ID '{raw_aid}' in "
+                            f"walkthrough '{cwid}'.",
+                        )
+                    )
+                else:
+                    seen_ann_ids.add(raw_aid)
+            _check_comments_list(
+                ann.get("comments", []), f"{anloc}.comments", findings
+            )
+            ann_app_ids: set[str] = set()
+            ann_approved = 0
+            for pidx, app in enumerate(ann.get("approvals", [])):
+                aid = app["id"]
+                ploc = f"{anloc}.approvals[{pidx}]"
+                if not isinstance(aid, str) or not aid.strip():
+                    findings.append(
+                        ValidationFinding(
+                            f"{ploc}.id",
+                            "blank_approval_id",
+                            "Annotation approval ID must not be blank.",
+                        )
+                    )
+                if aid in ann_app_ids:
+                    findings.append(
+                        ValidationFinding(
+                            ploc,
+                            "duplicate_approval_id",
+                            f"Duplicate annotation approval ID '{aid}'.",
+                        )
+                    )
+                ann_app_ids.add(aid)
+                _check_actor(app.get("reviewer"), f"{ploc}.reviewer", findings)
+                ann_sel = app.get("selected_option_id")
+                if ann_sel is not None and ann_sel not in cw_opt_ids:
+                    findings.append(
+                        ValidationFinding(
+                            f"{ploc}.selected_option_id",
+                            "unknown_option",
+                            f"Annotation approval '{aid}' references unknown "
+                            f"option '{ann_sel}'.",
+                        )
+                    )
+                if app["status"] == "approved":
+                    ann_approved += 1
+                elif app.get("approved_in_version") is not None:
+                    findings.append(
+                        ValidationFinding(
+                            f"{ploc}.approved_in_version",
+                            "unexpected_approved_in_version",
+                            f"Annotation approval '{aid}' must not set "
+                            "approved_in_version when not approved.",
+                        )
+                    )
+            ann_st = ann.get("approval_status", "pending")
+            if ann_st == "approved" and ann_approved == 0:
+                findings.append(
+                    ValidationFinding(
+                        f"{anloc}.approvals",
+                        "missing_annotation_approval",
+                        "Approved annotation requires at least one approval "
+                        "entry with status 'approved'.",
+                    )
+                )
+            elif ann_st != "approved" and ann_approved > 0:
+                findings.append(
+                    ValidationFinding(
+                        f"{anloc}.approvals",
+                        "unexpected_annotation_approval",
+                        f"Annotation with status '{ann_st}' cannot contain "
+                        "entries with status 'approved'.",
+                    )
+                )
+
 
 def _check_integrity_and_history(
     data: dict[str, Any], findings: list[ValidationFinding]
@@ -1141,6 +1561,76 @@ def _check_integrity_and_history(
                         ),
                     )
                 )
+        for aidx, app in enumerate(dec["human_decision"].get("approvals", [])):
+            aver = app.get("approved_in_version")
+            if aver is not None and aver not in seen_versions:
+                findings.append(
+                    ValidationFinding(
+                        f"decisions[{idx}].human_decision.approvals[{aidx}]"
+                        ".approved_in_version",
+                        "unknown_version_ref",
+                        f"Approval '{app['id']}' version '{aver}' is not in "
+                        "version_history.",
+                    )
+                )
+            elif (
+                aver is not None
+                and aver in seen_versions
+                and intro_ver in seen_versions
+                and _parse_version_tuple(aver) < intro_t
+            ):
+                findings.append(
+                    ValidationFinding(
+                        f"decisions[{idx}].human_decision.approvals[{aidx}]"
+                        ".approved_in_version",
+                        "invalid_version_order",
+                        (
+                            f"Approval '{app['id']}' approved_in_version "
+                            f"'{aver}' precedes introduced_in_version "
+                            f"'{intro_ver}'."
+                        ),
+                    )
+                )
+
+    for idx, cw in enumerate(data.get("code_walkthroughs", [])):
+        cw_lc = cw.get("lifecycle")
+        if isinstance(cw_lc, dict):
+            cw_ver = cw_lc.get("approved_in_version")
+            if cw_ver is not None and cw_ver not in seen_versions:
+                findings.append(
+                    ValidationFinding(
+                        f"code_walkthroughs[{idx}].lifecycle"
+                        ".approved_in_version",
+                        "unknown_version_ref",
+                        f"Walkthrough '{cw['id']}' approved_in_version "
+                        f"'{cw_ver}' is not in version_history.",
+                    )
+                )
+        for aidx, app in enumerate(cw.get("approvals", [])):
+            aver = app.get("approved_in_version")
+            if aver is not None and aver not in seen_versions:
+                findings.append(
+                    ValidationFinding(
+                        f"code_walkthroughs[{idx}].approvals[{aidx}]"
+                        ".approved_in_version",
+                        "unknown_version_ref",
+                        f"Walkthrough approval '{app['id']}' version '{aver}' "
+                        "is not in version_history.",
+                    )
+                )
+        for nidx, ann in enumerate(cw.get("annotations", [])):
+            for aidx, app in enumerate(ann.get("approvals", [])):
+                aver = app.get("approved_in_version")
+                if aver is not None and aver not in seen_versions:
+                    findings.append(
+                        ValidationFinding(
+                            f"code_walkthroughs[{idx}].annotations[{nidx}]"
+                            f".approvals[{aidx}].approved_in_version",
+                            "unknown_version_ref",
+                            f"Annotation approval '{app['id']}' version "
+                            f"'{aver}' is not in version_history.",
+                        )
+                    )
 
     for idx, req in enumerate(
         data["review_evolution"].get("expansion_requests", [])
@@ -1253,10 +1743,9 @@ def validate_transition(
             for note_key in (
                 "selected_option_id",
                 "custom_solution",
-                "free_text",
                 "additional_requirements",
-                "decided_by",
-                "decided_at",
+                "approvals",
+                "comments",
             ):
                 if curr_hd.get(note_key) != prev_hd.get(note_key):
                     findings.append(
@@ -1296,17 +1785,25 @@ def validate_transition(
                         )
             continue
 
+        reapproval_ok = (
+            prev_lc["approval_status"] == "approved"
+            and curr_lc["review_status"] == "needs_reapproval"
+            and did in reapproval_ids
+            and curr_lc["approval_status"] == "pending"
+            and curr_lc["approved_in_version"] is None
+        )
         preserved_keys = (
             "disposition",
             "selected_option_id",
             "custom_solution",
-            "free_text",
             "additional_requirements",
-            "decided_by",
-            "decided_at",
+            "approvals",
+            "comments",
         )
         for key in preserved_keys:
             if curr_hd.get(key) != prev_hd.get(key):
+                if key == "approvals" and reapproval_ok:
+                    continue
                 findings.append(
                     ValidationFinding(
                         f"decisions.{did}.human_decision.{key}",
@@ -1318,13 +1815,6 @@ def validate_transition(
                     )
                 )
 
-        reapproval_ok = (
-            prev_lc["approval_status"] == "approved"
-            and curr_lc["review_status"] == "needs_reapproval"
-            and did in reapproval_ids
-            and curr_lc["approval_status"] == "pending"
-            and curr_lc["approved_in_version"] is None
-        )
         if curr_lc["review_status"] != "superseded" and not reapproval_ok:
             for lc_key in ("approval_status", "approved_in_version"):
                 if curr_lc.get(lc_key) != prev_lc.get(lc_key):
@@ -1372,10 +1862,9 @@ def validate_transition(
                     ),
                 )
             )
-        elif (
-            curr_cws[cwid]["expansion_request_id"]
-            != prev_cw["expansion_request_id"]
-        ):
+            continue
+        curr_cw = curr_cws[cwid]
+        if curr_cw["expansion_request_id"] != prev_cw["expansion_request_id"]:
             findings.append(
                 ValidationFinding(
                     f"code_walkthroughs.{cwid}.expansion_request_id",
@@ -1383,10 +1872,146 @@ def validate_transition(
                     (
                         f"Walkthrough '{cwid}' changed expansion_request_id "
                         f"from '{prev_cw['expansion_request_id']}' to "
-                        f"'{curr_cws[cwid]['expansion_request_id']}'."
+                        f"'{curr_cw['expansion_request_id']}'."
                     ),
                 )
             )
+
+        prev_cw_lc = prev_cw.get("lifecycle") or {}
+        curr_cw_lc = curr_cw.get("lifecycle") or {}
+        cw_superseded = curr_cw_lc.get("review_status") == "superseded"
+        cw_reapproval_ok = (
+            prev_cw_lc.get("approval_status") == "approved"
+            and curr_cw_lc.get("review_status") == "needs_reapproval"
+            and cwid in reapproval_ids
+            and curr_cw_lc.get("approval_status") == "pending"
+            and curr_cw_lc.get("approved_in_version") is None
+        )
+        if not cw_superseded and (curr_cw.get("comments") or []) != (
+            prev_cw.get("comments") or []
+        ):
+            findings.append(
+                ValidationFinding(
+                    f"code_walkthroughs.{cwid}.comments",
+                    "walkthrough_answer_not_preserved",
+                    (
+                        f"Walkthrough '{cwid}' field 'comments' changed "
+                        "during regeneration."
+                    ),
+                )
+            )
+        if not cw_superseded and not cw_reapproval_ok:
+            if (curr_cw.get("approvals") or []) != (
+                prev_cw.get("approvals") or []
+            ):
+                findings.append(
+                    ValidationFinding(
+                        f"code_walkthroughs.{cwid}.approvals",
+                        "walkthrough_answer_not_preserved",
+                        (
+                            f"Walkthrough '{cwid}' field 'approvals' changed "
+                            "during regeneration."
+                        ),
+                    )
+                )
+            for lc_key in ("approval_status", "approved_in_version"):
+                if prev_cw_lc.get(lc_key) != curr_cw_lc.get(lc_key):
+                    findings.append(
+                        ValidationFinding(
+                            f"code_walkthroughs.{cwid}.lifecycle.{lc_key}",
+                            "walkthrough_approval_not_preserved",
+                            (
+                                f"Walkthrough '{cwid}' lifecycle '{lc_key}' "
+                                "changed without superseding or recorded "
+                                "reapproval."
+                            ),
+                        )
+                    )
+
+        curr_anns_by_id = {
+            a["id"]: a for a in curr_cw.get("annotations", []) if a.get("id")
+        }
+        curr_anns_by_loc = {
+            (a["path"], a["lines"]): a for a in curr_cw.get("annotations", [])
+        }
+        for prev_ann in prev_cw.get("annotations", []):
+            prev_aid = prev_ann.get("id")
+            loc_key = (prev_ann["path"], prev_ann["lines"])
+            curr_ann = (
+                curr_anns_by_id.get(prev_aid) if prev_aid else None
+            ) or curr_anns_by_loc.get(loc_key)
+            ann_label = prev_aid or f"{prev_ann['path']}:{prev_ann['lines']}"
+            if curr_ann is None:
+                if (
+                    prev_ann.get("approval_status") == "approved"
+                    or prev_ann.get("approvals")
+                    or prev_ann.get("comments")
+                ) and not cw_superseded:
+                    findings.append(
+                        ValidationFinding(
+                            f"code_walkthroughs.{cwid}.annotations.{ann_label}",
+                            "dropped_reviewed_annotation",
+                            (
+                                f"Reviewed annotation '{ann_label}' in "
+                                f"walkthrough '{cwid}' disappeared during "
+                                "regeneration."
+                            ),
+                        )
+                    )
+                continue
+            ann_reapproval_ok = (
+                prev_ann.get("approval_status") == "approved"
+                and curr_ann.get("approval_status") == "needs_reapproval"
+                and (
+                    cw_reapproval_ok
+                    or cwid in reapproval_ids
+                    or ann_label in reapproval_ids
+                )
+            )
+            if not cw_superseded and (curr_ann.get("comments") or []) != (
+                prev_ann.get("comments") or []
+            ):
+                findings.append(
+                    ValidationFinding(
+                        f"code_walkthroughs.{cwid}.annotations."
+                        f"{ann_label}.comments",
+                        "annotation_answer_not_preserved",
+                        (
+                            f"Annotation '{ann_label}' field 'comments' "
+                            f"in '{cwid}' changed during regeneration."
+                        ),
+                    )
+                )
+            if not cw_superseded and not ann_reapproval_ok:
+                if curr_ann.get("approval_status", "pending") != prev_ann.get(
+                    "approval_status", "pending"
+                ):
+                    findings.append(
+                        ValidationFinding(
+                            f"code_walkthroughs.{cwid}.annotations."
+                            f"{ann_label}.approval_status",
+                            "annotation_answer_not_preserved",
+                            (
+                                f"Annotation '{ann_label}' field "
+                                f"'approval_status' in '{cwid}' changed "
+                                "during regeneration."
+                            ),
+                        )
+                    )
+                if (curr_ann.get("approvals") or []) != (
+                    prev_ann.get("approvals") or []
+                ):
+                    findings.append(
+                        ValidationFinding(
+                            f"code_walkthroughs.{cwid}.annotations."
+                            f"{ann_label}.approvals",
+                            "annotation_answer_not_preserved",
+                            (
+                                f"Annotation '{ann_label}' field 'approvals' "
+                                f"in '{cwid}' changed during regeneration."
+                            ),
+                        )
+                    )
 
     return findings
 

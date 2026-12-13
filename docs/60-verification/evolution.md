@@ -25,3 +25,27 @@ regeneration contract satisfy {need}`SYS_EVOLUTION_0001` and
 `code_walkthroughs` source links and references, and preservation across
 `--previous` regeneration for {need}`SWR_EVOLUTION_0002`.
 ```
+
+```{ver} Verify tools that merge multi-reviewer YAML files
+:id: VER_EVOLUTION_0003
+:status: active
+:tags: unit
+:verifies: SWR_EVOLUTION_0003
+
+`MergeReviewsTests` in `tests/evolution/test_merge_and_approvals.py` verifies
+that `tools/air/merge_reviews.py` combines multiple reviewer YAML files and
+keeps every `{ name, email }` approval and comment. It also verifies disposition
+conflict detection and output validation for {need}`SWR_EVOLUTION_0003`.
+```
+
+```{ver} Verify signed approval gates and stale invalidation hooks
+:id: VER_EVOLUTION_0004
+:status: active
+:tags: integration
+:verifies: SWR_EVOLUTION_0003
+
+`ApprovalHooksTests` in `tests/evolution/test_merge_and_approvals.py` runs real
+Git repositories with SSH signatures and `tools/air/verify_approvals.py`. It
+verifies conditional signatures, signer email matches, symbol and line-range
+hash invalidation, and `fix` removal for {need}`SWR_EVOLUTION_0003`.
+```

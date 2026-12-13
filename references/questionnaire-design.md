@@ -19,7 +19,7 @@ mandatory fields from
 - `recommendation` (`option_id`, `rationale`, optional `subjective_tradeoff`)
 - `consequences` (`accept_existing`, `change`)
 - `human_decision` (`disposition`, `selected_option_id`, `custom_solution`,
-  `free_text`, `additional_requirements`, `decided_by`, `decided_at`)
+  `additional_requirements`, `approvals`, `comments`)
 - `relationships` (`depends_on`, `impacts`, `related_decisions`,
   `related_requirements`, `related_components`)
 - `lifecycle` (`review_status`, `approval_status`, `approved_in_version`,
@@ -42,7 +42,8 @@ mandatory fields from
 - Include realistic industry-standard and project-specific alternatives. Do not
   pad lists with artificial filler options.
 - Add an `Other` option (`is_other: true`) when open-ended alternatives make
-  sense. Every decision also supports `custom_solution` and `free_text`.
+  sense. Every decision also supports `custom_solution` and multi-reviewer
+  `comments` with `{ name, email }` author records.
 - Base `recommendation.rationale` on actual project requirements, constraints,
   and evidence. Do not give generic textbook advice.
 - Set `subjective_tradeoff: true` when reasonable engineers can disagree and
@@ -82,5 +83,6 @@ only when the human submits a `drill_down_code` expansion request:
 - **`function_overview`:** Summarize control flow, state changes, error paths,
   and refactoring `options` for specified functions or methods.
 - **`line_by_line`:** Supply ordered `annotations` (`path`, `lines`, `code`,
-  `explanation`, `observations`, and `alternatives`) and `options` linked to
-  related decisions so the human can inspect and approve implementation changes.
+  `explanation`, `observations`, `alternatives`, optional `content_sha256`,
+  `approvals`, and `comments`) and `options` linked to related decisions so
+  multiple reviewers can inspect, comment on, and approve code changes.

@@ -4,11 +4,14 @@ Domain `SCHEMA`: White-box component specifications for YAML schema validation
 for AIR and integrity checks.
 
 ```{comp} AIR YAML schema and integrity validator
-:id: COMP_SCHEMA_0001
-:status: active
-:refines: ARC_SCHEMA_0001, ICD_SCHEMA_0001
-:satisfies: SWR_SCHEMA_0001, SWR_SCHEMA_0002, SWR_EVOLUTION_0002
-:traces: ADR_0004, ADR_0006, ADR_0008
+---
+id: COMP_SCHEMA_0001
+status: active
+refines: ARC_SCHEMA_0001, ICD_SCHEMA_0001
+satisfies: >-
+  SWR_SCHEMA_0001, SWR_SCHEMA_0002, SWR_SCHEMA_0004, SWR_EVOLUTION_0002
+traces: ADR_0004, ADR_0006, ADR_0008, ADR_0009
+---
 
 `scripts/validate_review.py` validates AIR Review YAML files against
 `assets/schemas/air-review.schema.json`. It also verifies unique IDs,
