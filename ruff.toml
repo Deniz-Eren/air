@@ -1,0 +1,5 @@
+# Copyright (c) 2026 Deniz Eren <deniz.eren@outlook.com>
+# SPDX-License-Identifier: MIT
+
+line-length = 80
+target-version = "py311"

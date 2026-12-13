@@ -1,0 +1,8 @@
+# Copyright (c) 2026 Deniz Eren <deniz.eren@outlook.com>
+# SPDX-License-Identifier: MIT
+
+sphinx>=8,<9
+sphinx-needs>=9,<10
+myst-parser>=4,<5
+pytest>=8,<10
+ruff>=0.9,<1

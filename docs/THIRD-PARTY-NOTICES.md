@@ -53,6 +53,12 @@ project. The primary license is in [LICENSE.md](../LICENSE.md).
 * **Source:** [github.com/semver/semver.md](https://github.com/semver/semver.md)
 * **Source License:** Creative Commons Attribution 3.0 Unported (`CC-BY-3.0`). The full license text is at [creativecommons.org/licenses/by/3.0](https://creativecommons.org/licenses/by/3.0/legalcode).
 
+### keepachangelog.com
+
+* **Component(s) Used:** [skills/keepachangelog/SKILL.md](skills/keepachangelog/SKILL.md)
+* **Source:** [keepachangelog.com](https://keepachangelog.com)
+* **Source License:** MIT License (`MIT`). The skill describes the Keep a Changelog format with its own words and copies no text from the source.
+
 ## 2. Dependencies and Build Tools
 
 ### CMake

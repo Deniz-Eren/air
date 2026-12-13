@@ -1,0 +1,152 @@
+#!/usr/bin/env bash
+##
+# @file     commit-msg
+# @brief    Git commit-msg hook validating Conventional Commits and line length
+#
+# @copyright
+# Copyright (c) 2026 Deniz Eren <deniz.eren@outlook.com>
+# SPDX-License-Identifier: MIT
+#
+# Validates Conventional Commits headers, blank line separation, uppercase
+# BREAKING CHANGE tokens, Assisted-by footers, and 80-column subject/body lines.
+set -euo pipefail
+
+if [ $# -lt 1 ] || [ ! -f "$1" ]; then
+  echo "error: commit-msg hook requires a commit message file path" >&2
+  exit 1
+fi
+
+MSG_FILE="$1"
+
+CLEAN_MSG=$(awk '
+  { sub(/\r$/, "") }
+  /^# -+ >8 -+$/ { exit }
+  /^#/ { next }
+  { lines[++n] = $0 }
+  END {
+    while (n > 0 && lines[n] ~ /^[[:space:]]*$/) { n-- }
+    for (i = 1; i <= n; i++) { print lines[i] }
+  }
+' "$MSG_FILE")
+
+if [ -z "$CLEAN_MSG" ]; then
+  echo "FAIL  commit-msg: commit message is empty" >&2
+  exit 1
+fi
+
+SUBJECT=$(printf '%s\n' "$CLEAN_MSG" | sed -n '1p')
+
+MERGE_HEAD_PATH=$(git rev-parse --git-path MERGE_HEAD 2>/dev/null || true)
+if [[ "$SUBJECT" =~ ^Merge\  ]] \
+   || { [ -n "$MERGE_HEAD_PATH" ] && [ -f "$MERGE_HEAD_PATH" ]; }; then
+  exit 0
+fi
+
+errors=()
+
+# 1. Conventional Commits subject line and allowed types.
+TYPES='feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert|scaffold'
+HEADER_RE="^(${TYPES})(\\([a-zA-Z0-9._/-]+\\))?!?: [^[:space:]].*$"
+if ! printf '%s\n' "$SUBJECT" | grep -qE "$HEADER_RE"; then
+  errors+=("subject does not match '<type>[(scope)][!]: <description>'")
+fi
+
+# 2. Blank line between subject and body or footers.
+LINE_COUNT=$(printf '%s\n' "$CLEAN_MSG" | wc -l | tr -d ' ')
+if [ "$LINE_COUNT" -ge 2 ]; then
+  LINE2=$(printf '%s\n' "$CLEAN_MSG" | sed -n '2p')
+  if printf '%s\n' "$LINE2" | grep -q '[^[:space:]]'; then
+    errors+=("line 2 must be blank after the subject line")
+  fi
+fi
+
+# 3. Uppercase BREAKING CHANGE / BREAKING-CHANGE footer token.
+while IFS= read -r line; do
+  if printf '%s\n' "$line" | grep -qiE '^[[:space:]]*breaking[[:space:]-]change:' \
+     && ! printf '%s\n' "$line" | grep -qE '^(BREAKING CHANGE|BREAKING-CHANGE): '; then
+    errors+=("breaking change footer must use uppercase token")
+    break
+  fi
+done <<<"$CLEAN_MSG"
+
+# 4. Exact casing for Assisted-by footer token.
+while IFS= read -r line; do
+  if printf '%s\n' "$line" | grep -qiE '^[[:space:]]*assisted-by:' \
+     && ! printf '%s\n' "$line" | grep -qE '^Assisted-by: '; then
+    errors+=("Assisted-by footer must start with 'Assisted-by: '")
+    break
+  fi
+done <<<"$CLEAN_MSG"
+
+# 5. Extract final trailer block and validate Assisted-by footer.
+FINAL_PARA=$(printf '%s\n' "$CLEAN_MSG" | awk '
+  { lines[++n] = $0 }
+  END {
+    start = 1
+    for (i = n; i >= 1; i--) {
+      if (lines[i] ~ /^[[:space:]]*$/) { start = i + 1; break }
+    }
+    for (i = start; i <= n; i++) { print lines[i] }
+  }
+')
+
+HAS_ASSISTED_ANY=0
+if printf '%s\n' "$CLEAN_MSG" | grep -qE '^Assisted-by: '; then
+  HAS_ASSISTED_ANY=1
+fi
+
+HAS_ASSISTED_FINAL=0
+if printf '%s\n' "$FINAL_PARA" | grep -qE '^Assisted-by: '; then
+  HAS_ASSISTED_FINAL=1
+fi
+
+if [ "$HAS_ASSISTED_ANY" -eq 1 ]; then
+  if [ "$HAS_ASSISTED_FINAL" -eq 0 ]; then
+    errors+=("'Assisted-by:' must be in the final trailer block")
+  elif [ "$FINAL_PARA" = "$CLEAN_MSG" ]; then
+    errors+=("separate the trailer block from the subject with a blank line")
+  else
+    FIRST_TRAILER=$(printf '%s\n' "$FINAL_PARA" | sed -n '1p')
+    TRAILER_RE='^([A-Za-z0-9-]+: |[A-Za-z0-9-]+ #[0-9]|BREAKING CHANGE: )'
+    if ! printf '%s\n' "$FIRST_TRAILER" | grep -qE "$TRAILER_RE"; then
+      errors+=("separate the trailer block from the body with a blank line")
+    fi
+  fi
+
+  while IFS= read -r line; do
+    if ! printf '%s\n' "$line" \
+         | grep -qE '^Assisted-by: [^[:space:]:]+:[^[:space:]].*$'; then
+      errors+=("invalid Assisted-by format; use '<Agent>:<Model>'")
+    fi
+    PH_RE='<AgentName>|<Model>|<agent-name>|<model>|agent-name:model-name'
+    if printf '%s\n' "$line" | grep -qiE "$PH_RE"; then
+      errors+=("replace placeholder text in Assisted-by")
+    fi
+  done < <(printf '%s\n' "$CLEAN_MSG" | grep -E '^Assisted-by: ')
+elif [ "${ALLOW_NO_ASSISTED_BY:-0}" != "1" ]; then
+  errors+=("missing 'Assisted-by: <AgentName>:<Model>' footer")
+fi
+
+# 6. Project-specific rule: keep non-trailer, non-URL lines within 80 columns.
+line_num=0
+while IFS= read -r line; do
+  line_num=$((line_num + 1))
+  case "$line" in
+    Assisted-by:*|Co-authored-by:*|Signed-off-by:*|*http://*|*https://*)
+      continue
+      ;;
+  esac
+  if [ "${#line}" -gt 80 ]; then
+    errors+=("line $line_num exceeds 80 characters (${#line})")
+  fi
+done <<<"$CLEAN_MSG"
+
+if [ "${#errors[@]}" -gt 0 ]; then
+  echo "FAIL  commit-msg validation failed:" >&2
+  for err in "${errors[@]}"; do
+    echo "  - $err" >&2
+  done
+  exit 1
+fi
+
+exit 0
