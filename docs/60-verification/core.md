@@ -44,3 +44,15 @@ comment-anchored `need::` extraction and test file detection for
 Architecture review confirms that the AIR skill entry point and modular
 reference layout satisfy {need}`SYS_CORE_0001` and {need}`SWR_CORE_0001`.
 ```
+
+```{ver} Verify root SKILL.md, references, and starter templates
+:id: VER_CORE_0005
+:status: active
+:tags: unit
+:verifies: SYS_CORE_0001, SWR_CORE_0001, SWR_SCHEMA_0003
+
+`SkillStructureTests` in `tests/core/test_skill_structure.py` validates
+`SKILL.md` frontmatter, reference links, `docs/70-validation/air/` rules, and
+`questionnaire-starter.yaml` for {need}`SYS_CORE_0001`, {need}`SWR_CORE_0001`,
+and {need}`SWR_SCHEMA_0003`.
+```

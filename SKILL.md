@@ -1,0 +1,166 @@
+---
+name: air
+description: >
+  Architectural and Implementation Review (AIR) agent skill for independently
+  examining existing software repositories, explaining architecture through a
+  disposable offline HTML review application in build/air/, recording explicit
+  human decisions in standardized YAML under docs/70-validation/air/, evolving
+  reviews safely, and handing over approved specifications for refactoring. Use
+  when a human wants to understand, review, approve, or refactor an AI-assisted
+  or complex software repository.
+license: MIT
+compatibility: >
+  Requires Git and Python 3.11+ with PyYAML and jsonschema-rs (or jsonschema)
+  for YAML schema validation. Works with single-agent or multi-agent coding
+  platforms and modern desktop browsers for the offline HTML review app.
+metadata:
+  author: Deniz Eren
+  version: "0.1.0"
+  schema_version: "1.0.0"
+---
+
+# air — Architectural and Implementation Review
+
+`air` reverses conventional AI-assisted development. AIR examines an existing
+repository in read-only mode and assesses its architecture independently. It
+teaches the human owner how the system works through an interactive HTML review
+application. Human choices stay in a standardized, versioned YAML specification
+that guides later refactoring and conformance checks.
+
+> **Scope:** The distributable skill consists of this `SKILL.md`,
+> [references/](references/), [assets/](assets/), and [scripts/](scripts/).
+> `AGENTS.md` and `docs/` in the `air` repository govern development of `air`
+> itself and are **not** instructions for target repositories.
+
+In commands below, `$SKILL` is the directory that holds this `SKILL.md`, and
+`<target>` is the root of the repository under review.
+
+## Core Principles
+
+1. **Read-only discovery:** Do not edit source code, build files, configs, or
+   existing docs during reconnaissance or review generation.
+2. **Independent assessment:** Separate current code, documented intent,
+   inferred rationale, independent recommendation, and desired future design.
+3. **Evidence first:** Cite real file paths, symbols, and line numbers, and tag
+   confidence as `verified`, `documented`, `inferred`, or `unknown`.
+4. **Human ownership:** Present options and trade-offs. Never approve or alter
+   human decisions silently.
+5. **YAML as source of truth:** Generate disposable HTML from canonical YAML.
+6. **Portable operation:** Run cleanly with one coding agent. Use optional
+   specialist subagents only when the platform supports them and they add value.
+
+Read [references/methodology.md](references/methodology.md) for full rules on
+evidence, uncertainties, impact links, comparisons, and knowledge checks.
+
+## Mandatory Target-Project Paths
+
+Every target project reviewed with `air` uses two separated locations:
+
+- **Enduring review and approval YAML (`<target>/docs/70-validation/air/`):**
+  Create `<target>/docs/70-validation/air/` and copy
+  [validation-air-index.md](assets/templates/validation-air-index.md) to
+  `<target>/docs/70-validation/air/index.md` when missing. Store all canonical
+  review, frozen handover, and approved YAML files in this folder.
+- **Disposable HTML review application (`<target>/build/air/`):** Generate all
+  HTML, CSS, JavaScript, and bundled browser assets into `<target>/build/air/`.
+  Direct all YAML exports from the HTML app back into
+  `<target>/docs/70-validation/air/`.
+
+## Operating Lifecycle
+
+Read [references/workflows.md](references/workflows.md) for full phase steps.
+
+### Phase 1: Project Reconnaissance (Read-Only)
+
+Inspect `<target>` across code, configs, build definitions, tests, CI, security,
+and documentation. Cross-reference documentation against actual code to uncover
+contradictions, implicit decisions, technical debt, and unknowns. Select
+applicable domains from
+[references/domain-taxonomy.md](references/domain-taxonomy.md).
+
+### Phase 2: Independent Architectural Assessment
+
+For each substantial design area, evaluate the current approach independently,
+compare realistic alternatives, and formulate a justified recommendation. Do not
+assume the current stack or architecture must stay unchanged.
+
+### Phase 3: Review YAML and HTML Generation
+
+1. Ensure `<target>/docs/70-validation/air/` and
+   `<target>/docs/70-validation/air/index.md` exist.
+2. Author the canonical review YAML in `<target>/docs/70-validation/air/` using
+   [references/yaml-schema.md](references/yaml-schema.md) and
+   [references/questionnaire-design.md](references/questionnaire-design.md)
+   (starter:
+   [questionnaire-starter.yaml](assets/templates/questionnaire-starter.yaml)).
+3. Validate the YAML strictly against
+   [air-review.schema.json](assets/schemas/air-review.schema.json):
+
+   ```bash
+   python3 "$SKILL/scripts/validate_review.py" \
+     "<target>/docs/70-validation/air/air-review-v1.0.yaml"
+   ```
+
+4. Generate the offline HTML review application into `<target>/build/air/` so
+   the human opens it locally and exports updated YAML back to
+   `<target>/docs/70-validation/air/`.
+
+### Phase 4: Human Review
+
+The human opens `<target>/build/air/index.html`, inspects explanations and
+Mermaid diagrams, selects dispositions, adds free-text notes or requirements,
+and saves updated YAML to `<target>/docs/70-validation/air/`.
+
+### Phase 5: Review Evolution Cycle
+
+When the human finds gaps or errors, they record AIR Expansion Requests
+(`AIR-EXP-*`), freeze the review (`review.status: frozen`), and export the
+handover YAML to `<target>/docs/70-validation/air/`. The agent re-investigates,
+adds questions and diagrams, keeps every previous ID and answer, increments
+`review.version`, records a `change_report`, validates transitions with
+`--previous`, and regenerates `<target>/build/air/`.
+
+### Phase 6: Review Completion and Approval
+
+Validate the final YAML with `scripts/validate_review.py`. Confirm zero open
+expansion requests, non-empty `project.commit_ref`, explicit human approval
+metadata (`decided_by`, `decided_at`, `approved_in_version`, `review.approval`),
+and seal `review.integrity.content_sha256` using `--print-sha256`. Leave
+deferred items explicitly unresolved. Produce the final AIR review report.
+
+### Phase 7: Refactoring Handover
+
+Hand the approved YAML in `<target>/docs/70-validation/air/` to a separate
+implementation workflow. Before changing code, the implementation agent must
+validate the YAML, inspect dependencies and risks, present a phased refactoring
+plan, and obtain human approval.
+
+### Phase 8: Implementation Conformance Verification
+
+Verify the refactored repository against the approved YAML specification across
+requirements, architecture, interfaces, builds, tests, security, and docs.
+Record `implementation_verification.conformance_records` without altering the
+approved human decisions.
+
+## Example Natural-Language Invocations
+
+- *"Run an AIR review on this repository and generate the HTML app."*
+- *"Start an AIR review on `~/projects/my-service`."*
+- *"Validate `docs/70-validation/air/air-review-v1.0.yaml`."*
+- *"Process the frozen AIR expansion requests in `docs/70-validation/air/` and
+  regenerate `build/air/`."*
+- *"Finalize and seal the approved AIR specification for refactoring handover."*
+- *"Create a phased refactoring plan from the approved AIR YAML in
+  `docs/70-validation/air/`."*
+
+## Reference Map
+
+- [methodology.md](references/methodology.md): Principles, confidence levels,
+  uncertainties, impact links, comparisons, and knowledge checks.
+- [workflows.md](references/workflows.md): Detailed steps for Phases 1 to 8.
+- [domain-taxonomy.md](references/domain-taxonomy.md): Eleven baseline domains,
+  extension packs, and stable decision IDs.
+- [questionnaire-design.md](references/questionnaire-design.md): Atomic
+  questions, preselection, alternatives, evidence, and Mermaid diagrams.
+- [yaml-schema.md](references/yaml-schema.md): Schema v1.0.0, strict rules,
+  approval traceability, validation CLI, and migrations.

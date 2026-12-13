@@ -21,18 +21,6 @@ normative model through `:traces:`.
 :columns: id; title; status; traces as "Traces to"; traces_back as "Traced by"
 ```
 
-### TSK_0003 — Write AIR skill instructions and taxonomy
-
-```{task} Write AIR skill instructions and taxonomy
-:id: TSK_0003
-:status: open
-:traces: SYS_CORE_0001, SWR_CORE_0001, SWR_SCHEMA_0003, ADR_0007
-
-Make the primary AIR skill entry point and modular workflow references.
-Stipulate target `docs/70-validation/air/` creation and add the domain taxonomy
-for {need}`SYS_CORE_0001`, {need}`SWR_CORE_0001`, and {need}`SWR_SCHEMA_0003`.
-```
-
 ### TSK_0004 — Make interactive offline HTML review application templates
 
 ```{task} Make interactive offline HTML review application templates

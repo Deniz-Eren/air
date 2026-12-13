@@ -1,0 +1,159 @@
+# Copyright (c) 2026 Deniz Eren <deniz.eren@outlook.com>
+# SPDX-License-Identifier: MIT
+#
+# Starter AIR Review YAML template (schema v1.0.0) with all 11 baseline domains.
+# Copy to <target>/docs/70-validation/air/air-review-v1.0.yaml and populate.
+
+schema_version: "1.0.0"
+skill_version: "0.1.0"
+
+review:
+  id: "AIR-REV-001"
+  version: "1.0"
+  status: "in_progress"
+  created_at: "2026-01-01T00:00:00Z"
+  updated_at: "2026-01-01T00:00:00Z"
+  reviewer: null
+  approval: null
+  integrity:
+    content_sha256: null
+    generator_mode: "single_agent"
+
+project:
+  name: "target-project"
+  description: "Replace with one-sentence summary of the target project."
+  repository_path: "."
+  commit_ref: null
+  languages:
+    - "unknown"
+  type: "software"
+  summary: "Replace with high-level reconnaissance overview."
+  diagrams: []
+
+domains:
+  - id: "project_identity"
+    title: "Project Identity and Objectives"
+    description: "Purpose, scope, requirements, users, constraints, exclusions."
+    applicable: true
+    sections:
+      - id: "scope_and_objectives"
+        title: "Scope and Objectives"
+        description: "Core mission, target users, and boundaries."
+
+  - id: "system_architecture"
+    title: "System Architecture"
+    description: "Architectural style, boundaries, subsystems, and interfaces."
+    applicable: true
+    sections:
+      - id: "subsystems_and_boundaries"
+        title: "Subsystems and Boundaries"
+        description: "Component decomposition and dependency direction."
+
+  - id: "technology_stack"
+    title: "Technology Stack"
+    description: "Languages, frameworks, libraries, build tools, runtimes."
+    applicable: true
+    sections:
+      - id: "languages_and_build"
+        title: "Languages and Build System"
+        description: "Primary stack and dependency management."
+
+  - id: "detailed_design"
+    title: "Detailed Software Design"
+    description: "Contracts, data structures, state, errors, concurrency."
+    applicable: true
+    sections:
+      - id: "contracts_and_state"
+        title: "Contracts, State, and Error Handling"
+        description: "Internal interfaces, lifecycle, and fault paths."
+
+  - id: "data_architecture"
+    title: "Data Architecture"
+    description: "Data models, persistence, formats, config, migrations."
+    applicable: true
+    sections:
+      - id: "models_and_persistence"
+        title: "Models and Persistence"
+        description: "Storage schemas, serialization, and validation."
+
+  - id: "execution_behaviour"
+    title: "Execution and Operational Behaviour"
+    description: "Startup, shutdown, scheduling, async flows, diagnostics."
+    applicable: true
+    sections:
+      - id: "runtime_and_diagnostics"
+        title: "Runtime Lifecycle and Diagnostics"
+        description: "Execution paths, logging, and fault recovery."
+
+  - id: "security_reliability"
+    title: "Security and Reliability"
+    description: "Trust boundaries, auth, input checks, secrets, resilience."
+    applicable: true
+    sections:
+      - id: "trust_and_resilience"
+        title: "Trust Boundaries and Resilience"
+        description: "Security controls and failure-mode handling."
+
+  - id: "testing_verification"
+    title: "Testing and Verification"
+    description: "Unit, integration, acceptance, performance, and coverage."
+    applicable: true
+    sections:
+      - id: "test_strategy"
+        title: "Test Strategy and Coverage"
+        description: "Automated test layers and requirement verification."
+
+  - id: "dev_infrastructure"
+    title: "Development Infrastructure"
+    description: "Repo layout, coding standards, CI/CD, linters, releases."
+    applicable: true
+    sections:
+      - id: "ci_and_tooling"
+        title: "CI, Analysis, and Tooling"
+        description: "Developer workflow, static checks, and versioning."
+
+  - id: "documentation_maintainability"
+    title: "Documentation and Maintainability"
+    description: "Docs layout, ADRs, traceability, readability, technical debt."
+    applicable: true
+    sections:
+      - id: "docs_and_debt"
+        title: "Documentation and Technical Debt"
+        description: "Knowledge transfer and maintainability health."
+
+  - id: "future_evolution"
+    title: "Future Evolution"
+    description: "Extensibility, scalability, portability, long-term outlook."
+    applicable: true
+    sections:
+      - id: "extensibility_and_scale"
+        title: "Extensibility and Scalability"
+        description: "Anticipated changes and architectural flexibility."
+
+decisions: []
+
+uncertainty_register: []
+
+review_evolution:
+  evolution_version: "1.0"
+  status: "idle"
+  frozen_at: null
+  expansion_requests: []
+
+version_history:
+  - version: "1.0"
+    timestamp: "2026-01-01T00:00:00Z"
+    summary: "Initial AIR review template."
+
+refactoring_handover:
+  ready_for_handover: false
+  approved_at: null
+  priorities: []
+  known_risks: []
+  open_deviations: []
+  technical_debt: []
+
+implementation_verification:
+  status: "not_started"
+  verified_at: null
+  conformance_records: []

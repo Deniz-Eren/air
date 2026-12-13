@@ -29,6 +29,7 @@ air/
 ├── CMakeLists.txt
 ├── LICENSE.md
 ├── README.md
+├── SKILL.md
 ├── .agent-scaffolding.yml
 ├── .docs-traceability-setup.yml
 ├── .editorconfig
@@ -54,6 +55,7 @@ air/
 ├── references/
 ├── scripts/
 ├── tests/
+│   ├── core/
 │   ├── schema/
 │   └── traceability/
 └── tools/traceability/

@@ -21,6 +21,10 @@ Changelog](https://keepachangelog.com).
 
 ### Added
 
+- Foundational AIR Agent Skill entry point (`SKILL.md`), modular references
+  (`methodology.md`, `workflows.md`, `domain-taxonomy.md`,
+  `questionnaire-design.md`), starter YAML template
+  (`assets/templates/questionnaire-starter.yaml`), and structure unit tests.
 - Validation layer (`docs/70-validation/air/index.md`), target-project template
   (`assets/templates/validation-air-index.md`), `ADR_0007`, `SWR_SCHEMA_0003`,
   and `SWR_APP_0003` mandating `docs/70-validation/air/` for canonical review

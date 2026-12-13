@@ -14,3 +14,16 @@ The `config/sphinx/tag_scan.py`, `config/sphinx/need_tag_check.py`, and
 `need::` markers and validate exported `needs.json` models for
 {need}`ARC_CORE_0001`.
 ```
+
+```{comp} Root AIR skill entry point and modular references
+:id: COMP_CORE_0002
+:status: active
+:refines: ARC_CORE_0001, ICD_CORE_0001
+:satisfies: SWR_CORE_0001, SWR_SCHEMA_0003
+:traces: ADR_0004, ADR_0006, ADR_0007
+
+Root `SKILL.md`, `references/*.md`, and starter templates under
+`assets/templates/` provide the modular AIR methodology, 8-phase workflow,
+11-domain taxonomy, and `docs/70-validation/air/` setup for
+{need}`ARC_CORE_0001`.
+```

@@ -20,6 +20,19 @@ Keep entries newest first without changes to their initial IDs or links.
 :columns: id; title; status; traces as "Traces to"; traces_back as "Traced by"
 ```
 
+### TSK_0003 — Write AIR skill instructions and taxonomy
+
+```{task} Write AIR skill instructions and taxonomy
+:id: TSK_0003
+:status: done
+:traces: SYS_CORE_0001, SWR_CORE_0001, SWR_SCHEMA_0003, ADR_0007
+
+Completed 2026-12-13. Created root `SKILL.md`, modular references
+(`methodology.md`, `workflows.md`, `domain-taxonomy.md`,
+`questionnaire-design.md`), `questionnaire-starter.yaml`, and skill structure
+unit tests for {need}`SYS_CORE_0001` and {need}`SWR_CORE_0001`.
+```
+
 ### TSK_0002 — Write AIR YAML specification and JSON Schema
 
 ```{task} Write AIR YAML specification and JSON Schema
