@@ -6,9 +6,10 @@ application.
 ```{arc} Disposable offline HTML review application
 :id: ARC_APP_0001
 :status: active
-:satisfies: SYS_APP_0001, SWR_APP_0001
-:traces: ADR_0004
+:satisfies: SYS_APP_0001, SWR_APP_0001, SWR_APP_0002
+:traces: ADR_0004, ADR_0005
 
 This subsystem generates a client-side HTML5, CSS, and vanilla JavaScript review
-application with Mermaid diagrams and YAML export for {need}`SYS_APP_0001`.
+application in `build/air/` of the target project. It includes Mermaid diagrams
+and YAML export for {need}`SYS_APP_0001`.
 ```

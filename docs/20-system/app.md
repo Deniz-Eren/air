@@ -20,3 +20,13 @@ The review application must preselect the current implementation separately from
 recommendations, support free-text responses, and export valid YAML for
 {need}`SYS_APP_0001`.
 ```
+
+```{swr} Write generated HTML review pages into build/air/
+:id: SWR_APP_0002
+:status: active
+:derives: SYS_APP_0001
+:traces: ADR_0005
+
+AIR must write all generated HTML review pages and disposable browser assets
+into the `build/air/` directory of the target project for {need}`SYS_APP_0001`.
+```

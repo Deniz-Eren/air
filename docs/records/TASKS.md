@@ -48,11 +48,12 @@ extensible domain taxonomy for {need}`SYS_CORE_0001` and {need}`SWR_CORE_0001`.
 ```{task} Make interactive offline HTML review application templates
 :id: TSK_0004
 :status: open
-:traces: SYS_APP_0001, SWR_APP_0001
+:traces: SYS_APP_0001, SWR_APP_0001, SWR_APP_0002, ADR_0005
 
-Make the HTML5, CSS, and vanilla JavaScript templates with Mermaid diagrams.
-Support autosave, preselection, dashboard views, and YAML export for
-{need}`SYS_APP_0001` and {need}`SWR_APP_0001`.
+Make the HTML5, CSS, and vanilla JavaScript templates with Mermaid diagrams,
+output to `build/air/`. Support autosave, preselection, dashboard views, and
+YAML export for {need}`SYS_APP_0001`, {need}`SWR_APP_0001`, and
+{need}`SWR_APP_0002`.
 ```
 
 ### TSK_0005 — Make review evolution and regeneration workflow

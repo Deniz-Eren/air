@@ -1,9 +1,9 @@
 # System Context
 
 `air` is the repository for the Architectural and Implementation Review (AIR)
-agent skill. AIR examines existing software repositories in read-only mode,
-assesses their architecture independently, and generates an offline HTML review
-application from a canonical YAML specification.
+agent skill. AIR examines target software repositories in read-only mode and
+assesses their architecture independently. It generates offline HTML review
+pages in `build/air/` of the target project from a canonical YAML specification.
 
 ## External Actors
 

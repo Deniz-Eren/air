@@ -21,6 +21,9 @@ Changelog](https://keepachangelog.com).
 
 ### Added
 
+- Architecture decision (`ADR_0005`) and software requirement (`SWR_APP_0002`)
+  specifying `build/air/` of the target project as the output directory for
+  generated HTML review pages.
 - Layered Sphinx-Needs traceability model for the `CORE`, `SCHEMA`, `APP`,
   `EVOLUTION`, and `HANDOVER` domains.
 - Project scaffolding with `agent-scaffolding` 0.4.0 and
