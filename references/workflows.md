@@ -49,7 +49,9 @@ For each significant design area discovered in Phase 1:
 3. Author the initial canonical YAML in
    `<target>/docs/70-validation/air/air-review-v1.0.yaml` that obeys
    [yaml-schema.md](yaml-schema.md), [domain-taxonomy.md](domain-taxonomy.md),
-   and [questionnaire-design.md](questionnaire-design.md).
+   and [questionnaire-design.md](questionnaire-design.md). Keep initial reviews
+   at an architectural level and do not include `code_walkthroughs` without a
+   `drill_down_code` request.
 4. Validate the YAML strictly:
 
    ```bash
@@ -76,14 +78,17 @@ For each significant design area discovered in Phase 1:
 ## Phase 5: Review Evolution Cycle
 
 1. When the human finds missing domains, shallow questions, missing diagrams, or
-   wrong findings, they submit AIR Expansion Requests (`AIR-EXP-*`). They then
+   wrong findings, they submit AIR Expansion Requests (`AIR-EXP-*`). For deeper
+   source inspection, the human can start `drill_down_code` from an evidence
+   reference or the drill-down form (`code_targets` and `drill_down_mode`:
+   `architectural_structure`, `function_overview`, or `line_by_line`). They then
    freeze the review (`review.status: frozen`).
 2. The human exports the frozen handover YAML (sealed with `content_sha256`)
    into `<target>/docs/70-validation/air/`.
 3. Validate the frozen handover YAML with `scripts/validate_review.py`.
 4. Re-examine `<target>` independently for each pending request and find related
-   gaps. Add questions, evidence, and diagrams, then mark each request resolved
-   or explicitly open.
+   gaps. Add questions, evidence, diagrams, and applicable `code_walkthroughs`,
+   then set each request status to resolved or open.
 5. Keep all previous question IDs and human answers unchanged. If the meaning of
    a question changes materially, add a new ID and mark the previous item
    `superseded` with `superseded_by`.

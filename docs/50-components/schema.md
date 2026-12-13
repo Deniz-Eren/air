@@ -7,8 +7,8 @@ for AIR and integrity checks.
 :id: COMP_SCHEMA_0001
 :status: active
 :refines: ARC_SCHEMA_0001, ICD_SCHEMA_0001
-:satisfies: SWR_SCHEMA_0001, SWR_SCHEMA_0002
-:traces: ADR_0004, ADR_0006
+:satisfies: SWR_SCHEMA_0001, SWR_SCHEMA_0002, SWR_EVOLUTION_0002
+:traces: ADR_0004, ADR_0006, ADR_0008
 
 `scripts/validate_review.py` validates AIR Review YAML files against
 `assets/schemas/air-review.schema.json`. It also verifies unique IDs,

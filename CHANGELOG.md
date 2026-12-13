@@ -21,6 +21,10 @@ Changelog](https://keepachangelog.com).
 
 ### Added
 
+- Added on-demand code and structural drill-down support (`ADR_0008`,
+  `SWR_EVOLUTION_0002`, `SWR_APP_0004`, `drill_down_code` expansion requests
+  with `code_targets` and `drill_down_mode`, and validated `code_walkthroughs`
+  entries).
 - Added an adversarial reviewer agent with a fresh, read-only context
   (`docs/agents/review.md`), `WDR_0002`, and a mandatory pre-commit audit step
   in `AGENTS.md`.

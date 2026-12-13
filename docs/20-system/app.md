@@ -44,3 +44,17 @@ of the target project for its YAML outputs for {need}`SYS_APP_0001`. It must
 guide the human and let the human save review and handover YAML files into that
 folder.
 ```
+
+```{swr} Support in-app drill-down requests and walkthrough views
+:id: SWR_APP_0004
+:status: active
+:derives: SYS_APP_0001
+:traces: ADR_0008
+
+The generated HTML application for reviews must supply drill-down triggers on
+evidence items and a drill-down request form for {need}`SYS_APP_0001`. That form
+must accept files, symbols, line ranges, and mode, and write `AIR-EXP-*` entries
+to YAML. After regeneration, the HTML application must show `code_walkthroughs`
+with structural diagrams, line-by-line annotations, and implementation
+alternatives offline.
+```

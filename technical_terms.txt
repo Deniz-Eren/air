@@ -4,6 +4,7 @@
 # Project glossary of technical nouns (TN) and technical verbs (TV) for STE.
 # Keep entries minimal, typed, and audited with ste_check.py glossary.
 
+TN: annotation          # category 19 — line-level code explanation entry
 TN: architecture        # category 6 — system structure
 TN: artifact            # category 19 — build or engineering output
 TN: attribution         # category 19 — license notice record
@@ -23,6 +24,7 @@ TN: directive           # category 19 — markup block declaration
 TN: docstring           # category 19 — Python documentation string
 TN: docs-as-code        # category 19 — versioned documentation workflow
 TN: domain              # category 19 — engineering subsystem scope
+TN: drill-down          # category 19 — on-demand detailed code examination
 TN: evidence            # category 19 — verified repository source record
 TN: expansion           # category 19 — formal AIR questionnaire addition
 TN: file                # category 19 — stored data unit (rule 1.6 override)
@@ -75,6 +77,7 @@ TN: toolchain           # category 19 — integrated set of development tools
 TN: traceability        # category 19 — linked engineering verification chain
 TN: trailer             # category 19 — structured commit footer line
 TN: versioning          # category 19 — structured release numbering scheme
+TN: walkthrough         # category 19 — structured code explanation record
 TN: workflow            # category 19 — ordered sequence of project phases
 TV: archive             # category 2c — move completed record to history
 TV: bootstrap           # category 2c — initialize a new repository

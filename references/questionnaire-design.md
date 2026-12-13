@@ -70,3 +70,17 @@ system. Supported diagram types are `system_architecture`, `component`,
   `A["EventLoop::step (UDP)"]`) so Mermaid renders cleanly offline.
 - Add comparative diagrams for major architectural recommendations that show the
   current topology next to the recommended topology.
+
+## 6. On-Demand Code Drill-Downs
+
+Initial reviews stay at an architectural level so they do not give the human too
+much line-by-line code by default. Generate `code_walkthroughs` (`AIR-CW-*`)
+only when the human submits a `drill_down_code` expansion request:
+
+- **`architectural_structure`:** Show how specified source files, classes, or
+  functions connect, with structural Mermaid diagrams and `options`.
+- **`function_overview`:** Summarize control flow, state changes, error paths,
+  and refactoring `options` for specified functions or methods.
+- **`line_by_line`:** Supply ordered `annotations` (`path`, `lines`, `code`,
+  `explanation`, `observations`, and `alternatives`) and `options` linked to
+  related decisions so the human can inspect and approve implementation changes.

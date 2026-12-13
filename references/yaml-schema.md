@@ -34,6 +34,7 @@ AIR versions four products separately:
 | `project` | Project metadata, commit ref, languages, diagrams. |
 | `domains` | Review domains, sections, and knowledge checks. |
 | `decisions` | Independently reviewable design and code decisions. |
+| `code_walkthroughs` | Optional on-demand code and structural walkthroughs. |
 | `uncertainty_register` | Unknowns and unverified assumptions for the human. |
 | `review_evolution` | Freeze state and AIR Expansion Requests (`AIR-EXP-*`). |
 | `version_history` | Ordered review versions and change reports. |
@@ -82,8 +83,16 @@ Only `accept_existing`, `change_to_option`, `custom_solution`, and
 
 `review_evolution` tracks expansion requests (`AIR-EXP-001`, ...). Supported
 request types are `add_domain`, `add_section`, `add_questions`,
-`expand_question`, `investigate`, `add_visualisation`, `revise_question`,
-`correct_finding`, `resolve_conflict`, and `other`.
+`expand_question`, `drill_down_code`, `investigate`, `add_visualisation`,
+`revise_question`, `correct_finding`, `resolve_conflict`, and `other`.
+
+For `drill_down_code` requests, `target.code_targets` must list at least one
+file, module, class, function, method, or line range. `request.drill_down_mode`
+must be `architectural_structure`, `function_overview`, or `line_by_line`.
+Initial reviews do not include `code_walkthroughs` by default. After a
+`drill_down_code` request, the agent adds `code_walkthroughs` entries
+(`AIR-CW-001`, ...) linked to `expansion_request_id` with Mermaid diagrams, code
+`annotations` (mandatory for `line_by_line`), and `options`.
 
 When `review.status` is `frozen`:
 

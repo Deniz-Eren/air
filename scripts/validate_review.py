@@ -296,7 +296,7 @@ def _check_decisions(
     domain_sections: dict[str, set[str]],
     domain_applicable: dict[str, bool],
     findings: list[ValidationFinding],
-) -> dict[str, dict[str, Any]]:
+) -> tuple[dict[str, dict[str, Any]], set[str]]:
     decisions_by_id: dict[str, dict[str, Any]] = {}
     diagram_ids: set[str] = set()
 
@@ -499,7 +499,7 @@ def _check_decisions(
                     )
                 )
 
-    return decisions_by_id
+    return decisions_by_id, diagram_ids
 
 
 def _check_human_decision(
@@ -630,7 +630,7 @@ def _check_uncertainties_and_evolution(
     domain_sections: dict[str, set[str]],
     decisions_by_id: dict[str, dict[str, Any]],
     findings: list[ValidationFinding],
-) -> None:
+) -> dict[str, str]:
     unc_ids: set[str] = set()
     for idx, unc in enumerate(data.get("uncertainty_register", [])):
         uid = unc["id"]
@@ -665,12 +665,12 @@ def _check_uncertainties_and_evolution(
                 )
 
     evo = data["review_evolution"]
-    exp_ids: set[str] = set()
+    exp_types_by_id: dict[str, str] = {}
     active_expansions = 0
     for idx, req in enumerate(evo.get("expansion_requests", [])):
         eid = req["id"]
         loc = f"review_evolution.expansion_requests[{idx}]"
-        if eid in exp_ids:
+        if eid in exp_types_by_id:
             findings.append(
                 ValidationFinding(
                     loc,
@@ -678,7 +678,7 @@ def _check_uncertainties_and_evolution(
                     f"Duplicate expansion request ID '{eid}'.",
                 )
             )
-        exp_ids.add(eid)
+        exp_types_by_id[eid] = req["type"]
 
         if req["processing"]["status"] in ACTIVE_EXPANSION_STATUSES:
             active_expansions += 1
@@ -735,6 +735,15 @@ def _check_uncertainties_and_evolution(
                     f"Expansion '{eid}' targets unknown question '{t_q}'.",
                 )
             )
+        for cidx, ctarget in enumerate(target.get("code_targets", [])):
+            if not ctarget["path"].strip():
+                findings.append(
+                    ValidationFinding(
+                        f"{loc}.target.code_targets[{cidx}].path",
+                        "blank_code_target_path",
+                        f"Expansion '{eid}' code target path is blank.",
+                    )
+                )
 
     rev_status = data["review"]["status"]
     evo_status = evo["status"]
@@ -898,6 +907,124 @@ def _check_uncertainties_and_evolution(
                     f"'{ref_id}'.",
                 )
             )
+    return exp_types_by_id
+
+
+def _check_code_walkthroughs(
+    data: dict[str, Any],
+    decisions_by_id: dict[str, dict[str, Any]],
+    exp_types_by_id: dict[str, str],
+    diagram_ids: set[str],
+    findings: list[ValidationFinding],
+) -> None:
+    cw_ids: set[str] = set()
+    for idx, cw in enumerate(data.get("code_walkthroughs", [])):
+        cwid = cw["id"]
+        loc = f"code_walkthroughs[{idx}]"
+        if cwid in cw_ids:
+            findings.append(
+                ValidationFinding(
+                    loc,
+                    "duplicate_walkthrough_id",
+                    f"Duplicate code walkthrough ID '{cwid}'.",
+                )
+            )
+        cw_ids.add(cwid)
+
+        exp_ref = cw["expansion_request_id"]
+        if exp_ref not in exp_types_by_id:
+            findings.append(
+                ValidationFinding(
+                    f"{loc}.expansion_request_id",
+                    "unknown_expansion_ref",
+                    (
+                        f"Walkthrough '{cwid}' references unknown expansion "
+                        f"request '{exp_ref}'."
+                    ),
+                )
+            )
+        elif exp_types_by_id[exp_ref] != "drill_down_code":
+            findings.append(
+                ValidationFinding(
+                    f"{loc}.expansion_request_id",
+                    "invalid_walkthrough_expansion_type",
+                    (
+                        f"Walkthrough '{cwid}' references '{exp_ref}' with "
+                        f"type '{exp_types_by_id[exp_ref]}', not "
+                        "'drill_down_code'."
+                    ),
+                )
+            )
+
+        for tidx, ctarget in enumerate(cw.get("targets", [])):
+            if not ctarget["path"].strip():
+                findings.append(
+                    ValidationFinding(
+                        f"{loc}.targets[{tidx}].path",
+                        "blank_code_target_path",
+                        f"Walkthrough '{cwid}' code target path is blank.",
+                    )
+                )
+
+        for rel_id in cw.get("related_decisions", []):
+            if rel_id not in decisions_by_id:
+                findings.append(
+                    ValidationFinding(
+                        f"{loc}.related_decisions",
+                        "unknown_decision_ref",
+                        (
+                            f"Walkthrough '{cwid}' references unknown "
+                            f"decision '{rel_id}'."
+                        ),
+                    )
+                )
+
+        for gidx, diag in enumerate(cw.get("diagrams", [])):
+            gid = diag["id"]
+            if gid in diagram_ids:
+                findings.append(
+                    ValidationFinding(
+                        f"{loc}.diagrams[{gidx}]",
+                        "duplicate_diagram_id",
+                        f"Duplicate diagram ID '{gid}'.",
+                    )
+                )
+            diagram_ids.add(gid)
+
+        for aidx, ann in enumerate(cw.get("annotations", [])):
+            if not ann["path"].strip():
+                findings.append(
+                    ValidationFinding(
+                        f"{loc}.annotations[{aidx}].path",
+                        "blank_code_target_path",
+                        f"Walkthrough '{cwid}' annotation path is blank.",
+                    )
+                )
+            ann_dec = ann.get("related_decision_id")
+            if ann_dec is not None and ann_dec not in decisions_by_id:
+                findings.append(
+                    ValidationFinding(
+                        f"{loc}.annotations[{aidx}].related_decision_id",
+                        "unknown_decision_ref",
+                        (
+                            f"Walkthrough '{cwid}' annotation references "
+                            f"unknown decision '{ann_dec}'."
+                        ),
+                    )
+                )
+
+        cw_opt_ids: set[str] = set()
+        for oidx, opt in enumerate(cw.get("options", [])):
+            oid = opt["id"]
+            if oid in cw_opt_ids:
+                findings.append(
+                    ValidationFinding(
+                        f"{loc}.options[{oidx}]",
+                        "duplicate_option_id",
+                        f"Duplicate option ID '{oid}' in walkthrough '{cwid}'.",
+                    )
+                )
+            cw_opt_ids.add(oid)
 
 
 def _check_integrity_and_history(
@@ -1231,6 +1358,36 @@ def validate_transition(
                 )
             )
 
+    curr_cws = {cw["id"]: cw for cw in current.get("code_walkthroughs", [])}
+    for prev_cw in previous.get("code_walkthroughs", []):
+        cwid = prev_cw["id"]
+        if cwid not in curr_cws:
+            findings.append(
+                ValidationFinding(
+                    f"code_walkthroughs.{cwid}",
+                    "dropped_walkthrough_id",
+                    (
+                        f"Prior code walkthrough '{cwid}' disappeared during "
+                        "regeneration."
+                    ),
+                )
+            )
+        elif (
+            curr_cws[cwid]["expansion_request_id"]
+            != prev_cw["expansion_request_id"]
+        ):
+            findings.append(
+                ValidationFinding(
+                    f"code_walkthroughs.{cwid}.expansion_request_id",
+                    "provenance_not_preserved",
+                    (
+                        f"Walkthrough '{cwid}' changed expansion_request_id "
+                        f"from '{prev_cw['expansion_request_id']}' to "
+                        f"'{curr_cws[cwid]['expansion_request_id']}'."
+                    ),
+                )
+            )
+
     return findings
 
 
@@ -1248,11 +1405,14 @@ def validate_review_data(
 
     _check_all_datetimes(data, findings)
     domain_sections, domain_applicable, _ = _check_domains(data, findings)
-    decisions_by_id = _check_decisions(
+    decisions_by_id, diagram_ids = _check_decisions(
         data, domain_sections, domain_applicable, findings
     )
-    _check_uncertainties_and_evolution(
+    exp_types_by_id = _check_uncertainties_and_evolution(
         data, domain_sections, decisions_by_id, findings
+    )
+    _check_code_walkthroughs(
+        data, decisions_by_id, exp_types_by_id, diagram_ids, findings
     )
     _check_integrity_and_history(data, findings)
 

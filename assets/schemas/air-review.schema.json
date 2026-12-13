@@ -258,6 +258,13 @@
         "$ref": "#/$defs/decision"
       }
     },
+    "code_walkthroughs": {
+      "type": "array",
+      "description": "Optional on-demand code and structural drill-downs.",
+      "items": {
+        "$ref": "#/$defs/code_walkthrough"
+      }
+    },
     "uncertainty_register": {
       "type": "array",
       "items": {
@@ -1099,6 +1106,37 @@
         "review_impact"
       ],
       "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": { "const": "drill_down_code" }
+            },
+            "required": ["type"]
+          },
+          "then": {
+            "properties": {
+              "target": {
+                "required": ["code_targets"],
+                "properties": {
+                  "code_targets": {
+                    "type": "array",
+                    "minItems": 1
+                  }
+                }
+              },
+              "request": {
+                "required": ["drill_down_mode"],
+                "properties": {
+                  "drill_down_mode": {
+                    "$ref": "#/$defs/drill_down_mode"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ],
       "properties": {
         "id": {
           "type": "string",
@@ -1111,6 +1149,7 @@
             "add_section",
             "add_questions",
             "expand_question",
+            "drill_down_code",
             "investigate",
             "add_visualisation",
             "revise_question",
@@ -1145,6 +1184,12 @@
             },
             "question_id": {
               "type": ["string", "null"]
+            },
+            "code_targets": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/code_target"
+              }
             }
           }
         },
@@ -1160,6 +1205,15 @@
             "description": {
               "type": "string",
               "minLength": 1
+            },
+            "drill_down_mode": {
+              "type": ["string", "null"],
+              "enum": [
+                "architectural_structure",
+                "function_overview",
+                "line_by_line",
+                null
+              ]
             },
             "required_coverage": {
               "type": "array",
@@ -1412,6 +1466,172 @@
           "type": "array",
           "items": {
             "$ref": "#/$defs/conformance_record"
+          }
+        }
+      }
+    },
+    "drill_down_mode": {
+      "type": "string",
+      "enum": [
+        "architectural_structure",
+        "function_overview",
+        "line_by_line"
+      ]
+    },
+    "code_target": {
+      "type": "object",
+      "required": ["path"],
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "symbol": {
+          "type": ["string", "null"]
+        },
+        "lines": {
+          "type": ["string", "null"],
+          "pattern": "^[0-9]+(-[0-9]+)?$"
+        },
+        "kind": {
+          "type": ["string", "null"],
+          "enum": [
+            "file",
+            "module",
+            "class",
+            "function",
+            "method",
+            "block",
+            "other",
+            null
+          ]
+        }
+      }
+    },
+    "code_annotation": {
+      "type": "object",
+      "required": ["path", "lines", "code", "explanation"],
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "symbol": {
+          "type": ["string", "null"]
+        },
+        "lines": {
+          "type": "string",
+          "pattern": "^[0-9]+(-[0-9]+)?$"
+        },
+        "code": {
+          "type": "string",
+          "minLength": 1
+        },
+        "explanation": {
+          "type": "string",
+          "minLength": 1
+        },
+        "observations": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "alternatives": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "related_decision_id": {
+          "type": ["string", "null"]
+        }
+      }
+    },
+    "code_walkthrough": {
+      "type": "object",
+      "required": [
+        "id",
+        "title",
+        "mode",
+        "expansion_request_id",
+        "summary",
+        "targets"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "mode": { "const": "line_by_line" }
+            },
+            "required": ["mode"]
+          },
+          "then": {
+            "required": ["annotations"],
+            "properties": {
+              "annotations": {
+                "type": "array",
+                "minItems": 1
+              }
+            }
+          }
+        }
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^AIR-CW-[0-9]{3,}$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "mode": {
+          "$ref": "#/$defs/drill_down_mode"
+        },
+        "expansion_request_id": {
+          "type": "string",
+          "pattern": "^AIR-EXP-[0-9]{3,}$"
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1
+        },
+        "targets": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/code_target"
+          }
+        },
+        "related_decisions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "diagrams": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/diagram"
+          }
+        },
+        "annotations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/code_annotation"
+          }
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/option"
           }
         }
       }

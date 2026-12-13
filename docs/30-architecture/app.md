@@ -6,11 +6,11 @@ application for reviews.
 ```{arc} Disposable, offline HTML application for reviews
 :id: ARC_APP_0001
 :status: active
-:satisfies: SYS_APP_0001, SWR_APP_0001, SWR_APP_0002, SWR_APP_0003
-:traces: ADR_0004, ADR_0005, ADR_0007
+:satisfies: SYS_APP_0001, SWR_APP_0001, SWR_APP_0002, SWR_APP_0003, SWR_APP_0004
+:traces: ADR_0004, ADR_0005, ADR_0007, ADR_0008
 
 This subsystem generates a client-side HTML5, CSS, and vanilla JavaScript
 application for reviews in `build/air/` of the target project. It includes
-Mermaid diagrams and exports YAML into `docs/70-validation/air/` for
-{need}`SYS_APP_0001`.
+Mermaid diagrams, on-demand drill-down controls and walkthrough views, and
+exports YAML into `docs/70-validation/air/` for {need}`SYS_APP_0001`.
 ```

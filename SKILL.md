@@ -114,12 +114,16 @@ and saves updated YAML to `<target>/docs/70-validation/air/`.
 
 ### Phase 5: Review Evolution Cycle
 
-When the human finds gaps or errors, they record AIR Expansion Requests
-(`AIR-EXP-*`), freeze the review (`review.status: frozen`), and export the
-handover YAML to `<target>/docs/70-validation/air/`. The agent examines the
-repository again, adds questions and diagrams, and keeps every previous ID and
-answer. It increments `review.version`, records a `change_report`, validates
-transitions with `--previous`, and regenerates `<target>/build/air/`.
+Initial reviews stay at an architectural level and do not include line-by-line
+code walkthroughs by default. When the human finds gaps, errors, or code areas
+where deeper review is necessary, they record AIR Expansion Requests
+(`AIR-EXP-*`). For specified files, classes, functions, or line ranges, they use
+`drill_down_code`. They then freeze the review (`review.status: frozen`) and
+export the handover YAML to `<target>/docs/70-validation/air/`. The agent
+examines the repository again, adds questions, diagrams, and applicable
+`code_walkthroughs`, and keeps every previous ID and answer. It increases
+`review.version`, records a `change_report`, validates transitions with
+`--previous`, and regenerates `<target>/build/air/`.
 
 ### Phase 6: Review Completion and Approval
 

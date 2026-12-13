@@ -35,3 +35,14 @@ Design analysis verifies that the contract of the HTML review application
 directs YAML outputs into `docs/70-validation/air/` of the target project for
 {need}`SWR_APP_0003`.
 ```
+
+```{ver} Verify in-app drill-down controls and walkthrough views
+:id: VER_APP_0004
+:status: active
+:tags: analysis
+:verifies: SWR_APP_0004
+
+Design analysis verifies that the HTML application contract supplies evidence
+drill-down triggers and a drill-down form that writes `AIR-EXP-*` YAML entries.
+It also confirms offline views for `code_walkthroughs` for {need}`SWR_APP_0004`.
+```

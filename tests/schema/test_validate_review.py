@@ -9,7 +9,7 @@
 
 """Unit tests for `scripts/validate_review.py`."""
 
-# need:: VER_SCHEMA_0002
+# need:: VER_SCHEMA_0002 VER_EVOLUTION_0002
 
 from __future__ import annotations
 
@@ -1445,6 +1445,312 @@ class ValidateReviewTests(unittest.TestCase):
             {
                 f.code
                 for f in validate_review_data(pend_app, strict_completion=True)
+            },
+        )
+
+    def test_on_demand_code_drill_down_and_walkthrough_rules(self) -> None:
+        def _make_drill_down_review() -> dict[str, Any]:
+            data = _load_sample()
+            data["review_evolution"]["expansion_requests"].append(
+                {
+                    "id": "AIR-EXP-002",
+                    "type": "drill_down_code",
+                    "kind": "expansion",
+                    "priority": "high",
+                    "target": {
+                        "domain": "detailed_design",
+                        "section": "concurrency",
+                        "question_id": "CONC-001",
+                        "code_targets": [
+                            {
+                                "path": "src/loop.cpp",
+                                "symbol": "EventLoop::step",
+                                "lines": "42-78",
+                                "kind": "method",
+                            }
+                        ],
+                    },
+                    "request": {
+                        "title": "Walk through EventLoop::step line by line",
+                        "description": (
+                            "Explain how EventLoop::step updates stats and "
+                            "present safer implementation options."
+                        ),
+                        "drill_down_mode": "line_by_line",
+                    },
+                    "requested_actions": [
+                        "Annotate src/loop.cpp lines 42-78 with alternatives."
+                    ],
+                    "created_at": "2026-12-13T10:32:00Z",
+                    "processing": {
+                        "status": "resolved",
+                        "agent_response": "Added AIR-CW-001 walkthrough.",
+                        "resolved_in_version": "1.0",
+                    },
+                    "review_impact": {
+                        "questionnaire_update_required": True,
+                        "existing_answers_must_be_preserved": True,
+                        "new_questions_require_approval": True,
+                    },
+                }
+            )
+            data["code_walkthroughs"] = [
+                {
+                    "id": "AIR-CW-001",
+                    "title": "EventLoop::step line-by-line walkthrough",
+                    "mode": "line_by_line",
+                    "expansion_request_id": "AIR-EXP-002",
+                    "summary": (
+                        "Step-by-step trace of packet intake, stats mutation, "
+                        "and inline SQLite commit."
+                    ),
+                    "targets": [
+                        {
+                            "path": "src/loop.cpp",
+                            "symbol": "EventLoop::step",
+                            "lines": "42-78",
+                            "kind": "method",
+                        }
+                    ],
+                    "related_decisions": ["CONC-001", "ARCH-001"],
+                    "diagrams": [
+                        {
+                            "id": "DIAG-CW-001",
+                            "type": "sequence",
+                            "title": "EventLoop::step execution flow",
+                            "mermaid": (
+                                "sequenceDiagram\n"
+                                "  UDP->>EventLoop: recv()\n"
+                                "  EventLoop->>Stats: mutate\n"
+                                "  EventLoop->>SQLite: commit()"
+                            ),
+                        }
+                    ],
+                    "annotations": [
+                        {
+                            "path": "src/loop.cpp",
+                            "symbol": "EventLoop::step",
+                            "lines": "55-62",
+                            "code": "g_stats.packets++;",
+                            "explanation": (
+                                "Increments global counter without atomic "
+                                "synchronization."
+                            ),
+                            "observations": ["Data race under multi-threading"],
+                            "alternatives": [
+                                "Use std::atomic<uint64_t> relaxed counter.",
+                                "Keep thread-local counter merged on flush.",
+                            ],
+                            "related_decision_id": "CONC-001",
+                        }
+                    ],
+                    "options": [
+                        {
+                            "id": "opt_atomic_counter",
+                            "label": "Atomic stats counter",
+                            "summary": "Replace raw uint64_t with std::atomic.",
+                            "advantages": ["Lock-free and race-free."],
+                            "disadvantages": ["Minor header churn."],
+                            "consequences": "Fixes data race in step().",
+                        }
+                    ],
+                }
+            ]
+            return data
+
+        valid_dd = _make_drill_down_review()
+        self.assertEqual(validate_review_data(valid_dd), [])
+
+        # Architectural structure and function_overview modes permit empty
+        # annotations while carrying walkthrough-level options
+        for non_line_mode in ("architectural_structure", "function_overview"):
+            mode_dd = _make_drill_down_review()
+            mode_dd["review_evolution"]["expansion_requests"][1]["request"][
+                "drill_down_mode"
+            ] = non_line_mode
+            mode_dd["code_walkthroughs"][0]["mode"] = non_line_mode
+            mode_dd["code_walkthroughs"][0]["annotations"] = []
+            self.assertEqual(validate_review_data(mode_dd), [])
+
+        # drill_down_code schema rules, line patterns, and strict keys
+        for mutator in (
+            lambda d: d["review_evolution"]["expansion_requests"][1][
+                "target"
+            ].__setitem__("code_targets", []),
+            lambda d: d["review_evolution"]["expansion_requests"][1][
+                "target"
+            ].pop("code_targets", None),
+            lambda d: d["review_evolution"]["expansion_requests"][1][
+                "request"
+            ].__setitem__("drill_down_mode", None),
+            lambda d: d["review_evolution"]["expansion_requests"][1][
+                "request"
+            ].pop("drill_down_mode", None),
+            lambda d: d["code_walkthroughs"][0].__setitem__("annotations", []),
+            lambda d: d["code_walkthroughs"][0].pop("annotations", None),
+            lambda d: d["code_walkthroughs"][0].__setitem__("extra_key", True),
+            lambda d: d["code_walkthroughs"][0]["targets"][0].__setitem__(
+                "extra_key", True
+            ),
+            lambda d: d["code_walkthroughs"][0]["annotations"][0].__setitem__(
+                "extra_key", True
+            ),
+            lambda d: d["code_walkthroughs"][0]["options"][0].__setitem__(
+                "extra_key", True
+            ),
+            lambda d: d["review_evolution"]["expansion_requests"][1]["target"][
+                "code_targets"
+            ][0].__setitem__("lines", ""),
+            lambda d: d["review_evolution"]["expansion_requests"][1]["target"][
+                "code_targets"
+            ][0].__setitem__("lines", "   "),
+            lambda d: d["review_evolution"]["expansion_requests"][1]["target"][
+                "code_targets"
+            ][0].__setitem__("lines", "abc"),
+            lambda d: d["code_walkthroughs"][0]["annotations"][0].__setitem__(
+                "lines", "   "
+            ),
+            lambda d: d["code_walkthroughs"][0]["annotations"][0].__setitem__(
+                "lines", "bad-lines"
+            ),
+        ):
+            bad = _make_drill_down_review()
+            mutator(bad)
+            self.assertIn(
+                "schema_error", {f.code for f in validate_review_data(bad)}
+            )
+
+        # Duplicate option ID inside a walkthrough fails
+        dup_cw_opt = _make_drill_down_review()
+        dup_cw_opt["code_walkthroughs"][0]["options"].append(
+            copy.deepcopy(dup_cw_opt["code_walkthroughs"][0]["options"][0])
+        )
+        self.assertIn(
+            "duplicate_option_id",
+            {f.code for f in validate_review_data(dup_cw_opt)},
+        )
+
+        # Duplicate walkthrough ID fails
+        dup_cw = _make_drill_down_review()
+        dup_cw["code_walkthroughs"].append(
+            copy.deepcopy(dup_cw["code_walkthroughs"][0])
+        )
+        dup_cw["code_walkthroughs"][1]["diagrams"][0]["id"] = "DIAG-CW-002"
+        self.assertIn(
+            "duplicate_walkthrough_id",
+            {f.code for f in validate_review_data(dup_cw)},
+        )
+
+        # Duplicate diagram ID colliding with project diagram fails
+        dup_diag = _make_drill_down_review()
+        dup_diag["code_walkthroughs"][0]["diagrams"][0]["id"] = dup_diag[
+            "project"
+        ]["diagrams"][0]["id"]
+        self.assertIn(
+            "duplicate_diagram_id",
+            {f.code for f in validate_review_data(dup_diag)},
+        )
+
+        # Unknown expansion_request_id or non-drill_down_code request fails
+        bad_exp_ref = _make_drill_down_review()
+        bad_exp_ref["code_walkthroughs"][0]["expansion_request_id"] = (
+            "AIR-EXP-999"
+        )
+        self.assertIn(
+            "unknown_expansion_ref",
+            {f.code for f in validate_review_data(bad_exp_ref)},
+        )
+
+        wrong_exp_type = _make_drill_down_review()
+        wrong_exp_type["code_walkthroughs"][0]["expansion_request_id"] = (
+            "AIR-EXP-001"
+        )
+        self.assertIn(
+            "invalid_walkthrough_expansion_type",
+            {f.code for f in validate_review_data(wrong_exp_type)},
+        )
+
+        # Unknown decision references in related_decisions and annotation fail
+        bad_rel = _make_drill_down_review()
+        bad_rel["code_walkthroughs"][0]["related_decisions"] = ["NOPE-999"]
+        self.assertIn(
+            "unknown_decision_ref",
+            {f.code for f in validate_review_data(bad_rel)},
+        )
+
+        bad_ann_rel = _make_drill_down_review()
+        bad_ann_rel["code_walkthroughs"][0]["annotations"][0][
+            "related_decision_id"
+        ] = "NOPE-999"
+        self.assertIn(
+            "unknown_decision_ref",
+            {f.code for f in validate_review_data(bad_ann_rel)},
+        )
+
+        # Blank code target or annotation paths fail
+        for blank_mut in (
+            lambda d: d["review_evolution"]["expansion_requests"][1]["target"][
+                "code_targets"
+            ][0].__setitem__("path", "   "),
+            lambda d: d["code_walkthroughs"][0]["targets"][0].__setitem__(
+                "path", "   "
+            ),
+            lambda d: d["code_walkthroughs"][0]["annotations"][0].__setitem__(
+                "path", "   "
+            ),
+        ):
+            bad_path = _make_drill_down_review()
+            blank_mut(bad_path)
+            self.assertIn(
+                "blank_code_target_path",
+                {f.code for f in validate_review_data(bad_path)},
+            )
+
+        # Dropping a prior code walkthrough during --previous fails
+        next_dd = _make_drill_down_review()
+        next_dd["review"]["version"] = "1.1"
+        next_dd["version_history"].append(
+            {
+                "version": "1.1",
+                "timestamp": "2026-12-13T11:00:00Z",
+                "summary": "Continued review.",
+            }
+        )
+        self.assertEqual(
+            validate_review_data(next_dd, previous_data=valid_dd), []
+        )
+        dropped_cw = copy.deepcopy(next_dd)
+        dropped_cw["code_walkthroughs"] = []
+        self.assertIn(
+            "dropped_walkthrough_id",
+            {
+                f.code
+                for f in validate_review_data(
+                    dropped_cw, previous_data=valid_dd
+                )
+            },
+        )
+
+        # Reassigning expansion_request_id on a prior walkthrough fails
+        reassigned_cw = copy.deepcopy(next_dd)
+        reassigned_cw["review_evolution"]["expansion_requests"].append(
+            copy.deepcopy(
+                reassigned_cw["review_evolution"]["expansion_requests"][1]
+            )
+        )
+        reassigned_cw["review_evolution"]["expansion_requests"][2]["id"] = (
+            "AIR-EXP-003"
+        )
+        reassigned_cw["code_walkthroughs"][0]["expansion_request_id"] = (
+            "AIR-EXP-003"
+        )
+        self.assertIn(
+            "provenance_not_preserved",
+            {
+                f.code
+                for f in validate_review_data(
+                    reassigned_cw, previous_data=valid_dd
+                )
             },
         )
 
