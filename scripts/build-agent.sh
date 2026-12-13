@@ -17,7 +17,7 @@ run() {
   (source .venv/bin/activate && "$@")
 }
 
-PY_DIRS=(config tools tests)
+PY_DIRS=(config tools tests scripts)
 [ -d src ] && PY_DIRS+=(src)
 
 echo "==> build"

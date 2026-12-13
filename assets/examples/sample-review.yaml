@@ -1,0 +1,631 @@
+# Copyright (c) 2026 Deniz Eren <deniz.eren@outlook.com>
+# SPDX-License-Identifier: MIT
+#
+# Realistic sample AIR Review YAML demonstrating schema v1.0.0.
+
+schema_version: "1.0.0"
+skill_version: "0.1.0"
+
+review:
+  id: "AIR-REV-001"
+  version: "1.0"
+  status: "expansion_requested"
+  created_at: "2026-12-13T09:00:00Z"
+  updated_at: "2026-12-13T10:30:00Z"
+  reviewer: "Project Owner"
+  integrity:
+    content_sha256: null
+    generator_mode: "single_agent"
+
+project:
+  name: "pulse-telemetry"
+  description: "Local sensor telemetry collector and SQLite archiver."
+  repository_path: "~/projects/pulse-telemetry"
+  commit_ref: "a1b2c3d4e5f6"
+  languages:
+    - "C++20"
+    - "Python 3"
+    - "CMake"
+  type: "software"
+  summary: >
+    Collects JSON telemetry frames over UDP, validates schemas, and writes
+    batched rows to SQLite with a Python CLI inspection tool.
+  diagrams:
+    - id: "DIAG-SYS-001"
+      title: "Current pulse-telemetry runtime flow"
+      type: "system_architecture"
+      description: "High-level runtime path from UDP socket to SQLite storage."
+      mermaid: |
+        flowchart LR
+          UDP["UDP Receiver"] --> Loop["Monolithic Event Loop"]
+          Loop --> Parse["JSON Parser"]
+          Parse --> DB["SQLite Writer"]
+          CLI["Python Inspector CLI"] --> DB
+
+domains:
+  - id: "system_architecture"
+    title: "System Architecture"
+    description: "Component boundaries, communication paths, and patterns."
+    applicable: true
+    sections:
+      - id: "core_topology"
+        title: "Core Runtime Topology"
+        description: "How ingestion, validation, and persistence connect."
+    knowledge_checks:
+      - id: "KC-ARCH-001"
+        question: "What happens to incoming UDP frames while SQLite flushes?"
+        expected_answer: >
+          The single event loop blocks during synchronous SQLite commits,
+          causing OS socket buffer drops under burst traffic.
+        explanation: >
+          `EventLoop::step()` calls `SqliteStore::flush()` inline on the socket
+          thread without an intermediate bounded queue.
+        evidence:
+          - path: "src/runtime/event_loop.cpp"
+            lines: "84-119"
+            symbol: "EventLoop::step"
+            kind: "source"
+            summary: "Inline synchronous flush called inside UDP read loop."
+        user_response: null
+        assessment_feedback: null
+
+  - id: "technology_stack"
+    title: "Technology Stack"
+    description: "Languages, build system, and external library dependencies."
+    applicable: true
+    sections:
+      - id: "build_tooling"
+        title: "Build and Packaging"
+        description: "Build generator and dependency layout."
+
+  - id: "detailed_design"
+    title: "Detailed Software Design"
+    description: "Concurrency, state ownership, persistence, and error handling."
+    applicable: true
+    sections:
+      - id: "concurrency"
+        title: "Concurrency and Synchronisation"
+        description: "Thread ownership and shared-state locking."
+      - id: "persistence"
+        title: "Data Storage and Schema Migration"
+        description: "SQLite table versioning and write durability."
+      - id: "error_handling"
+        title: "Error Handling and Diagnostics"
+        description: "Fault propagation and structured error reporting."
+
+  - id: "embedded_hardware"
+    title: "Embedded Hardware"
+    description: "Interrupts, DMA, and board-level timing constraints."
+    applicable: false
+    not_applicable_reason: "Target runs as a Linux user-space daemon only."
+    sections: []
+
+decisions:
+  - id: "TECH-001"
+    domain: "technology_stack"
+    section: "build_tooling"
+    title: "Primary C++ build system"
+    question: "Which build system should configure and compile pulse-telemetry?"
+    context: >
+      The repository compiles a C++20 daemon and runs CTest unit suites. The
+      build system controls out-of-source builds, compiler flags, and CI speed.
+    why_it_matters: >
+      Changing the build system affects CI pipelines, IDE integration, and how
+      SQLite and test libraries are discovered.
+    current_implementation:
+      summary: "Root CMakeLists.txt uses CMake 3.24+ with CTest."
+      option_id: "opt_cmake"
+      spans_multiple: false
+    evidence:
+      - path: "CMakeLists.txt"
+        lines: "1-48"
+        symbol: "project(pulse_telemetry)"
+        kind: "build"
+        summary: "Defines pulse_daemon target and CTest integration."
+    documented_intention: "README.md specifies out-of-source CMake builds."
+    inferred_rationale: null
+    confidence: "verified"
+    options:
+      - id: "opt_cmake"
+        label: "CMake + CTest"
+        summary: "Keep CMake 3.24+ with Ninja/Make generators and CTest."
+        advantages:
+          - "Matches current CI, IDE presets, and C++ ecosystem tooling."
+        disadvantages:
+          - "Verbose scripting language for complex custom targets."
+        consequences: "No build migration work required."
+      - id: "opt_meson"
+        label: "Meson"
+        summary: "Migrate build definitions to meson.build."
+        advantages:
+          - "Cleaner declarative syntax and fast Ninja builds."
+        disadvantages:
+          - "Requires rewriting all targets, CI jobs, and contributor docs."
+        consequences: "Medium migration effort with limited project benefit."
+      - id: "opt_other"
+        label: "Other"
+        summary: "Specify another build tool in the custom solution field."
+        advantages:
+          - "Supports project-specific tooling preferences."
+        disadvantages:
+          - "Requires manual migration specification."
+        consequences: "Depends on the selected tool."
+        is_other: true
+    recommendation:
+      option_id: "opt_cmake"
+      rationale: >
+        CMake is already clean, portable, and well integrated with CTest and
+        CI. Migrating brings cost without solving an actual defect.
+      subjective_tradeoff: false
+    consequences:
+      accept_existing: "Build infrastructure stays stable with zero churn."
+      change: "Requires rewriting build manifests and updating CI workflows."
+    human_decision:
+      disposition: "accept_existing"
+      selected_option_id: "opt_cmake"
+      custom_solution: null
+      free_text: "CMake works well across Linux and macOS contributors."
+      additional_requirements:
+        - "Keep out-of-source builds under build/."
+      decided_at: "2026-12-13T09:45:00Z"
+    relationships:
+      depends_on: []
+      impacts: []
+      related_decisions: []
+      related_requirements:
+        - "SWR_BUILD_0001"
+      related_components:
+        - "CMakeLists.txt"
+    lifecycle:
+      review_status: "reviewed"
+      approval_status: "approved"
+      superseded_by: null
+      introduced_in_version: "1.0"
+      last_modified_in_version: "1.0"
+
+  - id: "ARCH-001"
+    domain: "system_architecture"
+    section: "core_topology"
+    title: "Ingestion and storage execution topology"
+    question: "Should UDP ingestion and SQLite persistence remain coupled?"
+    context: >
+      Currently one synchronous loop reads UDP datagrams, parses JSON, and
+      commits batches to SQLite on the same thread.
+    why_it_matters: >
+      Synchronous disk flushes stall socket reads and can drop telemetry packets
+      during bursts or slow storage writes.
+    current_implementation:
+      summary: "Single-threaded loop executes UDP read and SQLite commit inline."
+      option_id: "opt_monolithic_loop"
+      spans_multiple: false
+    evidence:
+      - path: "src/runtime/event_loop.cpp"
+        lines: "84-119"
+        symbol: "EventLoop::step"
+        kind: "source"
+        summary: "Calls recvfrom(), parse_frame(), and store.flush() inline."
+      - path: "docs/architecture.md"
+        lines: "14-29"
+        symbol: null
+        kind: "doc"
+        summary: "Claims ingestion and persistence are decoupled by a queue."
+    documented_intention: >
+      docs/architecture.md states that ingestion pushes frames to an async
+      writer queue, contradicting the actual source code.
+    inferred_rationale: >
+      AI-generated code simplified the loop into one thread to pass initial
+      unit tests quickly.
+    confidence: "verified"
+    options:
+      - id: "opt_monolithic_loop"
+        label: "Single-threaded inline loop"
+        summary: "Keep socket read, parse, and SQLite write on one thread."
+        advantages:
+          - "No mutexes or inter-thread queues."
+        disadvantages:
+          - "Drops packets during slow SQLite checkpoints."
+          - "Contradicts documented architecture."
+        consequences: "Packet loss risk remains under burst load."
+      - id: "opt_bounded_queue"
+        label: "Producer-consumer bounded queue"
+        summary: "Decouple UDP reader thread from SQLite writer via bounded queue."
+        advantages:
+          - "Isolates socket reads from disk latency spikes."
+          - "Aligns implementation with documented design."
+        disadvantages:
+          - "Introduces explicit thread ownership and shutdown coordination."
+        consequences: "Requires reviewing CONC-001 concurrency rules."
+    recommendation:
+      option_id: "opt_bounded_queue"
+      rationale: >
+        A bounded producer-consumer queue removes packet drops during SQLite
+        checkpoints and closes the contradiction with docs/architecture.md.
+      subjective_tradeoff: false
+    consequences:
+      accept_existing: "Update docs to admit single-threaded blocking behavior."
+      change: "Refactor EventLoop into reader and writer stages with queue."
+    diagrams:
+      - id: "DIAG-ARCH-001"
+        title: "Recommended decoupled ingestion pipeline"
+        type: "comparison"
+        description: "Separates UDP ingestion from SQLite commits."
+        mermaid: |
+          flowchart LR
+            UDP["UDP Reader Thread"] --> Q["Bounded Ring Queue"]
+            Q --> Writer["SQLite Writer Thread"]
+            Writer --> DB["SQLite WAL File"]
+    architecture_comparison:
+      existing:
+        summary: "Single thread executes socket I/O, JSON parsing, and disk I/O."
+        diagram_mermaid: "flowchart LR\n  UDP --> Loop --> SQLite"
+        responsibilities:
+          - "EventLoop owns socket, parser, and database connection."
+        dependencies:
+          - "EventLoop -> SqliteStore"
+        data_flow: "Synchronous call chain per batch."
+        advantages:
+          - "Zero locking complexity."
+        disadvantages:
+          - "Disk stalls block UDP reads."
+        operational_implications: "Silent UDP drops under storage latency."
+        implementation_complexity: "Low."
+        migration_implications: "None."
+        long_term_maintainability: "Poor when adding new sinks."
+      recommended:
+        summary: "Bounded queue separates UDP reader and SQLite writer."
+        diagram_mermaid: "flowchart LR\n  UDP --> Queue --> Writer --> SQLite"
+        responsibilities:
+          - "UdpReader owns socket and pushes validated frames."
+          - "StorageWriter drains batches and owns SQLite connection."
+        dependencies:
+          - "UdpReader -> BoundedQueue"
+          - "StorageWriter -> BoundedQueue, SqliteStore"
+        data_flow: "Asynchronous bounded queue with explicit drop counter."
+        advantages:
+          - "Deterministic backpressure and observable drop metrics."
+        disadvantages:
+          - "Requires clean thread shutdown and synchronisation tests."
+        operational_implications: "Predictable memory ceiling and low latency."
+        implementation_complexity: "Moderate."
+        migration_implications: "Requires refactoring EventLoop and adding tests."
+        long_term_maintainability: "High; new sinks subscribe cleanly."
+    human_decision:
+      disposition: "change_to_option"
+      selected_option_id: "opt_bounded_queue"
+      custom_solution: null
+      free_text: "Adopt bounded queue and expose dropped-frame counter metric."
+      additional_requirements:
+        - "Queue capacity must be configurable with a safe default of 4096 frames."
+      decided_at: "2026-12-13T10:05:00Z"
+    relationships:
+      depends_on: []
+      impacts:
+        - "CONC-001"
+        - "ERR-001"
+      related_decisions:
+        - "CONC-001"
+      related_requirements:
+        - "SYS_INGEST_0001"
+      related_components:
+        - "src/runtime/event_loop.cpp"
+        - "src/storage/sqlite_store.cpp"
+    lifecycle:
+      review_status: "reviewed"
+      approval_status: "approved"
+      superseded_by: null
+      introduced_in_version: "1.0"
+      last_modified_in_version: "1.0"
+
+  - id: "CONC-001"
+    domain: "detailed_design"
+    section: "concurrency"
+    title: "Thread ownership and shared-state synchronisation"
+    question: "How should shared metrics and shutdown flags be synchronised?"
+    context: >
+      Decoupling ingestion from storage requires clear rules for shared metrics,
+      queue access, and clean shutdown signalling across threads.
+    why_it_matters: >
+      Unclear thread ownership causes data races, deadlocks on shutdown, and
+      intermittent production crashes.
+    current_implementation:
+      summary: "Global mutable stats struct accessed without locks or atomics."
+      option_id: "opt_unsynchronised"
+      spans_multiple: false
+    evidence:
+      - path: "src/runtime/metrics.hpp"
+        lines: "12-28"
+        symbol: "g_runtime_metrics"
+        kind: "source"
+        summary: "Plain uint64_t counters mutated directly without atomics."
+    documented_intention: null
+    inferred_rationale: >
+      Single-threaded initial prototype omitted synchronisation primitives.
+    confidence: "inferred"
+    options:
+      - id: "opt_unsynchronised"
+        label: "Plain global counters"
+        summary: "No locks or atomics."
+        advantages:
+          - "Zero overhead in single-threaded code."
+        disadvantages:
+          - "Undefined behavior under concurrent threads."
+        consequences: "Incompatible with ARCH-001 bounded queue."
+      - id: "opt_atomics_and_mutex"
+        label: "Atomic counters + mutex-guarded queue"
+        summary: "Use std::atomic counters and std::mutex + condition_variable."
+        advantages:
+          - "Standard C++20 primitives with clear happens-before guarantees."
+        disadvantages:
+          - "Requires careful lock ordering during shutdown."
+        consequences: "Safe multi-threaded execution and TSan verifiable."
+    recommendation:
+      option_id: "opt_atomics_and_mutex"
+      rationale: >
+        Standard atomics and a single mutex-guarded bounded queue provide safe
+        synchronisation that ThreadSanitizer can verify deterministically.
+      subjective_tradeoff: false
+    consequences:
+      accept_existing: "Unsafe if ARCH-001 introduces a writer thread."
+      change: "Encapsulate metrics and queue ownership with strict thread rules."
+    human_decision:
+      disposition: "requires_investigation"
+      selected_option_id: null
+      custom_solution: null
+      free_text: "Need deeper breakdown of shutdown deadlock and TSan coverage."
+      additional_requirements: []
+      decided_at: "2026-12-13T10:15:00Z"
+    relationships:
+      depends_on:
+        - "ARCH-001"
+      impacts: []
+      related_decisions:
+        - "ARCH-001"
+      related_requirements:
+        - "SWR_CONC_0001"
+      related_components:
+        - "src/runtime/metrics.hpp"
+      reconsideration_required: true
+    lifecycle:
+      review_status: "needs_investigation"
+      approval_status: "pending"
+      superseded_by: null
+      introduced_in_version: "1.0"
+      last_modified_in_version: "1.0"
+
+  - id: "DATA-001"
+    domain: "detailed_design"
+    section: "persistence"
+    title: "SQLite schema migration strategy"
+    question: "How should SQLite table schema upgrades be versioned?"
+    context: >
+      The daemon creates tables with CREATE TABLE IF NOT EXISTS on startup but
+      has no explicit schema migration mechanism.
+    why_it_matters: >
+      Adding columns in future releases can break existing archive databases
+      without a repeatable migration path.
+    current_implementation:
+      summary: "Inline CREATE TABLE IF NOT EXISTS statements on startup."
+      option_id: "opt_inline_ddl"
+      spans_multiple: false
+    evidence:
+      - path: "docs/storage.md"
+        lines: "10-22"
+        symbol: null
+        kind: "doc"
+        summary: "Documents SQLite PRAGMA user_version plan not yet coded."
+    documented_intention: "docs/storage.md plans PRAGMA user_version migrations."
+    inferred_rationale: null
+    confidence: "documented"
+    options:
+      - id: "opt_inline_ddl"
+        label: "Startup CREATE TABLE IF NOT EXISTS"
+        summary: "No explicit migration scripts."
+        advantages:
+          - "Simple for initial schema v1."
+        disadvantages:
+          - "Cannot alter existing columns safely."
+        consequences: "Manual database rebuild required on schema changes."
+      - id: "opt_user_version"
+        label: "SQLite PRAGMA user_version migrations"
+        summary: "Ordered SQL migration steps keyed by PRAGMA user_version."
+        advantages:
+          - "Zero external dependencies and atomic SQLite transactions."
+        disadvantages:
+          - "Requires migration test fixtures for each schema bump."
+        consequences: "Safe forward upgrades across releases."
+    recommendation:
+      option_id: "opt_user_version"
+      rationale: >
+        PRAGMA user_version is built into SQLite and matches the documented
+        storage plan without adding an ORM dependency.
+      subjective_tradeoff: false
+    consequences:
+      accept_existing: "Future schema changes require manual migration."
+      change: "Add versioned migration runner and upgrade tests."
+    human_decision:
+      disposition: "defer"
+      selected_option_id: null
+      custom_solution: null
+      free_text: "Defer until v2 telemetry frame fields are finalized."
+      additional_requirements: []
+      decided_at: "2026-12-13T10:20:00Z"
+    relationships:
+      depends_on: []
+      impacts: []
+      related_decisions: []
+      related_requirements: []
+      related_components:
+        - "src/storage/sqlite_store.cpp"
+    lifecycle:
+      review_status: "reviewed"
+      approval_status: "deferred"
+      superseded_by: null
+      introduced_in_version: "1.0"
+      last_modified_in_version: "1.0"
+
+  - id: "ERR-001"
+    domain: "detailed_design"
+    section: "error_handling"
+    title: "Error propagation across parser and storage boundaries"
+    question: "How should parse and storage errors propagate and be logged?"
+    context: >
+      Parser functions return booleans while storage functions throw C++
+      exceptions, leading to inconsistent error handling at the loop boundary.
+    why_it_matters: >
+      Uncaught exceptions from a background writer thread terminate the daemon
+      instead of recording structured diagnostics and recovering.
+    current_implementation:
+      summary: "Mixed boolean return codes and uncaught std::runtime_error."
+      option_id: null
+      spans_multiple: true
+    evidence:
+      - path: "src/parser/json_frame.cpp"
+        lines: "40-62"
+        symbol: "parse_frame"
+        kind: "source"
+        summary: "Returns bool false without error reason."
+      - path: "src/storage/sqlite_store.cpp"
+        lines: "91-110"
+        symbol: "SqliteStore::flush"
+        kind: "source"
+        summary: "Throws std::runtime_error on SQLITE_BUSY."
+    documented_intention: null
+    inferred_rationale: "Two modules were drafted in separate AI sessions."
+    confidence: "verified"
+    options:
+      - id: "opt_exceptions"
+        label: "Uniform typed exceptions"
+        summary: "Throw domain exception types and catch at thread boundaries."
+        advantages:
+          - "Concise happy-path code."
+        disadvantages:
+          - "Easy to miss catch handlers in worker threads."
+        consequences: "Requires strict thread-boundary catch wrappers."
+      - id: "opt_expected"
+        label: "Result value object (expected<T, Error>)"
+        summary: "Return explicit typed error values across internal APIs."
+        advantages:
+          - "Forces explicit handling at every call site."
+        disadvantages:
+          - "More explicit propagation code."
+        consequences: "Eliminates unexpected thread termination."
+    recommendation:
+      option_id: "opt_expected"
+      rationale: >
+        Explicit error return values prevent unhandled exceptions from killing
+        the background SQLite writer thread.
+      subjective_tradeoff: true
+    consequences:
+      accept_existing: "Inconsistent error handling persists across threads."
+      change: "Standardize internal APIs on one error contract."
+    human_decision:
+      disposition: "custom_solution"
+      selected_option_id: null
+      custom_solution: >
+        Use a lightweight StatusOr<T> value type with structured JSON error
+        codes logged to stderr and bounded retry on SQLITE_BUSY.
+      free_text: "Prefer explicit StatusOr over exceptions in the daemon."
+      additional_requirements:
+        - "Log SQLITE_BUSY retries with elapsed wait milliseconds."
+      decided_at: "2026-12-13T10:25:00Z"
+    relationships:
+      depends_on:
+        - "ARCH-001"
+      impacts: []
+      related_decisions:
+        - "ARCH-001"
+      related_requirements:
+        - "SWR_ERR_0001"
+      related_components:
+        - "src/parser/json_frame.cpp"
+        - "src/storage/sqlite_store.cpp"
+    lifecycle:
+      review_status: "reviewed"
+      approval_status: "approved"
+      superseded_by: null
+      introduced_in_version: "1.0"
+      last_modified_in_version: "1.0"
+
+uncertainty_register:
+  - id: "AIR-UNC-001"
+    description: >
+      Maximum sustained UDP telemetry packet rate in production deployment is
+      not documented anywhere in the repository.
+    domain: "system_architecture"
+    evidence_examined:
+      - path: "docs/architecture.md"
+        lines: "1-45"
+        symbol: null
+        kind: "doc"
+        summary: "Lists protocol format but states no throughput target."
+    confidence: "unknown"
+    potential_impact: >
+      Queue sizing and SQLite batch flush intervals could be under-provisioned.
+    recommended_investigation: >
+      Measure peak sensor burst rates and add a non-functional requirement.
+    resolution_status: "open"
+    related_decisions:
+      - "ARCH-001"
+
+review_evolution:
+  evolution_version: "1.0"
+  status: "expansion_requested"
+  frozen_at: null
+  expansion_requests:
+    - id: "AIR-EXP-001"
+      type: "expand_question"
+      kind: "expansion"
+      priority: "high"
+      target:
+        domain: "detailed_design"
+        section: "concurrency"
+        question_id: "CONC-001"
+      request:
+        title: "Expand concurrency and shutdown examination"
+        description: >
+          The current review does not adequately examine thread ownership,
+          shutdown ordering, and race-condition testing.
+        required_coverage:
+          - "Thread ownership"
+          - "Shared-state management"
+          - "Shutdown ordering and deadlock prevention"
+          - "ThreadSanitizer test coverage"
+        expected_outputs:
+          - "Additional concurrency questions"
+          - "Shutdown sequence Mermaid diagram"
+      requested_actions:
+        - "investigate_existing_implementation"
+        - "identify_missing_questions"
+        - "generate_additional_questions"
+        - "generate_relevant_diagrams"
+      created_at: "2026-12-13T10:28:00Z"
+      processing:
+        status: "pending"
+        agent_response: null
+        resolved_in_version: null
+      review_impact:
+        questionnaire_update_required: true
+        existing_answers_must_be_preserved: true
+        new_questions_require_approval: true
+
+version_history:
+  - version: "1.0"
+    timestamp: "2026-12-13T09:00:00Z"
+    summary: "Initial AIR reconnaissance and questionnaire generation."
+
+refactoring_handover:
+  ready_for_handover: false
+  approved_at: null
+  priorities:
+    - "Decouple UDP ingestion from SQLite commits (ARCH-001)."
+    - "Standardize error handling with StatusOr<T> (ERR-001)."
+  known_risks:
+    - "Concurrency design (CONC-001) still requires expansion before handover."
+  open_deviations: []
+  technical_debt:
+    - "docs/architecture.md contradicts EventLoop implementation."
+
+implementation_verification:
+  status: "not_started"
+  verified_at: null
+  conformance_records: []

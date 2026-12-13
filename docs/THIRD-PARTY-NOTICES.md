@@ -96,3 +96,15 @@ project. The primary license is in [LICENSE.md](../LICENSE.md).
 * **Function:** Python linter and source code formatter.
 * **Source:** [docs.astral.sh/ruff](https://docs.astral.sh/ruff)
 * **License:** MIT License (`MIT`, Astral Software Inc.).
+
+### PyYAML
+
+* **Function:** YAML parser and emitter for AIR Review YAML files.
+* **Source:** [pyyaml.org](https://pyyaml.org)
+* **License:** MIT License (`MIT`, Kirill Simonov and contributors).
+
+### jsonschema-rs
+
+* **Function:** JSON Schema Draft 2020-12 validator for AIR Review YAML files.
+* **Source:** [github.com/Stranger6667/jsonschema](https://github.com/Stranger6667/jsonschema)
+* **License:** MIT License (`MIT`, Dmitry Dygalo and contributors).

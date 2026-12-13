@@ -21,17 +21,6 @@ normative model through `:traces:`.
 :columns: id; title; status; traces as "Traces to"; traces_back as "Traced by"
 ```
 
-### TSK_0002 — Write AIR YAML specification and JSON Schema
-
-```{task} Write AIR YAML specification and JSON Schema
-:id: TSK_0002
-:status: open
-:traces: SYS_SCHEMA_0001, SWR_SCHEMA_0001, ADR_0004
-
-Make the versioned AIR YAML specification, JSON Schema, and validation script.
-Include a sample review for {need}`SYS_SCHEMA_0001` and {need}`SWR_SCHEMA_0001`.
-```
-
 ### TSK_0003 — Write AIR skill instructions and taxonomy
 
 ```{task} Write AIR skill instructions and taxonomy

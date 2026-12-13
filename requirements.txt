@@ -4,5 +4,7 @@
 sphinx>=8,<9
 sphinx-needs>=9,<10
 myst-parser>=4,<5
+PyYAML>=6,<7
+jsonschema-rs>=0.37,<0.65
 pytest>=8,<10
 ruff>=0.9,<1

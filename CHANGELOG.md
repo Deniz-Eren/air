@@ -21,6 +21,10 @@ Changelog](https://keepachangelog.com).
 
 ### Added
 
+- AIR YAML specification v1.0.0 (`assets/schemas/air-review.schema.json`),
+  schema reference (`references/yaml-schema.md`), realistic sample review
+  (`assets/examples/sample-review.yaml`), validator
+  (`scripts/validate_review.py`), unit tests, and `ADR_0006`.
 - Architecture decision (`ADR_0005`) and software requirement (`SWR_APP_0002`)
   specifying `build/air/` of the target project as the output directory for
   generated HTML review pages.

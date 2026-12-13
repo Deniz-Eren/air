@@ -1,0 +1,122 @@
+# AIR YAML Specification (Schema v1.0.0)
+
+The canonical AIR Review YAML file is the single source of truth for each AIR
+review. AIR generates the disposable HTML review pages in `build/air/` of the
+target project directly from this YAML file.
+
+The machine-readable JSON Schema (Draft 2020-12) is in
+[air-review.schema.json](../assets/schemas/air-review.schema.json). A complete
+sample review is in [sample-review.yaml](../assets/examples/sample-review.yaml).
+
+## Independent Versioning
+
+AIR versions four products separately:
+
+- **`schema_version`** (for example `1.0.0`): Data contract version in
+  `air-review.schema.json`.
+- **`skill_version`** (for example `0.1.0`): Version of the AIR skill.
+- **`review.version`** (for example `1.0`, `1.1`): Version of one project review
+  across regeneration cycles.
+- **Generated HTML application:** Disposable presentation output in
+  `build/air/`.
+
+## Top-Level Sections
+
+| Key | Content |
+| --- | --- |
+| `schema_version` | Semantic version of the AIR YAML schema. |
+| `skill_version` | Semantic version of the AIR skill. |
+| `review` | Review ID, version, status, timestamps, integrity hash. |
+| `project` | Project metadata, commit ref, languages, diagrams. |
+| `domains` | Review domains, sections, and knowledge checks. |
+| `decisions` | Independently reviewable design and code decisions. |
+| `uncertainty_register` | Unknowns and unverified assumptions for the human. |
+| `review_evolution` | Freeze state and AIR Expansion Requests (`AIR-EXP-*`). |
+| `version_history` | Ordered review versions and change reports. |
+| `refactoring_handover` | Handover readiness, priorities, risks, deviations. |
+| `implementation_verification` | Records mapping decisions to code evidence. |
+| `extensions` | Optional project-specific custom data. |
+
+## Decisions, Confidence, and Dispositions
+
+Each entry in `decisions` keeps four concepts separate:
+
+1. **`current_implementation`:** What exists in the repository today
+   (`option_id` drives HTML preselection and stays `null` when unknown or
+   multi-approach).
+2. **`documented_intention`:** What project documentation states must exist.
+3. **`inferred_rationale`:** What the agent infers without verified proof.
+4. **`recommendation` and `human_decision`:** Independent agent advice and the
+   explicit choice of the human reviewer.
+
+### Evidence Confidence Values
+
+- `verified`: Confirmed directly in source, configuration, build, or test files.
+- `documented`: Stated in documentation without direct code confirmation.
+- `inferred`: Deduced from structure or naming without explicit documentation.
+- `unknown`: Cannot be verified from repository artifacts.
+
+Items marked `verified` or `documented` must include at least one `evidence`
+record. Items with a preselected `current_implementation.option_id` must not use
+`confidence: unknown`.
+
+### Human Decision Dispositions
+
+- `pending`: No human choice yet. Do not treat `pending` as approved.
+- `accept_existing`: Keep the current implementation.
+- `change_to_option`: Adopt another listed option (`selected_option_id`
+  required).
+- `custom_solution`: Use a human-written approach (`custom_solution` required).
+- `defer`: Leave unresolved deliberately for a later decision.
+- `not_applicable`: Mark the question outside the scope of this project.
+- `requires_investigation`: Hold until the agent investigates further.
+
+Only `accept_existing`, `change_to_option`, `custom_solution`, and
+`not_applicable` permit `lifecycle.approval_status: approved`.
+
+## Review Evolution and Freeze Rules
+
+`review_evolution` tracks expansion requests (`AIR-EXP-001`, ...). Supported
+request types are `add_domain`, `add_section`, `add_questions`,
+`expand_question`, `investigate`, `add_visualisation`, `revise_question`,
+`correct_finding`, `resolve_conflict`, and `other`.
+
+When `review.status` is `frozen`:
+
+- `review_evolution.status` must also be `frozen`.
+- At least one expansion request must have `processing.status` equal to
+  `pending` or `in_progress`.
+- The HTML application disables decision edits and exports a handover package.
+
+When `review.status` is `approved` or `refactoring_handover.ready_for_handover`
+is `true`, no `pending` or `in_progress` expansion requests can remain.
+
+## Validation Procedure
+
+Validate a review YAML file with `scripts/validate_review.py`:
+
+```bash
+python3 scripts/validate_review.py path/to/air-review.yaml
+```
+
+Validate regeneration preservation against an earlier review version:
+
+```bash
+python3 scripts/validate_review.py v1.1.yaml --previous v1.0.yaml
+```
+
+The validator checks JSON Schema compliance, unique IDs, and referential
+integrity. It also checks dispositions, approvals, evidence, freeze state,
+handover readiness, version increments, stable IDs, and preserved human answers.
+Exit codes are `0` (valid), `1` (findings), and `2` (CLI or YAML error).
+
+## Schema Versioning and Migration
+
+- **Patch (`1.0.x`):** Clarify descriptions or tighten messages without breaking
+  valid YAML files.
+- **Minor (`1.x.0`):** Add optional fields or enum values. Old files remain
+  valid with no migration.
+- **Major (`x.0.0`):** Change required fields or semantics. Keep the earlier
+  schema file and supply a migration script. The script reads the old
+  `schema_version`, writes the new `schema_version`, and keeps all decisions and
+  IDs.

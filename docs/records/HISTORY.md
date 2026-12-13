@@ -20,6 +20,18 @@ Keep entries newest first without changes to their initial IDs or links.
 :columns: id; title; status; traces as "Traces to"; traces_back as "Traced by"
 ```
 
+### TSK_0002 — Write AIR YAML specification and JSON Schema
+
+```{task} Write AIR YAML specification and JSON Schema
+:id: TSK_0002
+:status: done
+:traces: SYS_SCHEMA_0001, SWR_SCHEMA_0001, ADR_0004, ADR_0006
+
+Completed 2026-12-13. Created AIR Review YAML JSON Schema v1.0.0, schema
+reference documentation, realistic sample review YAML, `validate_review.py`, and
+unit tests for {need}`SYS_SCHEMA_0001` and {need}`SWR_SCHEMA_0001`.
+```
+
 ### TSK_0001 — Bootstrap repository scaffolding and traceability model
 
 ```{task} Bootstrap repository scaffolding and traceability model

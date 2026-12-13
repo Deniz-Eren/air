@@ -17,19 +17,19 @@ Configuration stays minimal in `ruff.toml` (`line-length = 80` to match
 Run static analysis (lint only):
 
 ```bash
-.venv/bin/ruff check config tools tests
+.venv/bin/ruff check config tools tests scripts
 ```
 
 Check Python formatting without edits:
 
 ```bash
-.venv/bin/ruff format --check config tools tests
+.venv/bin/ruff format --check config tools tests scripts
 ```
 
 Apply Python formatting changes in place:
 
 ```bash
-.venv/bin/ruff format config tools tests
+.venv/bin/ruff format config tools tests scripts
 ```
 
 ## Agent integration

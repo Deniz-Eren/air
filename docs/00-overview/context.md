@@ -32,6 +32,9 @@ air/
 ├── .docs-traceability-setup.yml
 ├── .editorconfig
 ├── .agents/skills -> ../docs/skills
+├── assets/
+│   ├── examples/
+│   └── schemas/
 ├── config/sphinx/
 ├── docs/
 │   ├── 00-overview/
@@ -44,8 +47,11 @@ air/
 │   ├── records/
 │   ├── agents/
 │   └── skills/
+├── references/
 ├── scripts/
-├── tests/traceability/
+├── tests/
+│   ├── schema/
+│   └── traceability/
 └── tools/traceability/
 ```
 

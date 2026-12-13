@@ -12,3 +12,14 @@ Schema validator.
 Schema design review verifies that the planned AIR YAML contract and JSON Schema
 rules satisfy {need}`SYS_SCHEMA_0001` and {need}`SWR_SCHEMA_0001`.
 ```
+
+```{ver} Verify AIR YAML schema and integrity validator
+:id: VER_SCHEMA_0002
+:status: active
+:tags: unit
+:verifies: SWR_SCHEMA_0001
+
+`ValidateReviewTests` in `tests/schema/test_validate_review.py` verifies JSON
+Schema validation, unique IDs, referential integrity, disposition rules, freeze
+consistency, and answer preservation for {need}`SWR_SCHEMA_0001`.
+```

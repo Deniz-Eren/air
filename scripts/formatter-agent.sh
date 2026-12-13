@@ -21,7 +21,7 @@ run() {
   (source .venv/bin/activate && "$@")
 }
 
-SRC_DIRS=(config tools tests)
+SRC_DIRS=(config tools tests scripts)
 [ -d src ] && SRC_DIRS+=(src)
 mode=$([ "$FIX" -eq 1 ] && echo fix || echo check)
 echo "==> format ($mode): ${SRC_DIRS[*]}"
