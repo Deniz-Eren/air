@@ -37,4 +37,4 @@ Apply Python formatting changes in place:
 - `scripts/build-agent.sh` runs `ruff check` during lint verification.
 - `scripts/formatter-agent.sh` runs `ruff format --check` by default, or `ruff
   format` with `--fix`. Delegate format checks to
-  `docs/agents/format-validator.md`.
+  [docs/agents/format-validator.md](../../agents/format-validator.md).

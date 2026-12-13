@@ -53,4 +53,4 @@ rm -rf build
 
 `scripts/build-agent.sh` runs `cmake -B build -S .`, `cmake --build build`, and
 `ctest --test-dir build --output-on-failure` inside `.venv`. Delegate normal
-build runs to `docs/agents/build.md`.
+build runs to [docs/agents/build.md](../../agents/build.md).

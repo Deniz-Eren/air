@@ -43,6 +43,6 @@ handover contract, and automated lifecycle tests across all five domains.
 :status: open
 :traces: BDR_0001, SYS_CORE_0001
 
-Use the completed AIR skill to examine the `air` repository and refine the
-methodology, taxonomy, and schema from real review evidence.
+Use the completed AIR skill to examine the `air` repository. Refine the
+methodology, taxonomy, and schema from the resulting review evidence.
 ```

@@ -41,8 +41,9 @@ description: >
    valid YAML, and the description obeys the length limit.
 6. **Register the skill:** Add the skill to
    [docs/00-overview/context.md](../../00-overview/context.md) and to the skill
-   index in `README.md`. Add an entry to [CHANGELOG.md](../../../CHANGELOG.md)
-   in `## [Unreleased]`. Then commit (see the [git skill](../git/SKILL.md)).
+   index in [README.md](../../../README.md). Add an entry to
+   [CHANGELOG.md](../../../CHANGELOG.md) in `## [Unreleased]`. Then commit (see
+   the [git skill](../git/SKILL.md)).
 
 ## Reference
 

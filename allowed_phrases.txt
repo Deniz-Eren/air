@@ -4,26 +4,18 @@
 # Multi-word technical phrases accepted as single technical nouns for STE.
 
 agent skill
-build system
 commit mode
 data model
-decision record
 development environment
 file header
 forward link
-git hook
 line length
 mental model
-modal verb
-operating system
 prose packing
 review evolution
 source code
 static analysis
 system context
-technical debt
 test framework
-third-party notice
 traceability model
-version control
 virtual environment

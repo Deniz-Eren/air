@@ -55,8 +55,8 @@ not start the next phase until the current phase passes.
 | Push to a remote | No | Yes |
 
 **Build Agent First:** Delegate all build, test, and format runs to the
-subagents in `docs/agents/`. If the platform has no subagents, run the scripts
-and report only the summary line and failures.
+subagents in [docs/agents/](docs/agents/). If the platform has no subagents, run
+the scripts and report only the summary line and failures.
 
 ---
 

@@ -50,7 +50,7 @@ and pack prose paragraphs greedily as validated by `docs-traceability-setup`.
 :status: active
 :traces: ADR_0001, ADR_0002
 
-Start each Python, CMake, shell, and C/C++ file with a Doxygen header that has
+Start each Python, CMake, shell, and C/C++ file with a Doxygen header. Include
 `@file`, `@brief`, and `@copyright` lines from `[file-header]` in
 `.editorconfig`. Put `# Copyright (c) 2026 Deniz Eren <deniz.eren@outlook.com>`
 and `# SPDX-License-Identifier: MIT` at the top of YAML, TOML, and INI files.
