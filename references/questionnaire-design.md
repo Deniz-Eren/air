@@ -67,6 +67,14 @@ system. Supported diagram types are `system_architecture`, `component`,
 
 - Build diagrams from actual discovered components and flows, never generic
   placeholder boxes.
+- Select flowchart direction to keep horizontal boxes to a minimum in the HTML
+  column. Use `flowchart TD` (with `direction TB`) for narrow or deep diagrams
+  (at most 3 parallel nodes in one rank, or width <= depth). Use `flowchart LR`
+  for shallow, wide diagrams (4 or more parallel nodes in one rank and depth <=
+  3).
+- Divide long node text with `<br/>`. Put parallel nodes that are not connected
+  into a vertical sequence in `TD` subgraphs with `~~~`. Do not put temporary
+  test or item counts in diagrams.
 - Quote node labels that contain parentheses, colons, or brackets (for example
   `A["EventLoop::step (UDP)"]`) so Mermaid renders cleanly offline.
 - Add comparative diagrams for major architectural recommendations that show the

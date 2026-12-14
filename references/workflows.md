@@ -67,9 +67,17 @@ For each significant design area discovered in Phase 1:
    ```
 
 6. Generate the offline HTML application for reviews into `<target>/build/air/`
-   from the validated YAML. Pre-fill reviewer `{ name, email }` from `git config
-   user.name` and `git config user.email`. Confirm that the HTML export flow
-   targets `<target>/docs/70-validation/air/`.
+   from the validated YAML:
+
+   ```bash
+   python3 "$SKILL/tools/air/generate_app.py" \
+     "<target>/docs/70-validation/air/air-review-v1.0.yaml" \
+     --repo "<target>" --ensure-validation-dir
+   ```
+
+   The generator pre-fills reviewer `{ name, email }` from Git user
+   configuration and directs YAML outputs back to
+   `<target>/docs/70-validation/air/`.
 
 ## Phase 4: Human Review
 

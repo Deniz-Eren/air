@@ -1,0 +1,161 @@
+<!--
+  @file     index.html
+  @brief    Offline HTML5 shell for the disposable AIR review application
+
+  Copyright (c) 2026 Deniz Eren <deniz.eren@outlook.com>
+  SPDX-License-Identifier: MIT
+-->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AIR — Architectural and Implementation Review</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar" role="banner">
+    <div class="topbar-brand">
+      <span class="brand-badge">AIR</span>
+      <div>
+        <h1 id="project-title" class="brand-title">AIR Review</h1>
+        <div id="review-meta" class="brand-meta">Loading review...</div>
+      </div>
+    </div>
+
+    <div class="topbar-reviewer" aria-label="Active reviewer identity">
+      <label class="field-inline">
+        <span>Reviewer</span>
+        <input
+          id="reviewer-name"
+          type="text"
+          placeholder="Git user.name"
+          autocomplete="name"
+        />
+      </label>
+      <label class="field-inline">
+        <span>Email</span>
+        <input
+          id="reviewer-email"
+          type="email"
+          placeholder="git@example.com"
+          autocomplete="email"
+        />
+      </label>
+      <span id="reviewer-valid" class="pill pill-muted">Unset</span>
+    </div>
+
+    <div class="topbar-actions">
+      <span id="autosave-status" class="save-indicator">Not saved yet</span>
+      <button id="btn-import" class="btn btn-secondary" type="button">
+        Import YAML
+      </button>
+      <input
+        id="file-import"
+        type="file"
+        accept=".yaml,.yml,text/yaml"
+        hidden
+      />
+      <button id="btn-drilldown" class="btn btn-secondary" type="button">
+        Drill Down Code
+      </button>
+      <button id="btn-export" class="btn btn-primary" type="button">
+        Export YAML
+      </button>
+    </div>
+  </header>
+
+  <div id="freeze-banner" class="banner banner-frozen" hidden>
+    <strong>Review Frozen:</strong>
+    Decision editing is locked to preserve answers and integrity. Export the
+    sealed YAML to <code>docs/70-validation/air/</code> for regeneration, or
+    unfreeze in the Expansion view to resume editing.
+  </div>
+
+  <div id="recovery-banner" class="banner banner-info" hidden>
+    <span id="recovery-msg">An autosaved draft was found in localStorage.</span>
+    <div class="banner-actions">
+      <button id="btn-restore-draft" class="btn btn-small btn-primary"
+        type="button">Restore Draft</button>
+      <button id="btn-discard-draft" class="btn btn-small btn-secondary"
+        type="button">Discard Draft</button>
+    </div>
+  </div>
+
+  <div class="layout">
+    <aside class="sidebar" aria-label="Review navigation">
+      <div class="sidebar-search">
+        <input
+          id="nav-search"
+          type="search"
+          placeholder="Search IDs, titles, paths..."
+          aria-label="Search review"
+        />
+      </div>
+
+      <nav class="nav-primary" aria-label="Primary views">
+        <button class="nav-item" data-view="dashboard" type="button">
+          <span>Dashboard</span>
+          <span id="nav-progress-pill" class="pill">0%</span>
+        </button>
+        <button class="nav-item" data-view="walkthroughs" type="button">
+          <span>Code Walkthroughs</span>
+          <span id="nav-cw-pill" class="pill">0</span>
+        </button>
+        <button class="nav-item" data-view="evolution" type="button">
+          <span>Expansion &amp; Freeze</span>
+          <span id="nav-exp-pill" class="pill">0</span>
+        </button>
+        <button class="nav-item" data-view="uncertainties" type="button">
+          <span>Uncertainty Register</span>
+          <span id="nav-unc-pill" class="pill">0</span>
+        </button>
+        <button class="nav-item" data-view="history" type="button">
+          <span>Version History</span>
+          <span id="nav-ver-pill" class="pill">0</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-heading">Domains &amp; Decisions</div>
+      <div id="domain-tree" class="domain-tree"></div>
+    </aside>
+
+    <main id="main-content" class="main-content" role="main" tabindex="-1">
+      <p class="muted">Loading AIR review specification...</p>
+    </main>
+  </div>
+
+  <div id="modal-backdrop" class="modal-backdrop" hidden>
+    <div
+      id="modal-dialog"
+      class="modal-dialog"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="modal-title"
+    >
+      <div class="modal-header">
+        <h2 id="modal-title">Dialog</h2>
+        <button
+          id="modal-close"
+          class="btn btn-small btn-secondary"
+          type="button"
+          aria-label="Close dialog"
+        >
+          Close
+        </button>
+      </div>
+      <div id="modal-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <!-- Optional vendored Mermaid bundle slot (replaced if present locally) -->
+  <!-- AIR_VENDOR_SCRIPTS -->
+  <script src="review-data.js"></script>
+  <script src="yaml-codec.js"></script>
+  <script src="mermaid-offline.js"></script>
+  <script src="state.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

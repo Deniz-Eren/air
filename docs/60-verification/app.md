@@ -46,3 +46,30 @@ Design analysis verifies that the HTML application contract supplies evidence
 drill-down triggers and a drill-down form that writes `AIR-EXP-*` YAML entries.
 It also confirms offline views for `code_walkthroughs` for {need}`SWR_APP_0004`.
 ```
+
+```{ver} Verify generator and output layout for the offline HTML application
+:id: VER_APP_0005
+:status: active
+:tags: unit
+:verifies: SYS_APP_0001, SWR_APP_0001, SWR_APP_0002, SWR_APP_0003
+
+`HtmlAppGeneratorTests` in `tests/app/test_html_app.py` checks
+`tools/air/generate_app.py`. It verifies YAML checks, Git reviewer pre-fill,
+offline output in `build/air/`, and `docs/70-validation/air/` output paths for
+{need}`SYS_APP_0001`, {need}`SWR_APP_0001`, {need}`SWR_APP_0002`, and
+{need}`SWR_APP_0003`.
+```
+
+```{ver} Verify client YAML codec, drill-down, freeze, and Mermaid
+:id: VER_APP_0006
+:status: active
+:tags: integration
+:verifies: SWR_APP_0001, SWR_APP_0003, SWR_APP_0004
+
+`ClientJsRuntimeTests` in `tests/app/test_html_app.py` runs `yaml-codec.js`,
+`mermaid-offline.js`, and `state.js` in Node.js. It verifies YAML round-trip
+validity, SHA-256 parity, preselection rules, and multi-reviewer records. It
+also verifies `drill_down_code` requests, `code_walkthroughs` approvals, freeze
+edit locks, and offline SVG output for {need}`SWR_APP_0001`,
+{need}`SWR_APP_0003`, and {need}`SWR_APP_0004`.
+```

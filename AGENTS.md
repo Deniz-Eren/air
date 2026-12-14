@@ -160,3 +160,11 @@ skill](docs/skills/state-management/SKILL.md).
   Doxygen file headers in `.editorconfig` and `.docs-traceability-setup.yml`
   ([CNV_0002](docs/records/CONVENTIONS.md),
   [CNV_0003](docs/records/CONVENTIONS.md)).
+- **Mermaid flowchart direction:** Select flowchart direction to keep horizontal
+  boxes to a minimum in the HTML column. Use `flowchart TD` (with `direction
+  TB`) for narrow or deep diagrams (at most 3 parallel nodes in one rank, or
+  width <= depth). Use `flowchart LR` for shallow, wide diagrams (4 or more
+  parallel nodes in one rank and depth <= 3). Divide long node text with
+  `<br/>`. Put parallel nodes that are not connected into a vertical sequence in
+  `TD` subgraphs with `~~~`. Do not put temporary test or item counts in
+  diagrams.

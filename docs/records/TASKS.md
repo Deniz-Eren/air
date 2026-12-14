@@ -21,26 +21,6 @@ normative model through `:traces:`.
 :columns: id; title; status; traces as "Traces to"; traces_back as "Traced by"
 ```
 
-### TSK_0004 — Make offline HTML templates for the review application
-
-```{task} Make offline HTML templates for the review application
----
-id: TSK_0004
-status: open
-traces: >-
-  SYS_APP_0001, SWR_APP_0001, SWR_APP_0002, SWR_APP_0003, SWR_APP_0004,
-  ADR_0005, ADR_0007, ADR_0008, ADR_0009
----
-
-Make reusable HTML5, CSS, and vanilla JavaScript templates in
-`assets/templates/` with Mermaid diagrams. Generate disposable pages into
-`build/air/` and target `docs/70-validation/air/` for YAML outputs. Pre-fill
-reviewer `{ name, email }` from Git user config and support per-item
-`approvals[]` and `comments[]`. Support autosave, preselection, dashboard views,
-evidence drill-down triggers, a drill-down request form, and offline
-`code_walkthroughs` views for {need}`SYS_APP_0001`.
-```
-
 ### TSK_0005 — Make review evolution and regeneration workflow
 
 ```{task} Make review evolution and regeneration workflow

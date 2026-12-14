@@ -20,6 +20,24 @@ Keep entries newest first without changes to their initial IDs or links.
 :columns: id; title; status; traces as "Traces to"; traces_back as "Traced by"
 ```
 
+### TSK_0004 — Make offline HTML templates for the review application
+
+```{task} Make offline HTML templates for the review application
+---
+id: TSK_0004
+status: done
+traces: >-
+  SYS_APP_0001, SWR_APP_0001, SWR_APP_0002, SWR_APP_0003, SWR_APP_0004,
+  ADR_0005, ADR_0007, ADR_0008, ADR_0009
+---
+
+Completed 2026-12-14. Made reusable offline HTML5, CSS, and vanilla JavaScript
+templates in `assets/templates/app/` (`index.html`, `styles.css`,
+`yaml-codec.js`, `mermaid-offline.js`, `state.js`, and `app.js`), the generator
+CLI (`tools/air/generate_app.py`), and Python plus Node.js tests
+(`tests/app/test_html_app.py`) for {need}`SYS_APP_0001`.
+```
+
 ### TSK_0003 — Write AIR skill instructions and taxonomy
 
 ```{task} Write AIR skill instructions and taxonomy

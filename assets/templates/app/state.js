@@ -1,0 +1,1486 @@
+/**
+ * @file     state.js
+ * @brief    Client-side AIR review state, multi-reviewer approvals, and freeze
+ *
+ * @copyright
+ * Copyright (c) 2026 Deniz Eren <deniz.eren@outlook.com>
+ * SPDX-License-Identifier: MIT
+ *
+ */
+
+// need:: COMP_APP_0001
+// need:: ICD_APP_0001
+
+(function (root, factory) {
+  const yamlMod =
+    typeof module === "object" && module.exports
+      ? require("./yaml-codec.js")
+      : root && root.AirYaml;
+  const api = factory(yamlMod);
+  if (typeof module === "object" && module.exports) {
+    module.exports = api;
+  }
+  if (root) {
+    root.AirState = api;
+  }
+})(typeof globalThis !== "undefined" ? globalThis : this, function (AirYaml) {
+  "use strict";
+
+  const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+  const LINES_RE = /^[0-9]+(-[0-9]+)?$/;
+  const DEFAULT_YAML_DIR = "docs/70-validation/air";
+
+  const APPROVABLE_DISPOSITIONS = new Set([
+    "accept_existing",
+    "change_to_option",
+    "custom_solution",
+    "not_applicable",
+  ]);
+
+  const VALID_DISPOSITIONS = new Set([
+    "pending",
+    "accept_existing",
+    "change_to_option",
+    "custom_solution",
+    "defer",
+    "not_applicable",
+    "requires_investigation",
+  ]);
+
+  const VALID_DRILL_DOWN_MODES = new Set([
+    "architectural_structure",
+    "function_overview",
+    "line_by_line",
+  ]);
+
+  const VALID_CODE_KINDS = new Set([
+    "file",
+    "module",
+    "class",
+    "function",
+    "method",
+    "block",
+    "other",
+  ]);
+
+  const VALID_EXPANSION_TYPES = new Set([
+    "add_domain",
+    "add_section",
+    "add_questions",
+    "expand_question",
+    "drill_down_code",
+    "investigate",
+    "add_visualisation",
+    "revise_question",
+    "correct_finding",
+    "resolve_conflict",
+    "other",
+  ]);
+
+  const SHA_K = [
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1,
+    0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3,
+    0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786,
+    0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147,
+    0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13,
+    0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b,
+    0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a,
+    0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208,
+    0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+  ];
+
+  function utf8Bytes(str) {
+    if (typeof TextEncoder !== "undefined") {
+      return new TextEncoder().encode(str);
+    }
+    const bytes = [];
+    for (let i = 0; i < str.length; i += 1) {
+      let cp = str.charCodeAt(i);
+      if (cp < 0x80) {
+        bytes.push(cp);
+      } else if (cp < 0x800) {
+        bytes.push(0xc0 | (cp >> 6), 0x80 | (cp & 0x3f));
+      } else if (cp >= 0xd800 && cp <= 0xdbff && i + 1 < str.length) {
+        const lo = str.charCodeAt(i + 1);
+        cp = 0x10000 + (((cp & 0x3ff) << 10) | (lo & 0x3ff));
+        i += 1;
+        bytes.push(
+          0xf0 | (cp >> 18),
+          0x80 | ((cp >> 12) & 0x3f),
+          0x80 | ((cp >> 6) & 0x3f),
+          0x80 | (cp & 0x3f)
+        );
+      } else {
+        bytes.push(
+          0xe0 | (cp >> 12),
+          0x80 | ((cp >> 6) & 0x3f),
+          0x80 | (cp & 0x3f)
+        );
+      }
+    }
+    return new Uint8Array(bytes);
+  }
+
+  function sha256Hex(input) {
+    const data = utf8Bytes(String(input));
+    const bitLenHi = Math.floor((data.length * 8) / 0x100000000);
+    const bitLenLo = (data.length * 8) >>> 0;
+    const padLen = ((data.length + 9 + 63) & ~63);
+    const buf = new Uint8Array(padLen);
+    buf.set(data);
+    buf[data.length] = 0x80;
+    const view = new DataView(buf.buffer);
+    view.setUint32(padLen - 8, bitLenHi, false);
+    view.setUint32(padLen - 4, bitLenLo, false);
+
+    let h0 = 0x6a09e667;
+    let h1 = 0xbb67ae85;
+    let h2 = 0x3c6ef372;
+    let h3 = 0xa54ff53a;
+    let h4 = 0x510e527f;
+    let h5 = 0x9b05688c;
+    let h6 = 0x1f83d9ab;
+    let h7 = 0x5be0cd19;
+    const w = new Uint32Array(64);
+
+    for (let off = 0; off < padLen; off += 64) {
+      for (let i = 0; i < 16; i += 1) {
+        w[i] = view.getUint32(off + i * 4, false);
+      }
+      for (let i = 16; i < 64; i += 1) {
+        const x = w[i - 15];
+        const y = w[i - 2];
+        const s0 = ((x >>> 7) | (x << 25)) ^ ((x >>> 18) | (x << 14)) ^
+          (x >>> 3);
+        const s1 = ((y >>> 17) | (y << 15)) ^ ((y >>> 19) | (y << 13)) ^
+          (y >>> 10);
+        w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
+      }
+
+      let a = h0;
+      let b = h1;
+      let c = h2;
+      let d = h3;
+      let e = h4;
+      let f = h5;
+      let g = h6;
+      let h = h7;
+
+      for (let i = 0; i < 64; i += 1) {
+        const S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^
+          ((e >>> 25) | (e << 7));
+        const ch = (e & f) ^ (~e & g);
+        const t1 = (h + S1 + ch + SHA_K[i] + w[i]) >>> 0;
+        const S0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^
+          ((a >>> 22) | (a << 10));
+        const maj = (a & b) ^ (a & c) ^ (b & c);
+        const t2 = (S0 + maj) >>> 0;
+        h = g;
+        g = f;
+        f = e;
+        e = (d + t1) >>> 0;
+        d = c;
+        c = b;
+        b = a;
+        a = (t1 + t2) >>> 0;
+      }
+
+      h0 = (h0 + a) >>> 0;
+      h1 = (h1 + b) >>> 0;
+      h2 = (h2 + c) >>> 0;
+      h3 = (h3 + d) >>> 0;
+      h4 = (h4 + e) >>> 0;
+      h5 = (h5 + f) >>> 0;
+      h6 = (h6 + g) >>> 0;
+      h7 = (h7 + h) >>> 0;
+    }
+
+    return [h0, h1, h2, h3, h4, h5, h6, h7]
+      .map((n) => n.toString(16).padStart(8, "0"))
+      .join("");
+  }
+
+  function escapePythonJsonString(str) {
+    let out = '"';
+    for (let i = 0; i < str.length; i += 1) {
+      const code = str.charCodeAt(i);
+      if (code === 0x22) {
+        out += '\\"';
+      } else if (code === 0x5c) {
+        out += "\\\\";
+      } else if (code === 0x08) {
+        out += "\\b";
+      } else if (code === 0x0c) {
+        out += "\\f";
+      } else if (code === 0x0a) {
+        out += "\\n";
+      } else if (code === 0x0d) {
+        out += "\\r";
+      } else if (code === 0x09) {
+        out += "\\t";
+      } else if (code < 0x20 || code > 0x7e) {
+        out += "\\u" + code.toString(16).padStart(4, "0");
+      } else {
+        out += str[i];
+      }
+    }
+    return out + '"';
+  }
+
+  function canonicalJson(val) {
+    if (val === null || val === undefined) {
+      return "null";
+    }
+    if (typeof val === "boolean") {
+      return val ? "true" : "false";
+    }
+    if (typeof val === "number") {
+      return Number.isFinite(val) ? String(val) : "null";
+    }
+    if (typeof val === "string") {
+      return escapePythonJsonString(val);
+    }
+    if (Array.isArray(val)) {
+      return "[" + val.map((item) => canonicalJson(item)).join(",") + "]";
+    }
+    const keys = Object.keys(val).sort();
+    const parts = keys.map(
+      (k) => escapePythonJsonString(k) + ":" + canonicalJson(val[k])
+    );
+    return "{" + parts.join(",") + "}";
+  }
+
+  function deepClone(obj) {
+    return JSON.parse(JSON.stringify(obj));
+  }
+
+  function computeContentSha256(model) {
+    const clone = deepClone(model);
+    if (clone && clone.review && clone.review.integrity) {
+      delete clone.review.integrity.content_sha256;
+      if (Object.keys(clone.review.integrity).length === 0) {
+        delete clone.review.integrity;
+      }
+    }
+    return sha256Hex(canonicalJson(clone));
+  }
+
+  function isoNow(override) {
+    if (typeof override === "string" && override.trim()) {
+      return override.trim();
+    }
+    return new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
+  }
+
+  function normalizeActor(actor) {
+    if (!actor || typeof actor !== "object") {
+      return { name: "", email: "" };
+    }
+    return {
+      name: typeof actor.name === "string" ? actor.name.trim() : "",
+      email: typeof actor.email === "string" ? actor.email.trim() : "",
+    };
+  }
+
+  function isValidActor(actor) {
+    const norm = normalizeActor(actor);
+    return norm.name.length > 0 && EMAIL_RE.test(norm.email);
+  }
+
+  function requireValidActor(actor) {
+    const norm = normalizeActor(actor);
+    if (!norm.name) {
+      throw new Error("Reviewer name is required.");
+    }
+    if (!EMAIL_RE.test(norm.email)) {
+      throw new Error("Reviewer email must be a valid email address.");
+    }
+    return norm;
+  }
+
+  function resolveInitialReviewer(model, gitReviewer) {
+    const gitNorm = normalizeActor(gitReviewer);
+    if (isValidActor(gitNorm)) {
+      return gitNorm;
+    }
+    const modelNorm = normalizeActor(model && model.review &&
+      model.review.reviewer);
+    if (isValidActor(modelNorm)) {
+      return modelNorm;
+    }
+    return {
+      name: gitNorm.name || modelNorm.name || "",
+      email: gitNorm.email || modelNorm.email || "",
+    };
+  }
+
+  function isFrozen(model) {
+    if (!model || !model.review) {
+      return false;
+    }
+    const revFrozen = model.review.status === "frozen";
+    const evoFrozen = Boolean(
+      model.review_evolution && model.review_evolution.status === "frozen"
+    );
+    return revFrozen || evoFrozen;
+  }
+
+  function getEffectiveSelection(decision) {
+    const curr = decision.current_implementation || {};
+    const rec = decision.recommendation || {};
+    const hd = decision.human_decision || {};
+    const currentOptionId = curr.option_id || null;
+    const recommendedOptionId = rec.option_id || null;
+
+    if (hd.selected_option_id) {
+      return {
+        optionId: hd.selected_option_id,
+        isPreselected: false,
+        currentOptionId: currentOptionId,
+        recommendedOptionId: recommendedOptionId,
+      };
+    }
+
+    const canPreselect =
+      hd.disposition === "pending" &&
+      Boolean(currentOptionId) &&
+      decision.confidence !== "unknown" &&
+      !curr.spans_multiple;
+
+    return {
+      optionId: canPreselect ? currentOptionId : null,
+      isPreselected: canPreselect,
+      currentOptionId: currentOptionId,
+      recommendedOptionId: recommendedOptionId,
+    };
+  }
+
+  function nextPrefixedId(items, prefix) {
+    let maxNum = 0;
+    const escPrefix = prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const re = new RegExp("^" + escPrefix + "([0-9]+)$");
+    for (const item of items || []) {
+      const m = item && typeof item.id === "string" ? re.exec(item.id) : null;
+      if (m) {
+        maxNum = Math.max(maxNum, Number.parseInt(m[1], 10));
+      }
+    }
+    return prefix + String(maxNum + 1);
+  }
+
+  function nextExpansionId(model) {
+    const reqs =
+      (model.review_evolution && model.review_evolution.expansion_requests) ||
+      [];
+    let maxNum = 0;
+    for (const r of reqs) {
+      const m =
+        r && typeof r.id === "string" ? /^AIR-EXP-([0-9]+)$/.exec(r.id) : null;
+      if (m) {
+        maxNum = Math.max(maxNum, Number.parseInt(m[1], 10));
+      }
+    }
+    return "AIR-EXP-" + String(maxNum + 1).padStart(3, "0");
+  }
+
+  function findDecision(model, decisionId) {
+    const list = (model && model.decisions) || [];
+    const found = list.find((d) => d.id === decisionId);
+    if (!found) {
+      throw new Error("Unknown decision ID: " + decisionId);
+    }
+    return found;
+  }
+
+  function findWalkthrough(model, walkthroughId) {
+    const list = (model && model.code_walkthroughs) || [];
+    const found = list.find((cw) => cw.id === walkthroughId);
+    if (!found) {
+      throw new Error("Unknown code walkthrough ID: " + walkthroughId);
+    }
+    return found;
+  }
+
+  function leaveApprovedReview(model) {
+    if (model.review && model.review.status === "approved") {
+      model.review.status = "in_progress";
+      model.review.approvals = [];
+      if (model.review.integrity) {
+        model.review.integrity.content_sha256 = null;
+      }
+      if (model.refactoring_handover) {
+        model.refactoring_handover.ready_for_handover = false;
+        model.refactoring_handover.approved_at = null;
+      }
+    }
+  }
+
+  function isSupersededLifecycle(lc) {
+    return Boolean(
+      lc &&
+        (lc.review_status === "superseded" ||
+          lc.approval_status === "superseded")
+    );
+  }
+
+  function updateDecision(model, decisionId, payload, reviewer, nowIso) {
+    if (isFrozen(model)) {
+      throw new Error("Review is frozen; decision editing is disabled.");
+    }
+    const dec = findDecision(model, decisionId);
+    if (isSupersededLifecycle(dec.lifecycle)) {
+      throw new Error("Superseded decision '" + dec.id + "' cannot be edited.");
+    }
+    const ts = isoNow(nowIso);
+    const disp = payload.disposition;
+    if (!VALID_DISPOSITIONS.has(disp)) {
+      throw new Error("Invalid disposition: " + disp);
+    }
+
+    const optIds = new Set((dec.options || []).map((o) => o.id));
+    const hasExplicitOpt = payload.selected_option_id !== undefined;
+    let selectedOptionId = hasExplicitOpt
+      ? payload.selected_option_id
+      : dec.human_decision.selected_option_id;
+    let customSolution =
+      payload.custom_solution !== undefined
+        ? payload.custom_solution
+        : dec.human_decision.custom_solution;
+
+    if (typeof customSolution === "string") {
+      customSolution = customSolution.trim() || null;
+    } else {
+      customSolution = null;
+    }
+
+    if (disp === "accept_existing") {
+      const currOpt = dec.current_implementation.option_id || null;
+      if (hasExplicitOpt && selectedOptionId !== null &&
+          selectedOptionId !== currOpt) {
+        throw new Error(
+          "Selected option '" +
+            selectedOptionId +
+            "' does not match current implementation '" +
+            currOpt +
+            "' for 'accept_existing'."
+        );
+      }
+      selectedOptionId = currOpt;
+      customSolution = null;
+    } else if (disp === "change_to_option") {
+      if (!selectedOptionId || !optIds.has(selectedOptionId)) {
+        throw new Error(
+          "Disposition 'change_to_option' requires a valid option."
+        );
+      }
+      customSolution = null;
+    } else if (disp === "custom_solution") {
+      if (!customSolution) {
+        throw new Error(
+          "Disposition 'custom_solution' requires non-blank custom text."
+        );
+      }
+      const otherOpt = (dec.options || []).find(
+        (o) => o.id === selectedOptionId && o.is_other === true
+      );
+      selectedOptionId = otherOpt ? otherOpt.id : null;
+    } else {
+      selectedOptionId = null;
+      customSolution = null;
+    }
+
+    const addReqs = Array.isArray(payload.additional_requirements)
+      ? payload.additional_requirements
+          .map((s) => String(s).trim())
+          .filter((s) => s.length > 0)
+      : dec.human_decision.additional_requirements || [];
+
+    const approveNow = Boolean(payload.approve);
+    let approvedActor = null;
+    if (approveNow) {
+      approvedActor = requireValidActor(reviewer);
+      if (!APPROVABLE_DISPOSITIONS.has(disp)) {
+        throw new Error("Disposition '" + disp + "' cannot be approved.");
+      }
+    }
+
+    const hd = dec.human_decision;
+    const lc = dec.lifecycle;
+    const prevApproved = lc.approval_status === "approved";
+    const prevReqsJson = JSON.stringify(hd.additional_requirements || []);
+    const reqsChanged = prevReqsJson !== JSON.stringify(addReqs);
+
+    hd.disposition = disp;
+    hd.selected_option_id = selectedOptionId;
+    hd.custom_solution = customSolution;
+    hd.additional_requirements = addReqs;
+    if (!Array.isArray(hd.approvals)) {
+      hd.approvals = [];
+    }
+    if (!Array.isArray(hd.comments)) {
+      hd.comments = [];
+    }
+
+    for (const app of hd.approvals) {
+      if (app.status === "approved") {
+        const appCustomNorm =
+          typeof app.custom_solution === "string"
+            ? app.custom_solution.trim() || null
+            : null;
+        const mismatch =
+          reqsChanged ||
+          app.disposition !== disp ||
+          app.selected_option_id !== selectedOptionId ||
+          appCustomNorm !== (customSolution || null);
+        if (mismatch) {
+          app.status = "pending";
+          app.approved_in_version = null;
+          delete app.item_sha256;
+        }
+      }
+    }
+
+    if (approveNow) {
+      const actor = approvedActor;
+      const existing = hd.approvals.find(
+        (a) =>
+          a.reviewer &&
+          a.reviewer.email.toLowerCase() === actor.email.toLowerCase()
+      );
+      if (existing) {
+        existing.reviewer = actor;
+        existing.disposition = disp;
+        existing.selected_option_id = selectedOptionId;
+        existing.custom_solution = customSolution;
+        existing.decided_at = ts;
+        existing.approved_in_version = model.review.version;
+        existing.status = "approved";
+        delete existing.item_sha256;
+      } else {
+        hd.approvals.push({
+          id: nextPrefixedId(hd.approvals, "APP-" + dec.id + "-"),
+          reviewer: actor,
+          disposition: disp,
+          selected_option_id: selectedOptionId,
+          custom_solution: customSolution,
+          decided_at: ts,
+          approved_in_version: model.review.version,
+          status: "approved",
+        });
+      }
+      lc.review_status = "reviewed";
+      lc.approval_status = "approved";
+      lc.approved_in_version = model.review.version;
+    } else if (disp === "defer") {
+      if (isValidActor(reviewer)) {
+        const actor = normalizeActor(reviewer);
+        const existing = hd.approvals.find(
+          (a) =>
+            a.reviewer &&
+            a.reviewer.email.toLowerCase() === actor.email.toLowerCase()
+        );
+        if (existing) {
+          existing.reviewer = actor;
+          existing.disposition = "defer";
+          existing.selected_option_id = null;
+          existing.custom_solution = null;
+          existing.decided_at = ts;
+          existing.approved_in_version = null;
+          existing.status = "deferred";
+          delete existing.item_sha256;
+        } else {
+          hd.approvals.push({
+            id: nextPrefixedId(hd.approvals, "APP-" + dec.id + "-"),
+            reviewer: actor,
+            disposition: "defer",
+            selected_option_id: null,
+            custom_solution: null,
+            decided_at: ts,
+            approved_in_version: null,
+            status: "deferred",
+          });
+        }
+      }
+      lc.review_status = "reviewed";
+      lc.approval_status = "deferred";
+      lc.approved_in_version = null;
+    } else if (disp === "requires_investigation") {
+      lc.review_status = "needs_investigation";
+      lc.approval_status = "pending";
+      lc.approved_in_version = null;
+    } else if (disp === "pending") {
+      lc.review_status = "unreviewed";
+      lc.approval_status = "pending";
+      lc.approved_in_version = null;
+    } else {
+      const stillApproved = hd.approvals.some((a) => a.status === "approved");
+      if (stillApproved) {
+        lc.review_status = "reviewed";
+        lc.approval_status = "approved";
+        lc.approved_in_version = lc.approved_in_version || model.review.version;
+      } else {
+        lc.review_status = prevApproved ? "needs_reapproval" : "reviewed";
+        lc.approval_status = "pending";
+        lc.approved_in_version = null;
+      }
+    }
+
+    lc.last_modified_in_version = model.review.version;
+    leaveApprovedReview(model);
+    model.review.updated_at = ts;
+    if (isValidActor(reviewer)) {
+      model.review.reviewer = normalizeActor(reviewer);
+    }
+    return dec;
+  }
+
+  function addDecisionComment(
+    model,
+    decisionId,
+    text,
+    additionalReqs,
+    author,
+    nowIso
+  ) {
+    if (isFrozen(model)) {
+      throw new Error("Review is frozen; adding comments is disabled.");
+    }
+    const dec = findDecision(model, decisionId);
+    if (isSupersededLifecycle(dec.lifecycle)) {
+      throw new Error("Superseded decision '" + dec.id + "' cannot be edited.");
+    }
+    const actor = requireValidActor(author);
+    const body = String(text || "").trim();
+    if (!body) {
+      throw new Error("Comment text must not be blank.");
+    }
+    const ts = isoNow(nowIso);
+    if (!Array.isArray(dec.human_decision.comments)) {
+      dec.human_decision.comments = [];
+    }
+    const entry = {
+      id: nextPrefixedId(dec.human_decision.comments, "CMT-" + dec.id + "-"),
+      author: actor,
+      created_at: ts,
+      text: body,
+    };
+    const extra = Array.isArray(additionalReqs)
+      ? additionalReqs.map((s) => String(s).trim()).filter((s) => s.length > 0)
+      : [];
+    if (extra.length > 0) {
+      entry.additional_requirements = extra;
+    }
+    dec.human_decision.comments.push(entry);
+    leaveApprovedReview(model);
+    model.review.updated_at = ts;
+    return entry;
+  }
+
+  function approveWalkthrough(
+    model,
+    walkthroughId,
+    status,
+    selectedOptionId,
+    reviewer,
+    nowIso
+  ) {
+    if (isFrozen(model)) {
+      throw new Error("Review is frozen; walkthrough editing is disabled.");
+    }
+    const cw = findWalkthrough(model, walkthroughId);
+    if (isSupersededLifecycle(cw.lifecycle)) {
+      throw new Error(
+        "Superseded walkthrough '" + cw.id + "' cannot be edited."
+      );
+    }
+    const actor = requireValidActor(reviewer);
+    const ts = isoNow(nowIso);
+    const optVal = selectedOptionId ? String(selectedOptionId).trim() : null;
+    if (optVal) {
+      const validOpts = new Set((cw.options || []).map((o) => o.id));
+      if (!validOpts.has(optVal)) {
+        throw new Error(
+          "Unknown walkthrough option '" + optVal + "' in " + cw.id + "."
+        );
+      }
+    }
+    if (
+      status !== "approved" &&
+      status !== "rejected" &&
+      status !== "pending"
+    ) {
+      throw new Error(
+        "Invalid walkthrough approval status: " + String(status)
+      );
+    }
+    const validStatus = status;
+    if (!Array.isArray(cw.approvals)) {
+      cw.approvals = [];
+    }
+    const approvedVer =
+      validStatus === "approved" ? model.review.version : null;
+
+    if (validStatus !== "approved") {
+      for (const app of cw.approvals) {
+        if (app.status === "approved") {
+          app.status = "pending";
+          app.approved_in_version = null;
+          delete app.item_sha256;
+        }
+      }
+    }
+
+    const existing = cw.approvals.find(
+      (a) =>
+        a.reviewer &&
+        a.reviewer.email.toLowerCase() === actor.email.toLowerCase()
+    );
+    if (existing) {
+      existing.reviewer = actor;
+      existing.status = validStatus;
+      existing.selected_option_id = optVal;
+      existing.decided_at = ts;
+      existing.approved_in_version = approvedVer;
+      delete existing.item_sha256;
+    } else {
+      cw.approvals.push({
+        id: nextPrefixedId(cw.approvals, "APP-" + cw.id + "-"),
+        reviewer: actor,
+        status: validStatus,
+        selected_option_id: optVal,
+        decided_at: ts,
+        approved_in_version: approvedVer,
+      });
+    }
+
+    cw.lifecycle = {
+      review_status: validStatus === "pending" ? "unreviewed" : "reviewed",
+      approval_status: validStatus,
+      approved_in_version: approvedVer,
+    };
+    leaveApprovedReview(model);
+    model.review.updated_at = ts;
+    return cw;
+  }
+
+  function addWalkthroughComment(model, walkthroughId, text, author, nowIso) {
+    if (isFrozen(model)) {
+      throw new Error("Review is frozen; walkthrough comments are disabled.");
+    }
+    const cw = findWalkthrough(model, walkthroughId);
+    if (isSupersededLifecycle(cw.lifecycle)) {
+      throw new Error(
+        "Superseded walkthrough '" + cw.id + "' cannot be edited."
+      );
+    }
+    const actor = requireValidActor(author);
+    const body = String(text || "").trim();
+    if (!body) {
+      throw new Error("Comment text must not be blank.");
+    }
+    const ts = isoNow(nowIso);
+    if (!Array.isArray(cw.comments)) {
+      cw.comments = [];
+    }
+    const entry = {
+      id: nextPrefixedId(cw.comments, "CMT-" + cw.id + "-"),
+      author: actor,
+      created_at: ts,
+      text: body,
+    };
+    cw.comments.push(entry);
+    leaveApprovedReview(model);
+    model.review.updated_at = ts;
+    return entry;
+  }
+
+  function approveAnnotation(
+    model,
+    walkthroughId,
+    annIndex,
+    status,
+    reviewer,
+    nowIso
+  ) {
+    if (isFrozen(model)) {
+      throw new Error("Review is frozen; annotation editing is disabled.");
+    }
+    const cw = findWalkthrough(model, walkthroughId);
+    if (isSupersededLifecycle(cw.lifecycle)) {
+      throw new Error(
+        "Superseded walkthrough '" + cw.id + "' cannot be edited."
+      );
+    }
+    const anns = cw.annotations || [];
+    if (annIndex < 0 || annIndex >= anns.length) {
+      throw new Error("Invalid annotation index: " + annIndex);
+    }
+    const ann = anns[annIndex];
+    const actor = requireValidActor(reviewer);
+    const ts = isoNow(nowIso);
+    if (status !== "approved" && status !== "pending") {
+      throw new Error("Invalid annotation approval status: " + String(status));
+    }
+    const validStatus = status;
+    if (!Array.isArray(ann.approvals)) {
+      ann.approvals = [];
+    }
+    const approvedVer =
+      validStatus === "approved" ? model.review.version : null;
+    const prefix = "APP-" + cw.id + "-A" + (annIndex + 1) + "-";
+
+    if (validStatus !== "approved") {
+      for (const app of ann.approvals) {
+        if (app.status === "approved") {
+          app.status = "pending";
+          app.approved_in_version = null;
+          delete app.item_sha256;
+        }
+      }
+    }
+
+    const existing = ann.approvals.find(
+      (a) =>
+        a.reviewer &&
+        a.reviewer.email.toLowerCase() === actor.email.toLowerCase()
+    );
+    if (existing) {
+      existing.reviewer = actor;
+      existing.status = validStatus;
+      existing.decided_at = ts;
+      existing.approved_in_version = approvedVer;
+      delete existing.item_sha256;
+    } else {
+      ann.approvals.push({
+        id: nextPrefixedId(ann.approvals, prefix),
+        reviewer: actor,
+        status: validStatus,
+        decided_at: ts,
+        approved_in_version: approvedVer,
+      });
+    }
+    ann.approval_status = validStatus;
+    leaveApprovedReview(model);
+    model.review.updated_at = ts;
+    return ann;
+  }
+
+  function addAnnotationComment(
+    model,
+    walkthroughId,
+    annIndex,
+    text,
+    author,
+    nowIso
+  ) {
+    if (isFrozen(model)) {
+      throw new Error("Review is frozen; annotation comments are disabled.");
+    }
+    const cw = findWalkthrough(model, walkthroughId);
+    if (isSupersededLifecycle(cw.lifecycle)) {
+      throw new Error(
+        "Superseded walkthrough '" + cw.id + "' cannot be edited."
+      );
+    }
+    const anns = cw.annotations || [];
+    if (annIndex < 0 || annIndex >= anns.length) {
+      throw new Error("Invalid annotation index: " + annIndex);
+    }
+    const ann = anns[annIndex];
+    const actor = requireValidActor(author);
+    const body = String(text || "").trim();
+    if (!body) {
+      throw new Error("Comment text must not be blank.");
+    }
+    const ts = isoNow(nowIso);
+    if (!Array.isArray(ann.comments)) {
+      ann.comments = [];
+    }
+    const prefix = "CMT-" + cw.id + "-A" + (annIndex + 1) + "-";
+    const entry = {
+      id: nextPrefixedId(ann.comments, prefix),
+      author: actor,
+      created_at: ts,
+      text: body,
+    };
+    ann.comments.push(entry);
+    leaveApprovedReview(model);
+    model.review.updated_at = ts;
+    return entry;
+  }
+
+  function updateKnowledgeCheckResponse(
+    model,
+    domainId,
+    checkId,
+    responseText,
+    nowIso
+  ) {
+    if (isFrozen(model)) {
+      throw new Error("Review is frozen; editing responses is disabled.");
+    }
+    const dom = (model.domains || []).find((d) => d.id === domainId);
+    if (!dom) {
+      throw new Error("Unknown domain ID: " + domainId);
+    }
+    const kc = (dom.knowledge_checks || []).find((k) => k.id === checkId);
+    if (!kc) {
+      throw new Error("Unknown knowledge check ID: " + checkId);
+    }
+    const trimmed = String(responseText || "").trim();
+    kc.user_response = trimmed || null;
+    leaveApprovedReview(model);
+    model.review.updated_at = isoNow(nowIso);
+    return kc;
+  }
+
+  function createExpansionRequest(model, opts, author, nowIso) {
+    if (isFrozen(model)) {
+      throw new Error("Review is frozen; unfreeze before adding requests.");
+    }
+    const reqType = opts.type || "other";
+    if (!VALID_EXPANSION_TYPES.has(reqType)) {
+      throw new Error("Invalid expansion request type: " + reqType);
+    }
+    const title = String(opts.title || "").trim();
+    const description = String(opts.description || "").trim();
+    if (!title || !description) {
+      throw new Error("Expansion request requires title and description.");
+    }
+
+    const priority = ["low", "medium", "high", "critical"].includes(
+      opts.priority
+    )
+      ? opts.priority
+      : "medium";
+    const kind = [
+      "expansion",
+      "correction",
+      "investigation",
+      "decision_revision",
+    ].includes(opts.kind)
+      ? opts.kind
+      : reqType === "drill_down_code" || reqType === "investigate"
+        ? "investigation"
+        : "expansion";
+
+    const target = {
+      domain: opts.domain || null,
+      section: opts.section || null,
+      question_id: opts.question_id || null,
+    };
+
+    const reqBlock = {
+      title: title,
+      description: description,
+    };
+
+    if (reqType === "drill_down_code") {
+      const mode = opts.drill_down_mode;
+      if (!VALID_DRILL_DOWN_MODES.has(mode)) {
+        throw new Error("Invalid drill_down_mode: " + mode);
+      }
+      const rawTargets = Array.isArray(opts.code_targets)
+        ? opts.code_targets
+        : [];
+      const cleanTargets = [];
+      for (const ct of rawTargets) {
+        const path = String((ct && ct.path) || "").trim();
+        if (!path) {
+          continue;
+        }
+        const lines = ct.lines ? String(ct.lines).trim() : null;
+        if (lines && !LINES_RE.test(lines)) {
+          throw new Error(
+            "Invalid line range '" + lines + "' (use 'N' or 'N-M')."
+          );
+        }
+        const rawKind = ct.kind ? String(ct.kind).trim() : null;
+        const kindVal = rawKind && VALID_CODE_KINDS.has(rawKind)
+          ? rawKind
+          : null;
+        cleanTargets.push({
+          path: path,
+          symbol: ct.symbol ? String(ct.symbol).trim() || null : null,
+          lines: lines,
+          kind: kindVal,
+        });
+      }
+      if (cleanTargets.length === 0) {
+        throw new Error(
+          "Code drill-down request requires at least one code target path."
+        );
+      }
+      target.code_targets = cleanTargets;
+      reqBlock.drill_down_mode = mode;
+    }
+
+    const coverage = Array.isArray(opts.required_coverage)
+      ? opts.required_coverage.map((s) => String(s).trim()).filter(Boolean)
+      : [];
+    if (coverage.length > 0) {
+      reqBlock.required_coverage = coverage;
+    }
+    const outputs = Array.isArray(opts.expected_outputs)
+      ? opts.expected_outputs.map((s) => String(s).trim()).filter(Boolean)
+      : [];
+    if (outputs.length > 0) {
+      reqBlock.expected_outputs = outputs;
+    }
+
+    const actions =
+      Array.isArray(opts.requested_actions) && opts.requested_actions.length > 0
+        ? opts.requested_actions.map((s) => String(s).trim()).filter(Boolean)
+        : reqType === "drill_down_code"
+          ? [
+              "inspect_source_targets",
+              "generate_code_walkthrough",
+              "generate_structural_diagrams",
+            ]
+          : [
+              "investigate_existing_implementation",
+              "generate_additional_questions",
+            ];
+
+    const ts = isoNow(nowIso);
+    const entry = {
+      id: nextExpansionId(model),
+      type: reqType,
+      kind: kind,
+      priority: priority,
+      target: target,
+      request: reqBlock,
+      requested_actions: actions,
+      created_at: ts,
+      processing: {
+        status: "pending",
+        agent_response: null,
+        resolved_in_version: null,
+      },
+      review_impact: {
+        questionnaire_update_required: true,
+        existing_answers_must_be_preserved: true,
+        new_questions_require_approval: true,
+      },
+    };
+    if (isValidActor(author)) {
+      entry.author = normalizeActor(author);
+    }
+
+    if (!model.review_evolution) {
+      model.review_evolution = {
+        evolution_version: model.review.version,
+        status: "expansion_requested",
+        frozen_at: null,
+        expansion_requests: [],
+      };
+    }
+    model.review_evolution.expansion_requests.push(entry);
+    leaveApprovedReview(model);
+    if (
+      model.review.status === "in_progress" ||
+      model.review.status === "completed"
+    ) {
+      model.review.status = "expansion_requested";
+    }
+    if (
+      model.review_evolution.status === "idle" ||
+      model.review_evolution.status === "completed"
+    ) {
+      model.review_evolution.status = "expansion_requested";
+    }
+    model.review.updated_at = ts;
+    return entry;
+  }
+
+  function createDrillDownRequest(model, opts, author, nowIso) {
+    return createExpansionRequest(
+      model,
+      Object.assign({}, opts, { type: "drill_down_code" }),
+      author,
+      nowIso
+    );
+  }
+
+  function freezeReview(model, nowIso) {
+    const commitRef =
+      model.project && typeof model.project.commit_ref === "string"
+        ? model.project.commit_ref.trim()
+        : "";
+    if (!commitRef) {
+      throw new Error(
+        "project.commit_ref must be set before freezing the review."
+      );
+    }
+    const activeReqs = (
+      (model.review_evolution && model.review_evolution.expansion_requests) ||
+      []
+    ).filter(
+      (r) =>
+        r.processing &&
+        (r.processing.status === "pending" ||
+          r.processing.status === "in_progress")
+    );
+    if (activeReqs.length === 0) {
+      throw new Error(
+        "At least one pending or in_progress expansion request is required " +
+          "before freezing the review."
+      );
+    }
+    leaveApprovedReview(model);
+    const ts = isoNow(nowIso);
+    model.review.status = "frozen";
+    model.review.updated_at = ts;
+    model.review_evolution.status = "frozen";
+    model.review_evolution.frozen_at = ts;
+    if (!model.review.integrity) {
+      model.review.integrity = {
+        content_sha256: null,
+        generator_mode: "single_agent",
+      };
+    }
+    model.review.integrity.content_sha256 = computeContentSha256(model);
+    return model;
+  }
+
+  function unfreezeReview(model, nowIso) {
+    const ts = isoNow(nowIso);
+    const hasPending =
+      model.review_evolution &&
+      (model.review_evolution.expansion_requests || []).some(
+        (r) =>
+          r.processing &&
+          (r.processing.status === "pending" ||
+            r.processing.status === "in_progress")
+      );
+    model.review.status = hasPending ? "expansion_requested" : "in_progress";
+    model.review.updated_at = ts;
+    if (model.review_evolution) {
+      model.review_evolution.status = hasPending
+        ? "expansion_requested"
+        : "idle";
+      model.review_evolution.frozen_at = null;
+    }
+    if (model.review.integrity) {
+      model.review.integrity.content_sha256 = null;
+    }
+    return model;
+  }
+
+  function computeImpactWarnings(model) {
+    const decisions = (model && model.decisions) || [];
+    const byId = {};
+    for (const d of decisions) {
+      byId[d.id] = d;
+    }
+    const warnings = [];
+    const seen = new Set();
+
+    function pushWarn(sourceId, targetId, reason) {
+      const key = sourceId + "->" + targetId + ":" + reason;
+      if (!seen.has(key)) {
+        seen.add(key);
+        warnings.push({
+          sourceId: sourceId,
+          targetId: targetId,
+          reason: reason,
+        });
+      }
+    }
+
+    for (const dec of decisions) {
+      const rel = dec.relationships || {};
+      if (rel.reconsideration_required) {
+        pushWarn(
+          dec.id,
+          dec.id,
+          "Marked as requiring reconsideration due to related changes."
+        );
+      }
+      const disp = dec.human_decision && dec.human_decision.disposition;
+      const changed =
+        disp === "change_to_option" || disp === "custom_solution";
+      if (changed) {
+        for (const impId of rel.impacts || []) {
+          const target = byId[impId];
+          if (target) {
+            pushWarn(
+              dec.id,
+              impId,
+              dec.id +
+                " changed (" +
+                disp +
+                ") and impacts " +
+                impId +
+                " (status: " +
+                target.lifecycle.approval_status +
+                ")."
+            );
+          }
+        }
+      }
+      for (const depId of rel.depends_on || []) {
+        const dep = byId[depId];
+        if (!dep) {
+          continue;
+        }
+        const depDisp = dep.human_decision && dep.human_decision.disposition;
+        if (
+          (depDisp === "change_to_option" || depDisp === "custom_solution") &&
+          dec.human_decision.disposition === "accept_existing"
+        ) {
+          pushWarn(
+            depId,
+            dec.id,
+            dec.id +
+              " accepts existing implementation while dependency " +
+              depId +
+              " changed."
+          );
+        }
+      }
+    }
+    return warnings;
+  }
+
+  function computeDashboardMetrics(model) {
+    const decisions = (model && model.decisions) || [];
+    const domains = (model && model.domains) || [];
+    const walkthroughs = (model && model.code_walkthroughs) || [];
+    const uncertainties = (model && model.uncertainty_register) || [];
+    const expReqs =
+      (model &&
+        model.review_evolution &&
+        model.review_evolution.expansion_requests) ||
+      [];
+    const confRecs =
+      (model &&
+        model.implementation_verification &&
+        model.implementation_verification.conformance_records) ||
+      [];
+
+    let activeCount = 0;
+    let reviewedCount = 0;
+    let approvedCount = 0;
+    let pendingCount = 0;
+    let deferredCount = 0;
+    let investigationCount = 0;
+    let reapprovalCount = 0;
+    let supersededCount = 0;
+
+    for (const d of decisions) {
+      const lc = d.lifecycle || {};
+      if (lc.review_status === "superseded") {
+        supersededCount += 1;
+        continue;
+      }
+      activeCount += 1;
+      if (lc.review_status === "reviewed") {
+        reviewedCount += 1;
+      }
+      if (lc.review_status === "needs_investigation") {
+        investigationCount += 1;
+      }
+      if (lc.review_status === "needs_reapproval") {
+        reapprovalCount += 1;
+      }
+      if (lc.approval_status === "approved") {
+        approvedCount += 1;
+      } else if (lc.approval_status === "deferred") {
+        deferredCount += 1;
+      } else {
+        pendingCount += 1;
+      }
+    }
+
+    const implementedCount = confRecs.filter(
+      (r) => r.status === "implemented"
+    ).length;
+    const openExpansions = expReqs.filter(
+      (r) =>
+        r.processing &&
+        (r.processing.status === "pending" ||
+          r.processing.status === "in_progress")
+    ).length;
+    const openUncertainties = uncertainties.filter(
+      (u) =>
+        u.resolution_status === "open" ||
+        u.resolution_status === "investigating"
+    ).length;
+
+    const domainProgress = domains.map((dom) => {
+      const domDecs = decisions.filter(
+        (d) =>
+          d.domain === dom.id &&
+          (!d.lifecycle || d.lifecycle.review_status !== "superseded")
+      );
+      const rev = domDecs.filter(
+        (d) => d.lifecycle && d.lifecycle.review_status === "reviewed"
+      ).length;
+      const app = domDecs.filter(
+        (d) => d.lifecycle && d.lifecycle.approval_status === "approved"
+      ).length;
+      return {
+        id: dom.id,
+        title: dom.title,
+        applicable: Boolean(dom.applicable),
+        total: domDecs.length,
+        reviewed: rev,
+        approved: app,
+        pending: domDecs.length - app,
+      };
+    });
+
+    const impactWarnings = computeImpactWarnings(model);
+    const progressPct =
+      activeCount > 0 ? Math.round((reviewedCount / activeCount) * 100) : 0;
+
+    return {
+      totalDecisions: decisions.length,
+      activeDecisions: activeCount,
+      reviewedCount: reviewedCount,
+      approvedCount: approvedCount,
+      implementedCount: implementedCount,
+      pendingCount: pendingCount,
+      deferredCount: deferredCount,
+      investigationCount: investigationCount,
+      reapprovalCount: reapprovalCount,
+      supersededCount: supersededCount,
+      openExpansionRequests: openExpansions,
+      totalExpansionRequests: expReqs.length,
+      openUncertainties: openUncertainties,
+      walkthroughCount: walkthroughs.length,
+      impactWarnings: impactWarnings,
+      domainProgress: domainProgress,
+      progressPct: progressPct,
+    };
+  }
+
+  function storageKey(model) {
+    const id = (model && model.review && model.review.id) || "AIR";
+    const ver = (model && model.review && model.review.version) || "1.0";
+    return "air_review_autosave::" + id + "::" + ver;
+  }
+
+  function slugify(text) {
+    return String(text || "reviewer")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "") || "reviewer";
+  }
+
+  function defaultExportFilename(model, reviewer, mode) {
+    const ver = (model && model.review && model.review.version) || "1.0";
+    if (mode === "frozen" || isFrozen(model)) {
+      return "air-review-v" + ver + "-frozen.yaml";
+    }
+    if (mode === "reviewer" && reviewer && (reviewer.email || reviewer.name)) {
+      const base = reviewer.email
+        ? reviewer.email.split("@")[0]
+        : reviewer.name;
+      return "air-review-v" + ver + "-" + slugify(base) + ".yaml";
+    }
+    return "air-review-v" + ver + ".yaml";
+  }
+
+  function targetOutputPath(filename, targetDir) {
+    const dir = String(targetDir || DEFAULT_YAML_DIR).replace(/\/+$/, "");
+    return dir + "/" + filename;
+  }
+
+  function exportYaml(model) {
+    if (!AirYaml) {
+      throw new Error("AirYaml codec is not loaded.");
+    }
+    const clone = deepClone(model);
+    if (
+      clone.review &&
+      (clone.review.status === "frozen" || clone.review.status === "approved")
+    ) {
+      if (!clone.review.integrity) {
+        clone.review.integrity = {
+          content_sha256: null,
+          generator_mode: "single_agent",
+        };
+      }
+      clone.review.integrity.content_sha256 = computeContentSha256(clone);
+    } else if (
+      clone.review &&
+      clone.review.integrity &&
+      clone.review.integrity.content_sha256 !== undefined
+    ) {
+      clone.review.integrity.content_sha256 = null;
+    }
+    return AirYaml.dump(clone);
+  }
+
+  function buildHandoverManifest(model, targetDir) {
+    const dir = String(targetDir || DEFAULT_YAML_DIR).replace(/\/+$/, "");
+    const fname = defaultExportFilename(model, null, "frozen");
+    const pending = (
+      (model.review_evolution && model.review_evolution.expansion_requests) ||
+      []
+    ).filter(
+      (r) =>
+        r.processing &&
+        (r.processing.status === "pending" ||
+          r.processing.status === "in_progress")
+    );
+    const sha =
+      (model.review &&
+        model.review.integrity &&
+        model.review.integrity.content_sha256) ||
+      computeContentSha256(model);
+
+    return {
+      review_id: model.review.id,
+      review_version: model.review.version,
+      schema_version: model.schema_version,
+      skill_version: model.skill_version,
+      status: model.review.status,
+      content_sha256: sha,
+      target_yaml_path: dir + "/" + fname,
+      pending_expansion_ids: pending.map((p) => p.id),
+      instructions:
+        "Save the exported frozen YAML to " +
+        dir +
+        "/" +
+        fname +
+        ", validate with scripts/validate_review.py, process pending " +
+        "expansion requests, increment review.version, preserve all " +
+        "previous decision IDs and answers, and regenerate build/air/.",
+    };
+  }
+
+  return {
+    DEFAULT_YAML_DIR: DEFAULT_YAML_DIR,
+    sha256Hex: sha256Hex,
+    canonicalJson: canonicalJson,
+    computeContentSha256: computeContentSha256,
+    normalizeActor: normalizeActor,
+    isValidActor: isValidActor,
+    resolveInitialReviewer: resolveInitialReviewer,
+    isFrozen: isFrozen,
+    getEffectiveSelection: getEffectiveSelection,
+    updateDecision: updateDecision,
+    addDecisionComment: addDecisionComment,
+    approveWalkthrough: approveWalkthrough,
+    addWalkthroughComment: addWalkthroughComment,
+    approveAnnotation: approveAnnotation,
+    addAnnotationComment: addAnnotationComment,
+    updateKnowledgeCheckResponse: updateKnowledgeCheckResponse,
+    createExpansionRequest: createExpansionRequest,
+    createDrillDownRequest: createDrillDownRequest,
+    freezeReview: freezeReview,
+    unfreezeReview: unfreezeReview,
+    computeImpactWarnings: computeImpactWarnings,
+    computeDashboardMetrics: computeDashboardMetrics,
+    storageKey: storageKey,
+    defaultExportFilename: defaultExportFilename,
+    targetOutputPath: targetOutputPath,
+    exportYaml: exportYaml,
+    buildHandoverManifest: buildHandoverManifest,
+  };
+});

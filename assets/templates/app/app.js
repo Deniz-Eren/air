@@ -1,0 +1,2270 @@
+/**
+ * @file     app.js
+ * @brief    Vanilla JavaScript UI controller for the offline AIR review app
+ *
+ * @copyright
+ * Copyright (c) 2026 Deniz Eren <deniz.eren@outlook.com>
+ * SPDX-License-Identifier: MIT
+ *
+ */
+
+// need:: COMP_APP_0001
+// need:: ARC_APP_0001
+
+(function () {
+  "use strict";
+
+  const AirYaml = window.AirYaml;
+  const AirMermaid = window.AirMermaid;
+  const AirState = window.AirState;
+  const BOOT = window.AIR_BOOTSTRAP || {};
+
+  const ui = {
+    model: null,
+    reviewer: { name: "", email: "" },
+    targetYamlDir: BOOT.targetYamlDir || AirState.DEFAULT_YAML_DIR,
+    sourceFilename: BOOT.sourceFilename || "",
+    view: "dashboard",
+    selectedDecisionId: null,
+    selectedWalkthroughId: null,
+    searchQuery: "",
+    dirty: false,
+    lastAutosaveAt: null,
+    pendingDraft: null,
+    fileHandle: null,
+  };
+
+  function $(id) {
+    return document.getElementById(id);
+  }
+
+  function esc(str) {
+    return String(str === null || str === undefined ? "" : str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function showToast(msg) {
+    const el = $("toast");
+    el.textContent = msg;
+    el.hidden = false;
+    window.clearTimeout(showToast._timer);
+    showToast._timer = window.setTimeout(function () {
+      el.hidden = true;
+    }, 3200);
+  }
+
+  function statusPillClass(status) {
+    if (
+      status === "approved" ||
+      status === "reviewed" ||
+      status === "resolved"
+    ) {
+      return "pill-success";
+    }
+    if (
+      status === "frozen" ||
+      status === "needs_investigation" ||
+      status === "needs_reapproval" ||
+      status === "expansion_requested" ||
+      status === "deferred"
+    ) {
+      return "pill-warn";
+    }
+    if (status === "rejected" || status === "failed" || status === "critical") {
+      return "pill-danger";
+    }
+    if (status === "verified" || status === "documented") {
+      return "pill-info";
+    }
+    return "pill-muted";
+  }
+
+  function saveToLocalStorage() {
+    if (!ui.model) {
+      return;
+    }
+    try {
+      const key = AirState.storageKey(ui.model);
+      const payload = {
+        savedAt: new Date().toISOString(),
+        reviewer: ui.reviewer,
+        yaml: AirState.exportYaml(ui.model),
+      };
+      window.localStorage.setItem(key, JSON.stringify(payload));
+      ui.lastAutosaveAt = payload.savedAt;
+      ui.dirty = true;
+      updateTopbar();
+    } catch (_err) {
+      // Ignore storage quota errors in restricted private browsing modes.
+    }
+  }
+
+  function checkAutosavedDraft() {
+    if (!ui.model) {
+      return;
+    }
+    try {
+      const raw = window.localStorage.getItem(AirState.storageKey(ui.model));
+      if (!raw) {
+        return;
+      }
+      const parsed = JSON.parse(raw);
+      if (parsed && parsed.yaml) {
+        ui.pendingDraft = parsed;
+        $("recovery-msg").textContent =
+          "Autosaved browser draft found (" +
+          parsed.savedAt +
+          "). Restore it or discard to use the bundled YAML.";
+        $("recovery-banner").hidden = false;
+      }
+    } catch (_err) {
+      ui.pendingDraft = null;
+    }
+  }
+
+  function updateTopbar() {
+    if (!ui.model) {
+      return;
+    }
+    const proj = ui.model.project || {};
+    const rev = ui.model.review || {};
+    $("project-title").textContent =
+      (proj.name || "Project") + " — AIR Review";
+    $("review-meta").textContent =
+      rev.id +
+      " | v" +
+      rev.version +
+      " | status: " +
+      rev.status +
+      " | YAML target: " +
+      ui.targetYamlDir +
+      "/";
+
+    const valid = AirState.isValidActor(ui.reviewer);
+    const pill = $("reviewer-valid");
+    pill.textContent = valid ? "Ready" : "Set name + email";
+    pill.className = "pill " + (valid ? "pill-success" : "pill-warn");
+
+    const saveEl = $("autosave-status");
+    if (ui.lastAutosaveAt) {
+      saveEl.textContent =
+        (ui.dirty ? "Autosaved (export pending) " : "Exported ") +
+        ui.lastAutosaveAt.slice(11, 19) +
+        "Z";
+    } else {
+      saveEl.textContent = "Loaded v" + rev.version;
+    }
+
+    $("freeze-banner").hidden = !AirState.isFrozen(ui.model);
+  }
+
+  function renderSidebar() {
+    if (!ui.model) {
+      return;
+    }
+    const metrics = AirState.computeDashboardMetrics(ui.model);
+    $("nav-progress-pill").textContent = metrics.progressPct + "%";
+    $("nav-cw-pill").textContent = String(metrics.walkthroughCount);
+    $("nav-exp-pill").textContent = String(metrics.openExpansionRequests);
+    $("nav-unc-pill").textContent = String(metrics.openUncertainties);
+    $("nav-ver-pill").textContent = String(
+      (ui.model.version_history || []).length
+    );
+
+    document.querySelectorAll(".nav-item").forEach(function (btn) {
+      btn.classList.toggle("active", btn.dataset.view === ui.view);
+    });
+
+    const q = ui.searchQuery.trim().toLowerCase();
+    const tree = $("domain-tree");
+    const html = [];
+
+    for (const dom of ui.model.domains || []) {
+      const domDecs = (ui.model.decisions || []).filter(
+        (d) => d.domain === dom.id
+      );
+      const filtered = q
+        ? domDecs.filter(function (d) {
+            const evPaths = (d.evidence || []).map((e) => e.path).join(" ");
+            const hay = (
+              d.id +
+              " " +
+              d.title +
+              " " +
+              d.question +
+              " " +
+              dom.title +
+              " " +
+              evPaths
+            ).toLowerCase();
+            return hay.includes(q);
+          })
+        : domDecs;
+
+      if (q && filtered.length === 0 && !dom.title.toLowerCase().includes(q)) {
+        continue;
+      }
+
+      html.push('<div class="domain-group">');
+      html.push(
+        '<div class="domain-title' +
+          (dom.applicable ? "" : " inactive") +
+          '"><span>' +
+          esc(dom.title) +
+          "</span><span>" +
+          (dom.applicable ? filtered.length : "N/A") +
+          "</span></div>"
+      );
+
+      if (dom.applicable) {
+        for (const sec of dom.sections || []) {
+          const secDecs = filtered.filter((d) => d.section === sec.id);
+          if (secDecs.length === 0) {
+            continue;
+          }
+          html.push('<div class="section-label">' + esc(sec.title) + "</div>");
+          for (const dec of secDecs) {
+            const active =
+              ui.view === "decision" && ui.selectedDecisionId === dec.id;
+            const st = dec.lifecycle.approval_status;
+            const revSt = dec.lifecycle.review_status;
+            const label =
+              revSt === "needs_investigation"
+                ? "investigate"
+                : revSt === "needs_reapproval"
+                  ? "reapprove"
+                  : st;
+            html.push(
+              '<button class="decision-link' +
+                (active ? " active" : "") +
+                '" data-decision-id="' +
+                esc(dec.id) +
+                '" type="button">' +
+                "<span><strong>" +
+                esc(dec.id) +
+                "</strong> " +
+                esc(dec.title) +
+                '</span><span class="pill ' +
+                statusPillClass(
+                  revSt === "needs_investigation" ||
+                    revSt === "needs_reapproval"
+                    ? revSt
+                    : st
+                ) +
+                '">' +
+                esc(label) +
+                "</span></button>"
+            );
+          }
+        }
+      }
+      html.push("</div>");
+    }
+
+    tree.innerHTML = html.join("");
+    tree.querySelectorAll("[data-decision-id]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        ui.view = "decision";
+        ui.selectedDecisionId = btn.dataset.decisionId;
+        renderAll();
+      });
+    });
+  }
+
+  function renderDiagramCard(diag) {
+    const svg = AirMermaid.renderSvgSync(diag.mermaid);
+    return (
+      '<div class="diagram-box">' +
+      '<div class="card-header"><strong>' +
+      esc(diag.title) +
+      '</strong><span class="pill pill-info">' +
+      esc(diag.type || "diagram") +
+      "</span></div>" +
+      (diag.description
+        ? '<p class="muted">' + esc(diag.description) + "</p>"
+        : "") +
+      '<div class="mermaid-render" data-mermaid-id="' +
+      esc(diag.id || "diag") +
+      '" data-mermaid-src="' +
+      esc(encodeURIComponent(diag.mermaid || "")) +
+      '">' +
+      svg +
+      "</div>" +
+      "<details><summary>View Mermaid source</summary><pre>" +
+      esc(diag.mermaid) +
+      "</pre></details>" +
+      "</div>"
+    );
+  }
+
+  function renderEvidenceItem(ev, ctx) {
+    const payload = encodeURIComponent(
+      JSON.stringify({
+        path: ev.path,
+        symbol: ev.symbol || "",
+        lines: ev.lines || "",
+        domain: ctx.domain || null,
+        section: ctx.section || null,
+        question_id: ctx.question_id || null,
+      })
+    );
+    return (
+      '<div class="evidence-item"><div>' +
+      "<code>" +
+      esc(ev.path) +
+      (ev.lines ? ":" + esc(ev.lines) : "") +
+      "</code> " +
+      (ev.symbol ? '<span class="pill">' + esc(ev.symbol) + "</span> " : "") +
+      '<span class="pill pill-info">' +
+      esc(ev.kind) +
+      "</span>" +
+      (ev.content_sha256
+        ? ' <span class="pill pill-muted">sha256:' +
+          esc(ev.content_sha256.slice(0, 10)) +
+          "</span>"
+        : "") +
+      "<div>" +
+      esc(ev.summary) +
+      "</div></div>" +
+      '<button class="btn btn-small btn-secondary" ' +
+      'data-drilldown-ev="' +
+      payload +
+      '" type="button"' +
+      (AirState.isFrozen(ui.model) ? " disabled" : "") +
+      ">Drill Down Code</button></div>"
+    );
+  }
+
+  function renderDashboard() {
+    const m = AirState.computeDashboardMetrics(ui.model);
+    const proj = ui.model.project || {};
+    const out = [];
+
+    out.push(
+      '<div class="callout-path">' +
+        "<strong>Canonical YAML storage:</strong> Save exported YAML files " +
+        "into <code>" +
+        esc(ui.targetYamlDir) +
+        "/</code>. This HTML app in <code>build/air/</code> is disposable " +
+        "and works 100% offline.</div>"
+    );
+
+    out.push('<div class="grid-metrics">');
+    const cards = [
+      ["Reviewed", m.reviewedCount + " / " + m.activeDecisions],
+      ["Approved", m.approvedCount + " / " + m.activeDecisions],
+      ["Implemented", String(m.implementedCount)],
+      ["Pending", String(m.pendingCount)],
+      ["Deferred", String(m.deferredCount)],
+      ["Needs Investigation", String(m.investigationCount)],
+      ["Open Expansions", String(m.openExpansionRequests)],
+      ["Open Uncertainties", String(m.openUncertainties)],
+    ];
+    for (const [label, val] of cards) {
+      out.push(
+        '<div class="metric-card"><div class="metric-label">' +
+          esc(label) +
+          '</div><div class="metric-value">' +
+          esc(val) +
+          "</div></div>"
+      );
+    }
+    out.push("</div>");
+
+    if (m.impactWarnings.length > 0) {
+      out.push(
+        '<div class="card"><h3>Decision Impact &amp; Conflict Warnings</h3>'
+      );
+      for (const w of m.impactWarnings) {
+        out.push(
+          '<div class="warning-box"><strong>' +
+            esc(w.sourceId) +
+            " &rarr; " +
+            esc(w.targetId) +
+            ":</strong> " +
+            esc(w.reason) +
+            ' <button class="chip-btn" data-jump-dec="' +
+            esc(w.targetId) +
+            '" type="button">Inspect ' +
+            esc(w.targetId) +
+            "</button></div>"
+        );
+      }
+      out.push("</div>");
+    }
+
+    out.push(
+      '<div class="card"><div class="card-header"><h2>' +
+        esc(proj.name || "Project Overview") +
+        '</h2><span class="pill pill-info">' +
+        esc(proj.type || "software") +
+        "</span></div>" +
+        "<p>" +
+        esc(proj.description || "") +
+        "</p>" +
+        (proj.summary ? "<p>" + esc(proj.summary) + "</p>" : "") +
+        '<div class="inline-list">' +
+        (proj.languages || [])
+          .map((l) => '<span class="pill">' + esc(l) + "</span>")
+          .join("") +
+        (proj.commit_ref
+          ? '<span class="pill pill-muted">commit: ' +
+            esc(proj.commit_ref) +
+            "</span>"
+          : "") +
+        "</div>"
+    );
+    for (const diag of proj.diagrams || []) {
+      out.push(renderDiagramCard(diag));
+    }
+    out.push("</div>");
+
+    out.push('<div class="card"><h3>Domain Coverage</h3>');
+    for (const dp of m.domainProgress) {
+      const pct = dp.total > 0 ? Math.round((dp.approved / dp.total) * 100) : 0;
+      out.push(
+        '<div style="margin-bottom:10px">' +
+          '<div class="card-header" style="margin-bottom:2px">' +
+          "<strong>" +
+          esc(dp.title) +
+          "</strong>" +
+          '<span class="muted">' +
+          (dp.applicable
+            ? "Reviewed " +
+              dp.reviewed +
+              "/" +
+              dp.total +
+              " | Approved " +
+              dp.approved +
+              "/" +
+              dp.total
+            : "Not applicable") +
+          "</span></div>" +
+          (dp.applicable
+            ? '<div class="progress-bar"><div class="progress-fill" ' +
+              'style="width:' +
+              pct +
+              '%"></div></div>'
+            : "") +
+          "</div>"
+      );
+    }
+    out.push("</div>");
+
+    return out.join("");
+  }
+
+  function renderComparison(comp) {
+    if (!comp) {
+      return "";
+    }
+    const cols = [
+      ["Existing Architecture", comp.existing],
+      ["Recommended Architecture", comp.recommended],
+      ["Alternative Architecture", comp.alternative],
+    ].filter((pair) => Boolean(pair[1]));
+
+    if (cols.length === 0) {
+      return "";
+    }
+    const html = [
+      '<div class="card"><h3>Architecture Comparison Mode</h3>' +
+        '<div class="grid-three">',
+    ];
+    for (const [title, prof] of cols) {
+      html.push('<div class="option-card"><h4>' + esc(title) + "</h4>");
+      html.push("<p>" + esc(prof.summary) + "</p>");
+      if (prof.diagram_mermaid) {
+        html.push(
+          '<div class="diagram-box">' +
+            AirMermaid.renderSvgSync(prof.diagram_mermaid) +
+            "</div>"
+        );
+      }
+      if (prof.data_flow) {
+        html.push(
+          "<p><strong>Data flow:</strong> " + esc(prof.data_flow) + "</p>"
+        );
+      }
+      if ((prof.responsibilities || []).length) {
+        html.push(
+          "<p><strong>Responsibilities:</strong></p><ul>" +
+            prof.responsibilities
+              .map((r) => "<li>" + esc(r) + "</li>")
+              .join("") +
+            "</ul>"
+        );
+      }
+      if ((prof.dependencies || []).length) {
+        html.push(
+          "<p><strong>Dependencies:</strong></p><ul>" +
+            prof.dependencies
+              .map((dep) => "<li>" + esc(dep) + "</li>")
+              .join("") +
+            "</ul>"
+        );
+      }
+      if ((prof.advantages || []).length) {
+        html.push(
+          "<p><strong>Advantages:</strong></p><ul>" +
+            prof.advantages.map((a) => "<li>" + esc(a) + "</li>").join("") +
+            "</ul>"
+        );
+      }
+      if ((prof.disadvantages || []).length) {
+        html.push(
+          "<p><strong>Disadvantages:</strong></p><ul>" +
+            prof.disadvantages.map((d) => "<li>" + esc(d) + "</li>").join("") +
+            "</ul>"
+        );
+      }
+      const extras = [
+        ["Operational", prof.operational_implications],
+        ["Complexity", prof.implementation_complexity],
+        ["Migration", prof.migration_implications],
+        ["Maintainability", prof.long_term_maintainability],
+      ];
+      for (const [lbl, val] of extras) {
+        if (val) {
+          html.push(
+            "<p><strong>" + esc(lbl) + ":</strong> " + esc(val) + "</p>"
+          );
+        }
+      }
+      html.push("</div>");
+    }
+    html.push("</div></div>");
+    return html.join("");
+  }
+
+  function renderDecisionView(decId) {
+    const dec = (ui.model.decisions || []).find((d) => d.id === decId);
+    if (!dec) {
+      return (
+        '<div class="card"><p>Select a decision from the sidebar.</p></div>'
+      );
+    }
+    const frozen = AirState.isFrozen(ui.model);
+    const eff = AirState.getEffectiveSelection(dec);
+    const hd = dec.human_decision;
+    const lc = dec.lifecycle;
+    const dom = (ui.model.domains || []).find((d) => d.id === dec.domain);
+    const warnings = AirState.computeImpactWarnings(ui.model).filter(
+      (w) => w.sourceId === dec.id || w.targetId === dec.id
+    );
+
+    const out = [];
+    out.push('<div class="card">');
+    out.push(
+      '<div class="card-header"><div>' +
+        '<span class="muted">' +
+        esc(dom ? dom.title : dec.domain) +
+        " / " +
+        esc(dec.section) +
+        "</span>" +
+        "<h2>" +
+        esc(dec.id) +
+        " — " +
+        esc(dec.title) +
+        "</h2></div>" +
+        '<div class="inline-list">' +
+        '<span class="pill ' +
+        statusPillClass(dec.confidence) +
+        '">confidence: ' +
+        esc(dec.confidence) +
+        "</span>" +
+        '<span class="pill ' +
+        statusPillClass(lc.review_status) +
+        '">review: ' +
+        esc(lc.review_status) +
+        "</span>" +
+        '<span class="pill ' +
+        statusPillClass(lc.approval_status) +
+        '">approval: ' +
+        esc(lc.approval_status) +
+        "</span>" +
+        "</div></div>"
+    );
+
+    for (const w of warnings) {
+      out.push('<div class="warning-box">' + esc(w.reason) + "</div>");
+    }
+
+    out.push(
+      "<p><strong>Question:</strong> " +
+        esc(dec.question) +
+        "</p>" +
+        "<p><strong>Context:</strong> " +
+        esc(dec.context) +
+        "</p>" +
+        "<p><strong>Why it matters:</strong> " +
+        esc(dec.why_it_matters) +
+        "</p>"
+    );
+
+    out.push('<div class="grid-two">');
+    out.push(
+      '<div class="option-card"><h4>Current Implementation</h4><p>' +
+        esc(dec.current_implementation.summary) +
+        "</p>" +
+        (dec.current_implementation.spans_multiple
+          ? '<span class="pill pill-warn">Spans multiple approaches ' +
+            "(no single preselection)</span>"
+          : "") +
+        (dec.documented_intention
+          ? "<p><strong>Documented intention:</strong> " +
+            esc(dec.documented_intention) +
+            "</p>"
+          : '<p class="muted">Documented intention: none found.</p>') +
+        (dec.inferred_rationale
+          ? "<p><strong>Inferred rationale:</strong> " +
+            esc(dec.inferred_rationale) +
+            "</p>"
+          : "") +
+        "</div>"
+    );
+
+    const recOpt = (dec.options || []).find(
+      (o) => o.id === dec.recommendation.option_id
+    );
+    out.push(
+      '<div class="option-card"><h4>Independent Agent Recommendation</h4>' +
+        "<p><strong>Recommended option:</strong> " +
+        esc(recOpt ? recOpt.label : dec.recommendation.option_id || "None") +
+        "</p><p>" +
+        esc(dec.recommendation.rationale) +
+        "</p>" +
+        (dec.recommendation.subjective_tradeoff
+          ? '<span class="pill pill-info">Subjective trade-off</span>'
+          : "") +
+        "<p><strong>If kept:</strong> " +
+        esc(dec.consequences.accept_existing) +
+        "</p><p><strong>If changed:</strong> " +
+        esc(dec.consequences.change) +
+        "</p></div>"
+    );
+    out.push("</div></div>");
+
+    out.push('<div class="card"><h3>Evidence &amp; Source References</h3>');
+    if ((dec.evidence || []).length === 0) {
+      out.push('<p class="muted">No repository evidence cited.</p>');
+    } else {
+      for (const ev of dec.evidence) {
+        out.push(
+          renderEvidenceItem(ev, {
+            domain: dec.domain,
+            section: dec.section,
+            question_id: dec.id,
+          })
+        );
+      }
+    }
+    out.push("</div>");
+
+    if ((dec.diagrams || []).length > 0) {
+      out.push('<div class="card"><h3>Diagrams</h3>');
+      for (const diag of dec.diagrams) {
+        out.push(renderDiagramCard(diag));
+      }
+      out.push("</div>");
+    }
+
+    out.push(renderComparison(dec.architecture_comparison));
+
+    out.push('<div class="card"><h3>Options &amp; Human Decision</h3>');
+    for (const opt of dec.options || []) {
+      const isSelected = eff.optionId === opt.id;
+      const isCurrent = eff.currentOptionId === opt.id;
+      const isRec = eff.recommendedOptionId === opt.id;
+      out.push(
+        '<div class="option-card' +
+          (isSelected ? " selected" : "") +
+          '">' +
+          '<div class="option-head">' +
+          '<input type="radio" name="dec-option" value="' +
+          esc(opt.id) +
+          '"' +
+          (isSelected ? " checked" : "") +
+          (frozen ? " disabled" : "") +
+          " /> <strong>" +
+          esc(opt.label) +
+          "</strong>" +
+          (isCurrent
+            ? '<span class="pill pill-muted">Current implementation</span>'
+            : "") +
+          (isRec
+            ? '<span class="pill pill-info">Agent recommendation</span>'
+            : "") +
+          (isSelected && eff.isPreselected
+            ? '<span class="pill pill-warn">Preselected (unapproved)</span>'
+            : "") +
+          "</div><p>" +
+          esc(opt.summary) +
+          "</p>" +
+          '<div class="grid-two"><div><strong>Advantages:</strong><ul>' +
+          (opt.advantages || [])
+            .map((a) => "<li>" + esc(a) + "</li>")
+            .join("") +
+          "</ul></div><div><strong>Disadvantages:</strong><ul>" +
+          (opt.disadvantages || [])
+            .map((d) => "<li>" + esc(d) + "</li>")
+            .join("") +
+          "</ul></div></div>" +
+          "<p><strong>Consequences:</strong> " +
+          esc(opt.consequences) +
+          "</p></div>"
+      );
+    }
+
+    const disps = [
+      ["pending", "Pending (unanswered)"],
+      ["accept_existing", "Accept existing implementation"],
+      ["change_to_option", "Change to selected option"],
+      ["custom_solution", "Specify custom solution"],
+      ["defer", "Defer decision"],
+      ["not_applicable", "Not applicable"],
+      ["requires_investigation", "Requires further investigation"],
+    ];
+    out.push(
+      '<form id="decision-form">' +
+        '<div class="form-group"><label for="dec-disposition">Disposition' +
+        '</label><select id="dec-disposition"' +
+        (frozen ? " disabled" : "") +
+        ">" +
+        disps
+          .map(
+            ([val, lbl]) =>
+              '<option value="' +
+              val +
+              '"' +
+              (hd.disposition === val ? " selected" : "") +
+              ">" +
+              esc(lbl) +
+              "</option>"
+          )
+          .join("") +
+        "</select></div>" +
+        '<div class="form-group"><label for="dec-custom">Custom solution ' +
+        "(required for custom_solution)</label>" +
+        '<textarea id="dec-custom"' +
+        (frozen ? " disabled" : "") +
+        ">" +
+        esc(hd.custom_solution || "") +
+        "</textarea></div>" +
+        '<div class="form-group"><label for="dec-add-reqs">Additional ' +
+        "requirements (one per line)</label>" +
+        '<textarea id="dec-add-reqs"' +
+        (frozen ? " disabled" : "") +
+        ">" +
+        esc((hd.additional_requirements || []).join("\n")) +
+        "</textarea></div>" +
+        '<div class="inline-list">' +
+        '<button id="btn-save-dec" class="btn btn-primary" type="submit"' +
+        (frozen ? " disabled" : "") +
+        ">Save Decision</button>" +
+        '<button id="btn-approve-dec" class="btn btn-success" type="button"' +
+        (frozen ? " disabled" : "") +
+        ">Save &amp; Approve as Current Reviewer</button>" +
+        "</div></form></div>"
+    );
+
+    out.push('<div class="card"><div class="grid-two"><div>');
+    out.push(
+      "<h3>Per-Reviewer Approvals (" + (hd.approvals || []).length + ")</h3>"
+    );
+    if ((hd.approvals || []).length === 0) {
+      out.push('<p class="muted">No reviewer approvals recorded yet.</p>');
+    } else {
+      for (const app of hd.approvals) {
+        out.push(
+          '<div class="approval-item">' +
+            "<strong>" +
+            esc(app.reviewer.name) +
+            "</strong> &lt;" +
+            esc(app.reviewer.email) +
+            '&gt; <span class="pill ' +
+            statusPillClass(app.status) +
+            '">' +
+            esc(app.status) +
+            "</span><br />" +
+            "Disposition: <code>" +
+            esc(app.disposition) +
+            "</code>" +
+            (app.selected_option_id
+              ? " | Option: <code>" + esc(app.selected_option_id) + "</code>"
+              : "") +
+            " | " +
+            esc(app.decided_at) +
+            (app.approved_in_version
+              ? " (v" + esc(app.approved_in_version) + ")"
+              : "") +
+            "</div>"
+        );
+      }
+    }
+    out.push("</div><div>");
+    out.push(
+      "<h3>Per-Reviewer Comments (" + (hd.comments || []).length + ")</h3>"
+    );
+    for (const cmt of hd.comments || []) {
+      out.push(
+        '<div class="comment-item"><strong>' +
+          esc(cmt.author.name) +
+          "</strong> &lt;" +
+          esc(cmt.author.email) +
+          "&gt; <span class=\"muted\">" +
+          esc(cmt.created_at) +
+          "</span><div>" +
+          esc(cmt.text) +
+          "</div></div>"
+      );
+    }
+    out.push(
+      '<form id="comment-form"><div class="form-group">' +
+        '<label for="dec-comment-text">Add comment as active reviewer</label>' +
+        '<textarea id="dec-comment-text" placeholder="Rationale, ' +
+        'constraints, or concerns..."' +
+        (frozen ? " disabled" : "") +
+        "></textarea></div>" +
+        '<button class="btn btn-secondary" type="submit"' +
+        (frozen ? " disabled" : "") +
+        ">Add Comment</button></form>"
+    );
+    out.push("</div></div></div>");
+
+    const rel = dec.relationships || {};
+    out.push('<div class="card"><h3>Relationships &amp; Traceability</h3>');
+    const relGroups = [
+      ["Depends on", rel.depends_on || [], true],
+      ["Impacts", rel.impacts || [], true],
+      ["Related decisions", rel.related_decisions || [], true],
+      ["Related requirements", rel.related_requirements || [], false],
+      ["Related components", rel.related_components || [], false],
+    ];
+    for (const [label, list, jumpable] of relGroups) {
+      if (list.length === 0) {
+        continue;
+      }
+      out.push(
+        "<div><strong>" +
+          esc(label) +
+          ':</strong> <span class="inline-list">' +
+          list
+            .map((id) =>
+              jumpable
+                ? '<button class="chip-btn" data-jump-dec="' +
+                  esc(id) +
+                  '" type="button">' +
+                  esc(id) +
+                  "</button>"
+                : '<span class="pill">' + esc(id) + "</span>"
+            )
+            .join(" ") +
+          "</span></div>"
+      );
+    }
+    out.push("</div>");
+
+    if (dom && (dom.knowledge_checks || []).length > 0) {
+      out.push(
+        '<div class="card"><h3>Domain Knowledge Checks (' +
+          esc(dom.title) +
+          ")</h3>"
+      );
+      for (const kc of dom.knowledge_checks) {
+        out.push(
+          '<div class="option-card"><strong>' +
+            esc(kc.id) +
+            ": " +
+            esc(kc.question) +
+            '</strong><div class="form-group" style="margin-top:8px">' +
+            '<textarea data-kc-dom="' +
+            esc(dom.id) +
+            '" data-kc-id="' +
+            esc(kc.id) +
+            '" placeholder="Write your understanding..."' +
+            (frozen ? " disabled" : "") +
+            ">" +
+            esc(kc.user_response || "") +
+            "</textarea></div>" +
+            "<details><summary>Reveal expected answer &amp; explanation" +
+            "</summary><p><strong>Expected:</strong> " +
+            esc(kc.expected_answer) +
+            "</p><p><strong>Explanation:</strong> " +
+            esc(kc.explanation) +
+            "</p>" +
+            (kc.assessment_feedback
+              ? "<p><strong>Assessment feedback:</strong> " +
+                esc(kc.assessment_feedback) +
+                "</p>"
+              : "") +
+            ((kc.evidence || []).length > 0
+              ? "<div><strong>Source references:</strong>" +
+                kc.evidence
+                  .map((ev) =>
+                    renderEvidenceItem(ev, {
+                      domain: dom.id,
+                      section: null,
+                      question_id: null,
+                    })
+                  )
+                  .join("") +
+                "</div>"
+              : "") +
+            "</details></div>"
+        );
+      }
+      out.push("</div>");
+    }
+
+    return out.join("");
+  }
+
+  function renderWalkthroughsView() {
+    const list = ui.model.code_walkthroughs || [];
+    const frozen = AirState.isFrozen(ui.model);
+    const out = [];
+
+    out.push(
+      '<div class="card"><div class="card-header"><h2>Offline Code ' +
+        "Walkthroughs</h2>" +
+        '<button class="btn btn-primary btn-small" id="btn-new-cw-req" ' +
+        'type="button"' +
+        (frozen ? " disabled" : "") +
+        ">Request Code Drill-Down</button></div>" +
+        '<p class="muted">Generated from on-demand <code>drill_down_code' +
+        "</code> requests. View structural diagrams, line-by-line " +
+        "annotations, and implementation alternatives offline.</p></div>"
+    );
+
+    if (list.length === 0) {
+      out.push(
+        '<div class="card"><p class="muted">No code walkthroughs exist in ' +
+          "this review yet. Click <strong>Drill Down Code</strong> on any " +
+          "evidence item or in the toolbar to record an " +
+          "<code>AIR-EXP-*</code> drill-down request.</p></div>"
+      );
+      return out.join("");
+    }
+
+    for (const cw of list) {
+      const lc = cw.lifecycle || {
+        review_status: "unreviewed",
+        approval_status: "pending",
+      };
+      out.push('<div class="card">');
+      out.push(
+        '<div class="card-header"><div><h3>' +
+          esc(cw.id) +
+          " — " +
+          esc(cw.title) +
+          "</h3>" +
+          '<span class="muted">Requested by <code>' +
+          esc(cw.expansion_request_id) +
+          "</code></span></div>" +
+          '<div class="inline-list">' +
+          '<span class="pill pill-info">' +
+          esc(cw.mode) +
+          "</span>" +
+          '<span class="pill ' +
+          statusPillClass(lc.approval_status) +
+          '">' +
+          esc(lc.approval_status) +
+          "</span></div></div>"
+      );
+      out.push("<p>" + esc(cw.summary) + "</p>");
+
+      out.push('<div class="inline-list"><strong>Targets:</strong>');
+      for (const t of cw.targets || []) {
+        out.push(
+          '<span class="pill"><code>' +
+            esc(t.path) +
+            (t.lines ? ":" + esc(t.lines) : "") +
+            "</code>" +
+            (t.symbol ? " (" + esc(t.symbol) + ")" : "") +
+            "</span>"
+        );
+      }
+      out.push("</div>");
+
+      if ((cw.related_decisions || []).length > 0) {
+        out.push(
+          '<div class="inline-list"><strong>Related decisions:</strong>'
+        );
+        for (const did of cw.related_decisions) {
+          out.push(
+            '<button class="chip-btn" data-jump-dec="' +
+              esc(did) +
+              '" type="button">' +
+              esc(did) +
+              "</button>"
+          );
+        }
+        out.push("</div>");
+      }
+
+      for (const diag of cw.diagrams || []) {
+        out.push(renderDiagramCard(diag));
+      }
+
+      if ((cw.annotations || []).length > 0) {
+        out.push("<h4>Line-by-Line Annotations</h4>");
+        cw.annotations.forEach(function (ann, idx) {
+          out.push(
+            '<div class="option-card">' +
+              '<div class="card-header"><strong><code>' +
+              esc(ann.path) +
+              ":" +
+              esc(ann.lines) +
+              "</code>" +
+              (ann.symbol ? " — " + esc(ann.symbol) : "") +
+              '</strong><span class="pill ' +
+              statusPillClass(ann.approval_status || "pending") +
+              '">' +
+              esc(ann.approval_status || "pending") +
+              "</span></div>" +
+              "<pre>" +
+              esc(ann.code) +
+              "</pre>" +
+              "<p>" +
+              esc(ann.explanation) +
+              "</p>"
+          );
+          if ((ann.observations || []).length > 0) {
+            out.push(
+              "<p><strong>Observations:</strong></p><ul>" +
+                ann.observations
+                  .map((o) => "<li>" + esc(o) + "</li>")
+                  .join("") +
+                "</ul>"
+            );
+          }
+          if ((ann.alternatives || []).length > 0) {
+            out.push(
+              "<p><strong>Implementation alternatives:</strong></p><ul>" +
+                ann.alternatives
+                  .map((a) => "<li>" + esc(a) + "</li>")
+                  .join("") +
+                "</ul>"
+            );
+          }
+          out.push(
+            '<div class="inline-list">' +
+              '<button class="btn btn-small btn-success" data-ann-approve="' +
+              esc(cw.id) +
+              '" data-ann-idx="' +
+              idx +
+              '" type="button"' +
+              (frozen ? " disabled" : "") +
+              ">Approve Annotation</button>" +
+              '<button class="btn btn-small btn-secondary" data-ann-comment="' +
+              esc(cw.id) +
+              '" data-ann-idx="' +
+              idx +
+              '" type="button"' +
+              (frozen ? " disabled" : "") +
+              ">Comment</button></div>"
+          );
+          if ((ann.approvals || []).length > 0) {
+            for (const app of ann.approvals) {
+              out.push(
+                '<div class="approval-item"><strong>' +
+                  esc(app.reviewer.name) +
+                  "</strong> &lt;" +
+                  esc(app.reviewer.email) +
+                  "&gt; — " +
+                  esc(app.status) +
+                  " (" +
+                  esc(app.decided_at) +
+                  ")</div>"
+              );
+            }
+          }
+          if ((ann.comments || []).length > 0) {
+            for (const cmt of ann.comments) {
+              out.push(
+                '<div class="comment-item"><strong>' +
+                  esc(cmt.author.name) +
+                  "</strong>: " +
+                  esc(cmt.text) +
+                  "</div>"
+              );
+            }
+          }
+          out.push("</div>");
+        });
+      }
+
+      if ((cw.options || []).length > 0) {
+        out.push("<h4>Implementation Alternatives</h4>");
+        const curSel = (cw.approvals || []).reduce(
+          (acc, a) => (a.selected_option_id ? a.selected_option_id : acc),
+          ""
+        );
+        for (const opt of cw.options) {
+          out.push(
+            '<div class="option-card"><div class="option-head">' +
+              '<input type="radio" name="cw-opt-' +
+              esc(cw.id) +
+              '" value="' +
+              esc(opt.id) +
+              '"' +
+              (curSel === opt.id ? " checked" : "") +
+              (frozen ? " disabled" : "") +
+              " /> <strong>" +
+              esc(opt.label) +
+              "</strong></div><p>" +
+              esc(opt.summary) +
+              '</p><div class="grid-two"><div><strong>Advantages:</strong>' +
+              "<ul>" +
+              (opt.advantages || [])
+                .map((a) => "<li>" + esc(a) + "</li>")
+                .join("") +
+              "</ul></div><div><strong>Disadvantages:</strong><ul>" +
+              (opt.disadvantages || [])
+                .map((d) => "<li>" + esc(d) + "</li>")
+                .join("") +
+              "</ul></div></div><p><strong>Consequences:</strong> " +
+              esc(opt.consequences) +
+              "</p></div>"
+          );
+        }
+      }
+
+      out.push(
+        '<div class="inline-list" style="margin-top:10px">' +
+          '<button class="btn btn-small btn-success" data-cw-approve="' +
+          esc(cw.id) +
+          '" type="button"' +
+          (frozen ? " disabled" : "") +
+          ">Approve Walkthrough</button>" +
+          '<button class="btn btn-small btn-secondary" data-cw-comment="' +
+          esc(cw.id) +
+          '" type="button"' +
+          (frozen ? " disabled" : "") +
+          ">Add Walkthrough Comment</button></div>"
+      );
+
+      if ((cw.approvals || []).length > 0) {
+        out.push("<h4>Walkthrough Approvals</h4>");
+        for (const app of cw.approvals) {
+          out.push(
+            '<div class="approval-item"><strong>' +
+              esc(app.reviewer.name) +
+              "</strong> &lt;" +
+              esc(app.reviewer.email) +
+              "&gt; — " +
+              esc(app.status) +
+              " (" +
+              esc(app.decided_at) +
+              ")</div>"
+          );
+        }
+      }
+      if ((cw.comments || []).length > 0) {
+        out.push("<h4>Walkthrough Comments</h4>");
+        for (const cmt of cw.comments) {
+          out.push(
+            '<div class="comment-item"><strong>' +
+              esc(cmt.author.name) +
+              "</strong>: " +
+              esc(cmt.text) +
+              "</div>"
+          );
+        }
+      }
+
+      out.push("</div>");
+    }
+
+    return out.join("");
+  }
+
+  function renderEvolutionView() {
+    const evo = ui.model.review_evolution || { expansion_requests: [] };
+    const reqs = evo.expansion_requests || [];
+    const frozen = AirState.isFrozen(ui.model);
+    const out = [];
+
+    out.push(
+      '<div class="card"><div class="card-header"><h2>Review Freeze &amp; ' +
+        'Handover</h2><span class="pill ' +
+        statusPillClass(ui.model.review.status) +
+        '">' +
+        esc(ui.model.review.status) +
+        "</span></div>" +
+        "<p>Freeze locks decision editing, seals " +
+        "<code>review.integrity.content_sha256</code>, and prepares the " +
+        "handover YAML for <code>" +
+        esc(ui.targetYamlDir) +
+        "/</code>.</p>" +
+        '<div class="inline-list">' +
+        (frozen
+          ? '<button id="btn-export-frozen" class="btn btn-primary" ' +
+            'type="button">Export Frozen Handover YAML</button>' +
+            '<button id="btn-unfreeze" class="btn btn-secondary" ' +
+            'type="button">Unfreeze Review</button>'
+          : '<button id="btn-freeze" class="btn btn-warn" type="button">' +
+            "Freeze Review for Regeneration</button>") +
+        '<button id="btn-open-drilldown" class="btn btn-secondary" ' +
+        'type="button"' +
+        (frozen ? " disabled" : "") +
+        ">New Code Drill-Down Request</button></div>"
+    );
+
+    if (frozen) {
+      const manifest = AirState.buildHandoverManifest(
+        ui.model,
+        ui.targetYamlDir
+      );
+      out.push(
+        "<pre>" + esc(JSON.stringify(manifest, null, 2)) + "</pre>"
+      );
+    }
+    out.push("</div>");
+
+    out.push(
+      '<div class="card"><h3>Recorded Expansion Requests (' +
+        reqs.length +
+        ")</h3>"
+    );
+    if (reqs.length === 0) {
+      out.push('<p class="muted">No expansion requests recorded.</p>');
+    } else {
+      for (const r of reqs) {
+        out.push(
+          '<div class="option-card"><div class="card-header"><strong>' +
+            esc(r.id) +
+            " — " +
+            esc(r.request.title) +
+            '</strong><div class="inline-list">' +
+            '<span class="pill pill-info">' +
+            esc(r.type) +
+            '</span><span class="pill ' +
+            statusPillClass(r.priority) +
+            '">' +
+            esc(r.priority) +
+            '</span><span class="pill ' +
+            statusPillClass(r.processing.status) +
+            '">' +
+            esc(r.processing.status) +
+            "</span></div></div>" +
+            "<p>" +
+            esc(r.request.description) +
+            "</p>" +
+            (r.request.drill_down_mode
+              ? "<p><strong>Mode:</strong> <code>" +
+                esc(r.request.drill_down_mode) +
+                "</code></p>"
+              : "") +
+            (((r.target && r.target.code_targets) || []).length > 0
+              ? '<div class="inline-list">' +
+                r.target.code_targets
+                  .map(
+                    (ct) =>
+                      '<span class="pill"><code>' +
+                      esc(ct.path) +
+                      (ct.lines ? ":" + esc(ct.lines) : "") +
+                      "</code>" +
+                      (ct.symbol ? " " + esc(ct.symbol) : "") +
+                      "</span>"
+                  )
+                  .join("") +
+                "</div>"
+              : "") +
+            "</div>"
+        );
+      }
+    }
+    out.push("</div>");
+
+    const domOpts = ['<option value="">(optional)</option>'].concat(
+      (ui.model.domains || []).map(
+        (d) =>
+          '<option value="' +
+          esc(d.id) +
+          '">' +
+          esc(d.id + " — " + d.title) +
+          "</option>"
+      )
+    );
+    const decOpts = ['<option value="">(optional)</option>'].concat(
+      (ui.model.decisions || []).map(
+        (d) =>
+          '<option value="' +
+          esc(d.id) +
+          '">' +
+          esc(d.id + " — " + d.title) +
+          "</option>"
+      )
+    );
+
+    out.push(
+      '<div class="card"><h3>Submit General Expansion Request</h3>' +
+        '<form id="expansion-form">' +
+        '<div class="grid-two">' +
+        '<div class="form-group"><label for="exp-type">Category</label>' +
+        '<select id="exp-type"' +
+        (frozen ? " disabled" : "") +
+        ">" +
+        '<option value="expand_question">expand_question</option>' +
+        '<option value="add_domain">add_domain</option>' +
+        '<option value="add_section">add_section</option>' +
+        '<option value="add_questions">add_questions</option>' +
+        '<option value="investigate">investigate</option>' +
+        '<option value="add_visualisation">add_visualisation</option>' +
+        '<option value="revise_question">revise_question</option>' +
+        '<option value="correct_finding">correct_finding</option>' +
+        '<option value="resolve_conflict">resolve_conflict</option>' +
+        '<option value="other">other</option>' +
+        "</select></div>" +
+        '<div class="form-group"><label for="exp-priority">Priority</label>' +
+        '<select id="exp-priority"' +
+        (frozen ? " disabled" : "") +
+        ">" +
+        '<option value="medium">medium</option>' +
+        '<option value="high">high</option>' +
+        '<option value="critical">critical</option>' +
+        '<option value="low">low</option>' +
+        "</select></div></div>" +
+        '<div class="grid-two">' +
+        '<div class="form-group"><label for="exp-domain">Target Domain' +
+        '</label><select id="exp-domain"' +
+        (frozen ? " disabled" : "") +
+        ">" +
+        domOpts.join("") +
+        "</select></div>" +
+        '<div class="form-group"><label for="exp-question">Target Question' +
+        '</label><select id="exp-question"' +
+        (frozen ? " disabled" : "") +
+        ">" +
+        decOpts.join("") +
+        "</select></div></div>" +
+        '<div class="form-group"><label for="exp-title">Title</label>' +
+        '<input id="exp-title" type="text" required ' +
+        'placeholder="What is missing or needs correction?"' +
+        (frozen ? " disabled" : "") +
+        " /></div>" +
+        '<div class="form-group"><label for="exp-desc">Description</label>' +
+        '<textarea id="exp-desc" required ' +
+        'placeholder="Describe what the agent should examine..."' +
+        (frozen ? " disabled" : "") +
+        "></textarea></div>" +
+        '<div class="form-group"><label for="exp-coverage">Required coverage ' +
+        '(one topic per line, optional)</label><textarea id="exp-coverage"' +
+        (frozen ? " disabled" : "") +
+        "></textarea></div>" +
+        '<button class="btn btn-primary" type="submit"' +
+        (frozen ? " disabled" : "") +
+        ">Add Expansion Request</button></form></div>"
+    );
+
+    return out.join("");
+  }
+
+  function renderUncertaintiesView() {
+    const items = ui.model.uncertainty_register || [];
+    const out = ['<div class="card"><h2>Uncertainty Register</h2>'];
+    if (items.length === 0) {
+      out.push('<p class="muted">No uncertainties recorded.</p>');
+    }
+    for (const u of items) {
+      out.push(
+        '<div class="option-card"><div class="card-header"><strong>' +
+          esc(u.id) +
+          '</strong><div class="inline-list">' +
+          '<span class="pill">' +
+          esc(u.domain) +
+          '</span><span class="pill ' +
+          statusPillClass(u.confidence || "unknown") +
+          '">confidence: ' +
+          esc(u.confidence || "unknown") +
+          '</span><span class="pill ' +
+          statusPillClass(u.resolution_status) +
+          '">' +
+          esc(u.resolution_status) +
+          "</span></div></div>" +
+          "<p>" +
+          esc(u.description) +
+          "</p><p><strong>Potential impact:</strong> " +
+          esc(u.potential_impact) +
+          "</p><p><strong>Recommended investigation:</strong> " +
+          esc(u.recommended_investigation) +
+          "</p>"
+      );
+      if ((u.related_decisions || []).length > 0) {
+        out.push(
+          '<div class="inline-list"><strong>Related decisions:</strong> ' +
+            u.related_decisions
+              .map(
+                (did) =>
+                  '<button class="chip-btn" data-jump-dec="' +
+                  esc(did) +
+                  '" type="button">' +
+                  esc(did) +
+                  "</button>"
+              )
+              .join(" ") +
+            "</div>"
+        );
+      }
+      for (const ev of u.evidence_examined || []) {
+        out.push(
+          renderEvidenceItem(ev, {
+            domain: u.domain,
+            section: null,
+            question_id: null,
+          })
+        );
+      }
+      out.push("</div>");
+    }
+    out.push("</div>");
+    return out.join("");
+  }
+
+  function renderHistoryView() {
+    const list = ui.model.version_history || [];
+    const out = [
+      '<div class="card"><h2>Version History &amp; Change Reports</h2>',
+    ];
+    for (const v of list) {
+      out.push(
+        '<div class="option-card"><div class="card-header"><strong>v' +
+          esc(v.version) +
+          '</strong><span class="muted">' +
+          esc(v.timestamp) +
+          "</span></div><p>" +
+          esc(v.summary) +
+          "</p>"
+      );
+      if (v.change_report) {
+        out.push(
+          "<pre>" + esc(JSON.stringify(v.change_report, null, 2)) + "</pre>"
+        );
+      }
+      out.push("</div>");
+    }
+    out.push("</div>");
+    return out.join("");
+  }
+
+  function openModal(title, htmlContent) {
+    $("modal-title").textContent = title;
+    $("modal-body").innerHTML = htmlContent;
+    $("modal-backdrop").hidden = false;
+  }
+
+  function closeModal() {
+    $("modal-backdrop").hidden = true;
+    $("modal-body").innerHTML = "";
+  }
+
+  function makeTargetRowHtml(ct) {
+    const kinds = [
+      "",
+      "file",
+      "module",
+      "class",
+      "function",
+      "method",
+      "block",
+      "other",
+    ];
+    return (
+      '<div class="target-row">' +
+      '<input type="text" class="ct-path" placeholder="src/path/file.py" ' +
+      'value="' +
+      esc((ct && ct.path) || "") +
+      '" required />' +
+      '<input type="text" class="ct-symbol" placeholder="Symbol (optional)" ' +
+      'value="' +
+      esc((ct && ct.symbol) || "") +
+      '" />' +
+      '<input type="text" class="ct-lines" placeholder="10-45" ' +
+      'value="' +
+      esc((ct && ct.lines) || "") +
+      '" />' +
+      '<select class="ct-kind">' +
+      kinds
+        .map(
+          (k) =>
+            '<option value="' +
+            k +
+            '"' +
+            ((ct && ct.kind) === k ? " selected" : "") +
+            ">" +
+            (k || "kind...") +
+            "</option>"
+        )
+        .join("") +
+      "</select>" +
+      '<button class="btn btn-small btn-secondary ct-remove" ' +
+      'type="button">&times;</button></div>'
+    );
+  }
+
+  function openDrillDownModal(prefill) {
+    if (AirState.isFrozen(ui.model)) {
+      showToast("Review is frozen. Unfreeze first to add drill-down requests.");
+      return;
+    }
+    const pf = prefill || {};
+    const initTarget = pf.path
+      ? {
+          path: pf.path,
+          symbol: pf.symbol || "",
+          lines: pf.lines || "",
+          kind: pf.symbol ? "function" : "file",
+        }
+      : { path: "", symbol: "", lines: "", kind: "file" };
+    const defaultTitle = pf.path
+      ? "Drill down into " + pf.path + (pf.symbol ? " (" + pf.symbol + ")" : "")
+      : "";
+
+    const body =
+      '<form id="drilldown-form">' +
+      '<p class="muted">Records a structured <code>AIR-EXP-*</code> ' +
+      "(<code>type: drill_down_code</code>) entry in canonical YAML.</p>" +
+      '<div class="form-group"><label>Code Targets (path, symbol, lines, ' +
+      "kind)</label>" +
+      '<div id="dd-targets">' +
+      makeTargetRowHtml(initTarget) +
+      "</div>" +
+      '<button id="btn-add-target" class="btn btn-small btn-secondary" ' +
+      'type="button">+ Add Target</button></div>' +
+      '<div class="grid-two">' +
+      '<div class="form-group"><label for="dd-mode">Drill-Down Mode</label>' +
+      '<select id="dd-mode">' +
+      '<option value="architectural_structure">architectural_structure' +
+      "</option>" +
+      '<option value="function_overview">function_overview</option>' +
+      '<option value="line_by_line">line_by_line</option>' +
+      "</select></div>" +
+      '<div class="form-group"><label for="dd-priority">Priority</label>' +
+      '<select id="dd-priority">' +
+      '<option value="high">high</option>' +
+      '<option value="medium">medium</option>' +
+      '<option value="critical">critical</option>' +
+      '<option value="low">low</option>' +
+      "</select></div></div>" +
+      '<div class="form-group"><label for="dd-title">Request Title</label>' +
+      '<input id="dd-title" type="text" required value="' +
+      esc(defaultTitle) +
+      '" placeholder="Explain what to inspect" /></div>' +
+      '<div class="form-group"><label for="dd-desc">Description</label>' +
+      '<textarea id="dd-desc" required placeholder="Specify questions, ' +
+      'invariants, or alternatives to examine..."></textarea></div>' +
+      '<button class="btn btn-primary" type="submit">' +
+      "Record AIR-EXP Drill-Down</button></form>";
+
+    openModal("Request Code / Structural Drill-Down", body);
+
+    const targetsBox = $("dd-targets");
+    function wireRemoveButtons() {
+      targetsBox.querySelectorAll(".ct-remove").forEach(function (btn) {
+        btn.onclick = function () {
+          if (targetsBox.children.length > 1) {
+            btn.parentElement.remove();
+          }
+        };
+      });
+    }
+    wireRemoveButtons();
+
+    $("btn-add-target").onclick = function () {
+      targetsBox.insertAdjacentHTML("beforeend", makeTargetRowHtml({}));
+      wireRemoveButtons();
+    };
+
+    $("drilldown-form").onsubmit = function (ev) {
+      ev.preventDefault();
+      const rows = Array.from(targetsBox.querySelectorAll(".target-row"));
+      const codeTargets = rows.map(function (row) {
+        return {
+          path: row.querySelector(".ct-path").value.trim(),
+          symbol: row.querySelector(".ct-symbol").value.trim() || null,
+          lines: row.querySelector(".ct-lines").value.trim() || null,
+          kind: row.querySelector(".ct-kind").value || null,
+        };
+      });
+      try {
+        const entry = AirState.createDrillDownRequest(
+          ui.model,
+          {
+            domain: pf.domain || null,
+            section: pf.section || null,
+            question_id: pf.question_id || null,
+            code_targets: codeTargets,
+            drill_down_mode: $("dd-mode").value,
+            priority: $("dd-priority").value,
+            title: $("dd-title").value,
+            description: $("dd-desc").value,
+          },
+          ui.reviewer
+        );
+        saveToLocalStorage();
+        closeModal();
+        showToast("Recorded drill-down request " + entry.id);
+        renderAll();
+      } catch (err) {
+        showToast(err.message);
+      }
+    };
+  }
+
+  function openExportModal(mode) {
+    const yamlText = AirState.exportYaml(ui.model);
+    const fname = AirState.defaultExportFilename(
+      ui.model,
+      ui.reviewer,
+      mode || (AirState.isFrozen(ui.model) ? "frozen" : "default")
+    );
+    const targetPath = AirState.targetOutputPath(fname, ui.targetYamlDir);
+    const hasFsApi = typeof window.showSaveFilePicker === "function";
+
+    const body =
+      '<div class="callout-path"><strong>Target YAML path:</strong> ' +
+      "Save this file to <code>" +
+      esc(targetPath) +
+      "</code> in the target repository.</div>" +
+      '<div class="form-group"><label for="export-fname">Filename</label>' +
+      '<input id="export-fname" type="text" value="' +
+      esc(fname) +
+      '" /></div>' +
+      '<div class="inline-list" style="margin-bottom:12px">' +
+      '<button id="btn-dl-yaml" class="btn btn-primary" type="button">' +
+      "Download YAML</button>" +
+      (hasFsApi
+        ? '<button id="btn-fs-save" class="btn btn-success" type="button">' +
+          "Save to docs/70-validation/air/...</button>"
+        : "") +
+      '<button id="btn-copy-yaml" class="btn btn-secondary" type="button">' +
+      "Copy YAML</button>" +
+      '<button id="btn-reviewer-fname" class="btn btn-secondary btn-small" ' +
+      'type="button">Use Per-Reviewer Filename</button></div>' +
+      "<pre id=\"export-preview\" style=\"max-height:340px\">" +
+      esc(yamlText) +
+      "</pre>";
+
+    openModal("Export Canonical AIR Review YAML", body);
+
+    $("btn-reviewer-fname").onclick = function () {
+      $("export-fname").value = AirState.defaultExportFilename(
+        ui.model,
+        ui.reviewer,
+        "reviewer"
+      );
+    };
+
+    $("btn-dl-yaml").onclick = function () {
+      const name = $("export-fname").value.trim() || fname;
+      const blob = new Blob([yamlText], { type: "text/yaml;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      ui.lastAutosaveAt = new Date().toISOString();
+      ui.dirty = false;
+      updateTopbar();
+      showToast(
+        "Downloaded " + name + " — move into " + ui.targetYamlDir + "/"
+      );
+    };
+
+    if (hasFsApi && $("btn-fs-save")) {
+      $("btn-fs-save").onclick = async function () {
+        const name = $("export-fname").value.trim() || fname;
+        try {
+          const handle = await window.showSaveFilePicker({
+            suggestedName: name,
+            types: [
+              {
+                description: "AIR Review YAML",
+                accept: { "text/yaml": [".yaml", ".yml"] },
+              },
+            ],
+          });
+          const writable = await handle.createWritable();
+          await writable.write(yamlText);
+          await writable.close();
+          ui.fileHandle = handle;
+          ui.lastAutosaveAt = new Date().toISOString();
+          ui.dirty = false;
+          updateTopbar();
+          showToast("Saved YAML via File System Access API.");
+        } catch (err) {
+          if (err && err.name !== "AbortError") {
+            showToast("Save failed: " + err.message);
+          }
+        }
+      };
+    }
+
+    $("btn-copy-yaml").onclick = function () {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(yamlText).then(
+          function () {
+            showToast("Copied YAML to clipboard.");
+          },
+          function () {
+            showToast("Clipboard copy blocked by browser.");
+          }
+        );
+      }
+    };
+  }
+
+  function wireMainEvents() {
+    const main = $("main-content");
+
+    if (
+      window.mermaid &&
+      typeof window.mermaid.render === "function"
+    ) {
+      main.querySelectorAll(".mermaid-render[data-mermaid-src]").forEach(
+        function (box, idx) {
+          const src = decodeURIComponent(box.dataset.mermaidSrc || "");
+          const rid = (box.dataset.mermaidId || "diag") + "-" + idx;
+          AirMermaid.renderDiagram(src, rid).then(function (svg) {
+            box.innerHTML = svg;
+          });
+        }
+      );
+    }
+
+    main.querySelectorAll("[data-jump-dec]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        ui.view = "decision";
+        ui.selectedDecisionId = btn.dataset.jumpDec;
+        renderAll();
+      });
+    });
+
+    main.querySelectorAll("[data-drilldown-ev]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        const data = JSON.parse(decodeURIComponent(btn.dataset.drilldownEv));
+        openDrillDownModal(data);
+      });
+    });
+
+    const decForm = $("decision-form");
+    if (decForm) {
+      const activeDec = (ui.model.decisions || []).find(
+        (d) => d.id === ui.selectedDecisionId
+      );
+      main.querySelectorAll('input[name="dec-option"]').forEach(function (inp) {
+        inp.addEventListener("change", function () {
+          if (!activeDec || !inp.checked) {
+            return;
+          }
+          const optObj = (activeDec.options || []).find(
+            (o) => o.id === inp.value
+          );
+          const dispEl = $("dec-disposition");
+          if (optObj && optObj.is_other) {
+            dispEl.value = "custom_solution";
+          } else if (
+            activeDec.current_implementation &&
+            inp.value === activeDec.current_implementation.option_id
+          ) {
+            dispEl.value = "accept_existing";
+          } else {
+            dispEl.value = "change_to_option";
+          }
+        });
+      });
+
+      const dispEl = $("dec-disposition");
+      if (dispEl) {
+        dispEl.addEventListener("change", function () {
+          if (!activeDec) {
+            return;
+          }
+          const val = dispEl.value;
+          const radios = main.querySelectorAll('input[name="dec-option"]');
+          if (val === "accept_existing") {
+            const currOpt =
+              (activeDec.current_implementation &&
+                activeDec.current_implementation.option_id) ||
+              null;
+            radios.forEach(function (r) {
+              r.checked = currOpt !== null && r.value === currOpt;
+            });
+          } else if (val === "custom_solution") {
+            const otherOpt = (activeDec.options || []).find(
+              (o) => o.is_other === true
+            );
+            radios.forEach(function (r) {
+              r.checked = Boolean(otherOpt && r.value === otherOpt.id);
+            });
+          } else if (
+            val === "pending" ||
+            val === "defer" ||
+            val === "not_applicable" ||
+            val === "requires_investigation"
+          ) {
+            radios.forEach(function (r) {
+              r.checked = false;
+            });
+          }
+        });
+      }
+
+      const saveDecision = function (approveFlag) {
+        const checked = main.querySelector('input[name="dec-option"]:checked');
+        const disp = $("dec-disposition").value;
+        const currOpt =
+          activeDec && activeDec.current_implementation
+            ? activeDec.current_implementation.option_id || null
+            : null;
+        const selOpt =
+          disp === "accept_existing"
+            ? currOpt
+            : checked
+              ? checked.value
+              : null;
+        const custom = $("dec-custom").value;
+        const addReqs = $("dec-add-reqs").value.split("\n");
+        try {
+          AirState.updateDecision(
+            ui.model,
+            ui.selectedDecisionId,
+            {
+              disposition: disp,
+              selected_option_id: selOpt,
+              custom_solution: custom,
+              additional_requirements: addReqs,
+              approve: approveFlag,
+            },
+            ui.reviewer
+          );
+          saveToLocalStorage();
+          showToast(
+            approveFlag
+              ? "Approved " + ui.selectedDecisionId
+              : "Saved " + ui.selectedDecisionId
+          );
+          renderAll();
+        } catch (err) {
+          showToast(err.message);
+        }
+      };
+
+      decForm.addEventListener("submit", function (ev) {
+        ev.preventDefault();
+        saveDecision(false);
+      });
+
+      const appBtn = $("btn-approve-dec");
+      if (appBtn) {
+        appBtn.addEventListener("click", function () {
+          saveDecision(true);
+        });
+      }
+    }
+
+    const cmtForm = $("comment-form");
+    if (cmtForm) {
+      cmtForm.addEventListener("submit", function (ev) {
+        ev.preventDefault();
+        try {
+          AirState.addDecisionComment(
+            ui.model,
+            ui.selectedDecisionId,
+            $("dec-comment-text").value,
+            [],
+            ui.reviewer
+          );
+          saveToLocalStorage();
+          showToast("Added comment.");
+          renderAll();
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    }
+
+    main.querySelectorAll("[data-kc-id]").forEach(function (ta) {
+      ta.addEventListener("change", function () {
+        try {
+          AirState.updateKnowledgeCheckResponse(
+            ui.model,
+            ta.dataset.kcDom,
+            ta.dataset.kcId,
+            ta.value
+          );
+          saveToLocalStorage();
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    });
+
+    main.querySelectorAll("[data-cw-approve]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        const cwId = btn.dataset.cwApprove;
+        const checkedOpt = main.querySelector(
+          'input[name="cw-opt-' + cwId + '"]:checked'
+        );
+        const selOpt = checkedOpt ? checkedOpt.value : null;
+        try {
+          AirState.approveWalkthrough(
+            ui.model,
+            cwId,
+            "approved",
+            selOpt,
+            ui.reviewer
+          );
+          saveToLocalStorage();
+          showToast("Approved walkthrough " + cwId);
+          renderAll();
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    });
+
+    main.querySelectorAll("[data-cw-comment]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        const text = window.prompt("Walkthrough comment:");
+        if (!text) {
+          return;
+        }
+        try {
+          AirState.addWalkthroughComment(
+            ui.model,
+            btn.dataset.cwComment,
+            text,
+            ui.reviewer
+          );
+          saveToLocalStorage();
+          showToast("Added walkthrough comment.");
+          renderAll();
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    });
+
+    main.querySelectorAll("[data-ann-approve]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        try {
+          AirState.approveAnnotation(
+            ui.model,
+            btn.dataset.annApprove,
+            Number.parseInt(btn.dataset.annIdx, 10),
+            "approved",
+            ui.reviewer
+          );
+          saveToLocalStorage();
+          showToast("Approved code annotation.");
+          renderAll();
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    });
+
+    main.querySelectorAll("[data-ann-comment]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        const text = window.prompt("Annotation comment:");
+        if (!text) {
+          return;
+        }
+        try {
+          AirState.addAnnotationComment(
+            ui.model,
+            btn.dataset.annComment,
+            Number.parseInt(btn.dataset.annIdx, 10),
+            text,
+            ui.reviewer
+          );
+          saveToLocalStorage();
+          showToast("Added annotation comment.");
+          renderAll();
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    });
+
+    const newCwBtn = $("btn-new-cw-req");
+    if (newCwBtn) {
+      newCwBtn.addEventListener("click", function () {
+        openDrillDownModal({});
+      });
+    }
+
+    const openDdBtn = $("btn-open-drilldown");
+    if (openDdBtn) {
+      openDdBtn.addEventListener("click", function () {
+        openDrillDownModal({});
+      });
+    }
+
+    const freezeBtn = $("btn-freeze");
+    if (freezeBtn) {
+      freezeBtn.addEventListener("click", function () {
+        try {
+          AirState.freezeReview(ui.model);
+          saveToLocalStorage();
+          showToast("Review frozen and sealed with SHA-256.");
+          renderAll();
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    }
+
+    const unfreezeBtn = $("btn-unfreeze");
+    if (unfreezeBtn) {
+      unfreezeBtn.addEventListener("click", function () {
+        AirState.unfreezeReview(ui.model);
+        saveToLocalStorage();
+        showToast("Review unfrozen for editing.");
+        renderAll();
+      });
+    }
+
+    const expFrozenBtn = $("btn-export-frozen");
+    if (expFrozenBtn) {
+      expFrozenBtn.addEventListener("click", function () {
+        openExportModal("frozen");
+      });
+    }
+
+    const expForm = $("expansion-form");
+    if (expForm) {
+      expForm.addEventListener("submit", function (ev) {
+        ev.preventDefault();
+        try {
+          const domEl = $("exp-domain");
+          const qEl = $("exp-question");
+          const covEl = $("exp-coverage");
+          const entry = AirState.createExpansionRequest(
+            ui.model,
+            {
+              type: $("exp-type").value,
+              priority: $("exp-priority").value,
+              domain: domEl && domEl.value ? domEl.value : null,
+              question_id: qEl && qEl.value ? qEl.value : null,
+              title: $("exp-title").value,
+              description: $("exp-desc").value,
+              required_coverage: covEl ? covEl.value.split("\n") : [],
+            },
+            ui.reviewer
+          );
+          saveToLocalStorage();
+          showToast("Recorded expansion request " + entry.id);
+          renderAll();
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    }
+  }
+
+  function renderMain() {
+    const main = $("main-content");
+    if (!ui.model) {
+      main.innerHTML =
+        '<div class="card"><p>Import an AIR Review YAML file from ' +
+        "<code>docs/70-validation/air/</code> to start.</p></div>";
+      return;
+    }
+    if (ui.view === "dashboard") {
+      main.innerHTML = renderDashboard();
+    } else if (ui.view === "decision") {
+      main.innerHTML = renderDecisionView(ui.selectedDecisionId);
+    } else if (ui.view === "walkthroughs") {
+      main.innerHTML = renderWalkthroughsView();
+    } else if (ui.view === "evolution") {
+      main.innerHTML = renderEvolutionView();
+    } else if (ui.view === "uncertainties") {
+      main.innerHTML = renderUncertaintiesView();
+    } else if (ui.view === "history") {
+      main.innerHTML = renderHistoryView();
+    }
+    wireMainEvents();
+  }
+
+  function renderAll() {
+    updateTopbar();
+    renderSidebar();
+    renderMain();
+  }
+
+  function loadYamlString(yamlText, filename) {
+    const parsed = AirYaml.parse(yamlText);
+    if (!parsed || !parsed.review || !parsed.domains) {
+      throw new Error("Invalid AIR Review YAML structure.");
+    }
+    ui.model = parsed;
+    if (filename) {
+      ui.sourceFilename = filename;
+    }
+    if (!AirState.isValidActor(ui.reviewer)) {
+      ui.reviewer = AirState.resolveInitialReviewer(
+        ui.model,
+        BOOT.gitReviewer
+      );
+    }
+    $("reviewer-name").value = ui.reviewer.name;
+    $("reviewer-email").value = ui.reviewer.email;
+    const decs = ui.model.decisions || [];
+    const hasCurrent = decs.some((d) => d.id === ui.selectedDecisionId);
+    if (!hasCurrent) {
+      ui.selectedDecisionId = decs.length > 0 ? decs[0].id : null;
+    }
+    renderAll();
+  }
+
+  function init() {
+    document.querySelectorAll(".nav-item").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        ui.view = btn.dataset.view;
+        renderAll();
+      });
+    });
+
+    $("nav-search").addEventListener("input", function (ev) {
+      ui.searchQuery = ev.target.value;
+      renderSidebar();
+    });
+
+    const syncReviewer = function () {
+      ui.reviewer = AirState.normalizeActor({
+        name: $("reviewer-name").value,
+        email: $("reviewer-email").value,
+      });
+      if (
+        ui.model &&
+        !AirState.isFrozen(ui.model) &&
+        ui.model.review.status !== "approved" &&
+        AirState.isValidActor(ui.reviewer)
+      ) {
+        ui.model.review.reviewer = ui.reviewer;
+      }
+      updateTopbar();
+    };
+    $("reviewer-name").addEventListener("input", syncReviewer);
+    $("reviewer-email").addEventListener("input", syncReviewer);
+
+    $("btn-import").addEventListener("click", function () {
+      $("file-import").click();
+    });
+
+    $("file-import").addEventListener("change", function (ev) {
+      const file = ev.target.files && ev.target.files[0];
+      if (!file) {
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = function () {
+        try {
+          ui.pendingDraft = null;
+          $("recovery-banner").hidden = true;
+          loadYamlString(String(reader.result || ""), file.name);
+          ui.dirty = false;
+          checkAutosavedDraft();
+          showToast("Imported " + file.name);
+        } catch (err) {
+          showToast("Import error: " + err.message);
+        }
+      };
+      reader.readAsText(file);
+      ev.target.value = "";
+    });
+
+    $("btn-drilldown").addEventListener("click", function () {
+      const dec =
+        ui.view === "decision" && ui.model
+          ? (ui.model.decisions || []).find(
+              (d) => d.id === ui.selectedDecisionId
+            )
+          : null;
+      openDrillDownModal(
+        dec
+          ? { domain: dec.domain, section: dec.section, question_id: dec.id }
+          : {}
+      );
+    });
+
+    $("btn-export").addEventListener("click", function () {
+      if (!ui.model) {
+        return;
+      }
+      openExportModal();
+    });
+
+    $("modal-close").addEventListener("click", closeModal);
+    $("modal-backdrop").addEventListener("click", function (ev) {
+      if (ev.target === $("modal-backdrop")) {
+        closeModal();
+      }
+    });
+
+    $("btn-restore-draft").addEventListener("click", function () {
+      if (ui.pendingDraft && ui.pendingDraft.yaml) {
+        loadYamlString(ui.pendingDraft.yaml);
+        if (ui.pendingDraft.reviewer) {
+          ui.reviewer = AirState.normalizeActor(ui.pendingDraft.reviewer);
+          $("reviewer-name").value = ui.reviewer.name;
+          $("reviewer-email").value = ui.reviewer.email;
+        }
+        $("recovery-banner").hidden = true;
+        showToast("Restored autosaved draft.");
+        renderAll();
+      }
+    });
+
+    $("btn-discard-draft").addEventListener("click", function () {
+      if (ui.model) {
+        try {
+          window.localStorage.removeItem(AirState.storageKey(ui.model));
+        } catch (_err) {
+          // Ignore.
+        }
+      }
+      ui.pendingDraft = null;
+      $("recovery-banner").hidden = true;
+      showToast("Discarded local draft.");
+    });
+
+    window.addEventListener("beforeunload", function (ev) {
+      if (ui.dirty) {
+        ev.preventDefault();
+        ev.returnValue = "";
+      }
+    });
+
+    if (BOOT.reviewYaml) {
+      try {
+        loadYamlString(BOOT.reviewYaml, BOOT.sourceFilename);
+        checkAutosavedDraft();
+      } catch (err) {
+        $("main-content").innerHTML =
+          '<div class="card"><p>Failed to parse bundled YAML: ' +
+          esc(err.message) +
+          "</p></div>";
+      }
+    } else {
+      renderAll();
+    }
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", init);
+  } else {
+    init();
+  }
+})();

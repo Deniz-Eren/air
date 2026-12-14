@@ -21,6 +21,12 @@ Changelog](https://keepachangelog.com).
 
 ### Added
 
+- Added offline HTML5, CSS, and vanilla JavaScript templates for the review
+  application (`assets/templates/app/`), `tools/air/generate_app.py` for
+  `build/air/`, and unit and Node.js tests.
+- Added offline Mermaid SVG output, Git reviewer pre-fill, multi-reviewer
+  approvals and comments, drill-down forms, freeze locks, and offline
+  `code_walkthroughs` views that write YAML into `docs/70-validation/air/`.
 - Added multi-reviewer `{ name, email }` identity on approvals and comments, and
   a CLI tool to merge multiple YAML files (`tools/air/merge_reviews.py`).
 - Added source SHA-256 fingerprints (`tools/air/code_fingerprint.py`),

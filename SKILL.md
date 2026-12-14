@@ -110,10 +110,18 @@ assume the current stack or architecture must stay unchanged.
    python3 "$SKILL/tools/air/install_target_hooks.py" "<target>"
    ```
 
-5. Generate the offline HTML application for reviews into `<target>/build/air/`.
-   Pre-fill reviewer `{ name, email }` from `git config user.name` and `git
-   config user.email`. The human opens it locally and exports updated YAML back
-   to `<target>/docs/70-validation/air/`.
+5. Generate the offline HTML application for reviews into `<target>/build/air/`
+   from the templates in [assets/templates/app/](assets/templates/app/):
+
+   ```bash
+   python3 "$SKILL/tools/air/generate_app.py" \
+     "<target>/docs/70-validation/air/air-review-v1.0.yaml" \
+     --repo "<target>" --ensure-validation-dir
+   ```
+
+   This command pre-fills reviewer `{ name, email }` from `git config user.name`
+   and `git config user.email`. The human opens `<target>/build/air/index.html`
+   locally and exports updated YAML back to `<target>/docs/70-validation/air/`.
 
 ### Phase 4: Human Review
 
