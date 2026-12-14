@@ -20,6 +20,41 @@ Keep entries newest first without changes to their initial IDs or links.
 :columns: id; title; status; traces as "Traces to"; traces_back as "Traced by"
 ```
 
+### RDM_0001 — Supply AIR v0.1.0 validated on a sample project
+
+```{roadmap} Supply AIR v0.1.0 validated on a sample project
+---
+id: RDM_0001
+status: done
+traces: >-
+  SYS_CORE_0001, SYS_SCHEMA_0001, SYS_APP_0001, SYS_EVOLUTION_0001,
+  SYS_HANDOVER_0001
+---
+
+Completed 2026-12-14. Supplied the AIR v0.1.0 agent skill, YAML schema v1.0.0,
+offline HTML application, evolution workflow, and refactoring handover contract.
+Added the full-lifecycle sample review, known limitations, 28-criteria
+acceptance matrix, and automated lifecycle tests across all five domains.
+```
+
+### TSK_0007 — Deliver sample lifecycle review, limitations, and criteria matrix
+
+```{task} Deliver sample lifecycle review, limitations, and criteria matrix
+---
+id: TSK_0007
+status: done
+traces: >-
+  SYS_CORE_0001, SYS_SCHEMA_0001, SYS_APP_0001, SYS_EVOLUTION_0001,
+  SYS_HANDOVER_0001
+---
+
+Completed 2026-12-14. Added the eight-phase `pulse-telemetry` sample review
+(`assets/examples/lifecycle/`) and known limitations
+(`references/known-limitations.md`). Added the 28-criteria acceptance matrix
+(`docs/60-verification/acceptance-matrix.md`), `VER_HANDOVER_0003`, and
+automated validation tests (`tests/handover/test_sample_lifecycle.py`).
+```
+
 ### TSK_0006 — Write refactoring handover contract and lifecycle tests
 
 ```{task} Write refactoring handover contract and lifecycle tests

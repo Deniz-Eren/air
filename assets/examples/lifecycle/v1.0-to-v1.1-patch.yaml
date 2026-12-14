@@ -1,0 +1,233 @@
+# Copyright (c) 2026 Deniz Eren <deniz.eren@outlook.com>
+# SPDX-License-Identifier: MIT
+#
+# Evolution patch for Phase 5 regeneration (v1.0 -> v1.1).
+
+summary: >
+  Expand concurrency shutdown design (CONC-002), add shutdown sequence diagram
+  to CONC-001, and add on-demand line-by-line walkthrough AIR-CW-001 for
+  EventLoop::step.
+
+modify_decisions:
+  - id: "CONC-001"
+    append_evidence:
+      - path: "src/runtime/event_loop.cpp"
+        lines: "120-142"
+        symbol: "EventLoop::stop"
+        kind: "source"
+        summary: "Sets raw bool stop_flag_ without atomic acquire-release."
+    append_diagrams:
+      - id: "DIAG-CONC-001"
+        title: "Ordered daemon shutdown sequence"
+        type: "sequence"
+        description: "Stop reader, close queue, flush final batch, join thread."
+        mermaid: |
+          sequenceDiagram
+            Signal->>UdpReader: stop()
+            UdpReader->>BoundedQueue: close()
+            StorageWriter->>BoundedQueue: drain_remaining()
+            StorageWriter->>SqliteStore: flush_final()
+            Signal->>StorageWriter: join()
+
+add_decisions:
+  - id: "CONC-002"
+    domain: "detailed_design"
+    section: "concurrency"
+    title: "Daemon shutdown ordering and queue drain policy"
+    question: "How should shutdown drain buffered telemetry frames safely?"
+    context: >
+      Introducing a bounded queue between UdpReader and StorageWriter requires
+      a deterministic shutdown handshake to prevent deadlocks or lost batches.
+    why_it_matters: >
+      Incorrect join ordering deadlocks condition_variable waits or drops the
+      final in-memory telemetry batch on SIGTERM.
+    current_implementation:
+      summary: "No worker thread; stop_flag_ exits the single loop immediately."
+      option_id: null
+      spans_multiple: false
+    evidence:
+      - path: "src/runtime/event_loop.cpp"
+        lines: "120-142"
+        symbol: "EventLoop::stop"
+        kind: "source"
+        summary: "Plain boolean flag ends loop without queue drain protocol."
+    documented_intention: "Daemon must exit cleanly on SIGTERM without data loss."
+    inferred_rationale: "Drain protocol was omitted while loop stayed inline."
+    confidence: "verified"
+    options:
+      - id: "opt_immediate_drop"
+        label: "Immediate stop and discard queued frames"
+        summary: "Wake writer thread and exit without draining queued frames."
+        advantages:
+          - "Fastest exit latency."
+        disadvantages:
+          - "Loses buffered sensor frames on routine restart."
+        consequences: "Data loss during maintenance restarts."
+      - id: "opt_ordered_drain"
+        label: "Close queue, drain with bounded timeout, then join"
+        summary: "Stop UDP reader, close queue, flush remaining batch, join."
+        advantages:
+          - "Preserves buffered telemetry and avoids shutdown deadlocks."
+        disadvantages:
+          - "Adds configurable drain timeout test cases."
+        consequences: "Clean deterministic SIGTERM shutdown."
+    recommendation:
+      option_id: "opt_ordered_drain"
+      rationale: >
+        Closing the queue after stopping UDP reads guarantees StorageWriter
+        wakes, commits remaining frames, and exits within a bounded timeout.
+      subjective_tradeoff: false
+    consequences:
+      accept_existing: "No safe multi-threaded shutdown contract exists."
+      change: "Implement close-and-drain handshake with TSan shutdown test."
+    human_decision:
+      disposition: "pending"
+      selected_option_id: null
+      custom_solution: null
+      additional_requirements: []
+      approvals: []
+      comments: []
+    relationships:
+      depends_on:
+        - "ARCH-001"
+        - "CONC-001"
+      impacts: []
+      related_decisions:
+        - "CONC-001"
+      related_requirements:
+        - "SWR_CONC_0002"
+      related_components:
+        - "src/runtime/event_loop.cpp"
+    lifecycle:
+      review_status: "unreviewed"
+      approval_status: "pending"
+      approved_in_version: null
+      superseded_by: null
+      introduced_in_version: "1.1"
+      last_modified_in_version: "1.1"
+
+add_walkthroughs:
+  - id: "AIR-CW-001"
+    expansion_request_id: "AIR-EXP-002"
+    title: "Line-by-line walkthrough of EventLoop::step"
+    mode: "line_by_line"
+    summary: >
+      EventLoop::step performs socket recvfrom, frame parsing, and synchronous
+      SQLite batch flushing inside one blocking iteration.
+    related_decisions:
+      - "ARCH-001"
+      - "CONC-002"
+    targets:
+      - path: "src/runtime/event_loop.cpp"
+        lines: "84-119"
+        symbol: "EventLoop::step"
+        kind: "method"
+    diagrams:
+      - id: "DIAG-CW-001"
+        title: "Current EventLoop::step control flow"
+        type: "data_flow"
+        description: "Shows where blocking SQLite flush stalls UDP reads."
+        mermaid: |
+          flowchart TD
+            Read["recvfrom() UDP datagram"] --> Parse["parse_frame()"]
+            Parse --> Batch["append to batch_"]
+            Batch --> Flush["SqliteStore::flush() (blocking)"]
+    annotations:
+      - id: "ANN-CW-001-1"
+        path: "src/runtime/event_loop.cpp"
+        lines: "84-98"
+        symbol: "EventLoop::step"
+        code: |
+          const ssize_t n = ::recvfrom(sock_fd_, buf_, sizeof(buf_), 0,
+                                       nullptr, nullptr);
+          if (n <= 0) { return; }
+        explanation: >
+          Reads a single UDP datagram directly into a fixed member buffer on the
+          main thread without non-blocking poll timeout handling.
+        observations:
+          - "Socket buffer overflows silently when downstream steps stall."
+        alternatives:
+          - "Move recvfrom into dedicated UdpReader thread pushing to queue."
+        related_decision_id: "ARCH-001"
+        approval_status: "pending"
+        approvals: []
+        comments: []
+      - id: "ANN-CW-001-2"
+        path: "src/runtime/event_loop.cpp"
+        lines: "105-119"
+        symbol: "EventLoop::step"
+        code: |
+          if (batch_.size() >= batch_limit_) {
+            store_.flush(batch_);
+            batch_.clear();
+          }
+        explanation: >
+          Calls synchronous SQLite commit inline and clears batch_ only after
+          flush succeeds, leaving uncaught exceptions unhandled.
+        observations:
+          - "Blocks UDP ingestion for full fsync duration."
+        alternatives:
+          - "Hand batch to StorageWriter via BoundedQueue with StatusOr error."
+        related_decision_id: "ARCH-001"
+        approval_status: "pending"
+        approvals: []
+        comments: []
+    options:
+      - id: "opt_cw_split"
+        label: "Split into UdpReader and StorageWriter stages"
+        summary: "Replace inline flush with bounded queue handoff."
+        advantages:
+          - "Eliminates blocking disk I/O on socket thread."
+        disadvantages:
+          - "Adds thread lifecycle and drain coordination."
+        consequences: "Aligns with ARCH-001 and CONC-002."
+      - id: "opt_cw_keep"
+        label: "Retain inline flush with shorter batch limit"
+        summary: "Keep single thread and tune SQLite busy timeout."
+        advantages:
+          - "Minimal code churn."
+        disadvantages:
+          - "Still drops packets under storage latency spikes."
+        consequences: "Contradicts ARCH-001 approved decision."
+    lifecycle:
+      review_status: "unreviewed"
+      approval_status: "pending"
+      approved_in_version: null
+    approvals: []
+    comments: []
+
+add_uncertainties:
+  - id: "AIR-UNC-002"
+    description: >
+      Maximum acceptable SIGTERM drain timeout in systemd service unit is not
+      specified in deployment files.
+    domain: "detailed_design"
+    evidence_examined:
+      - path: "src/runtime/event_loop.cpp"
+        lines: "120-142"
+        symbol: "EventLoop::stop"
+        kind: "source"
+        summary: "No shutdown timeout constant exists in source or config."
+    confidence: "unknown"
+    potential_impact: "Systemd SIGKILL could interrupt final SQLite flush."
+    recommended_investigation: "Verify TimeoutStopSec in deployment unit file."
+    resolution_status: "open"
+    related_decisions:
+      - "CONC-002"
+
+new_issues_discovered:
+  - "EventLoop::stop uses non-atomic boolean stop_flag_."
+
+resolve_expansions:
+  - id: "AIR-EXP-001"
+    status: "resolved"
+    agent_response: >
+      Examined EventLoop::stop, appended shutdown evidence and sequence diagram
+      DIAG-CONC-001 to CONC-001, and added atomic decision CONC-002 for queue
+      drain ordering.
+  - id: "AIR-EXP-002"
+    status: "resolved"
+    agent_response: >
+      Generated line-by-line walkthrough AIR-CW-001 covering EventLoop::step
+      (lines 84-119) with control-flow diagram DIAG-CW-001 and refactoring
+      options.

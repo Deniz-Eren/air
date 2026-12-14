@@ -119,9 +119,11 @@ class SkillStructureTests(unittest.TestCase):
             "references/yaml-schema.md",
             "references/evolution-and-regeneration.md",
             "references/refactoring-handover.md",
+            "references/known-limitations.md",
             "assets/schemas/air-review.schema.json",
             "assets/templates/validation-air-index.md",
             "assets/templates/questionnaire-starter.yaml",
+            "assets/examples/lifecycle/README.md",
         }
         self.assertTrue(
             required_skill_links.issubset(skill_links),

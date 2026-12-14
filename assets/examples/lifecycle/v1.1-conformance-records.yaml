@@ -1,0 +1,76 @@
+# Copyright (c) 2026 Deniz Eren <deniz.eren@outlook.com>
+# SPDX-License-Identifier: MIT
+#
+# Phase 8 conformance records mapping locally modifiable approved decisions
+# (excluding deferred DATA-001 and read-only system skill SCAF-001).
+
+conformance_records:
+  - decision_id: "TECH-001"
+    status: "implemented"
+    evidence:
+      - path: "CMakeLists.txt"
+        lines: "1-48"
+        symbol: "project(pulse_telemetry)"
+        kind: "build"
+        summary: "CMake 3.24+ out-of-source build retained and verified."
+    notes: "Build verified with out-of-source CMake preset under build/."
+
+  - decision_id: "ARCH-001"
+    status: "implemented"
+    evidence:
+      - path: "src/runtime/event_loop.cpp"
+        lines: "1-96"
+        symbol: "BoundedQueue"
+        kind: "source"
+        summary: "Decoupled UdpReader and StorageWriter via 4096-frame queue."
+      - path: "docs/architecture.md"
+        lines: "14-35"
+        symbol: null
+        kind: "doc"
+        summary: "Architecture doc aligned with implemented bounded queue."
+    notes: "Configurable queue capacity defaults to 4096 with drop counter."
+
+  - decision_id: "CONC-001"
+    status: "implemented"
+    evidence:
+      - path: "src/runtime/metrics.hpp"
+        lines: "12-40"
+        symbol: "RuntimeMetrics"
+        kind: "source"
+        summary: "Replaced plain globals with std::atomic counters and mutex."
+    notes: "Verified clean under ThreadSanitizer concurrency unit suite."
+
+  - decision_id: "CONC-002"
+    status: "implemented"
+    evidence:
+      - path: "src/runtime/event_loop.cpp"
+        lines: "97-134"
+        symbol: "EventLoop::stop"
+        kind: "source"
+        summary: "Stops reader, closes queue, drains with timeout, joins thread."
+    notes: "Deterministic SIGTERM drain tested with TSan integration test."
+
+  - decision_id: "ERR-001"
+    status: "implemented"
+    evidence:
+      - path: "src/parser/json_frame.cpp"
+        lines: "30-68"
+        symbol: "parse_frame"
+        kind: "source"
+        summary: "Returns StatusOr<TelemetryFrame> with structured error code."
+      - path: "src/storage/sqlite_store.cpp"
+        lines: "80-128"
+        symbol: "SqliteStore::flush"
+        kind: "source"
+        summary: "Bounded retry on SQLITE_BUSY with elapsed ms stderr JSON log."
+    notes: "Eliminated uncaught exceptions across parser and storage boundary."
+
+  - decision_id: "INTG-001"
+    status: "implemented"
+    evidence:
+      - path: "tests/CMakeLists.txt"
+        lines: "1-38"
+        symbol: "add_test"
+        kind: "build"
+        summary: "Registered Python inspector pytest suite as CTest target."
+    notes: "Single ctest invocation runs both C++ and Python test suites."

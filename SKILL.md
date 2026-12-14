@@ -230,3 +230,9 @@ report, and verify that approved human decisions did not change.
   completion checks and final reporting, Phase 7 refactoring handover contract
   and preflight gate, and Phase 8 conformance verification
   (`handover_review.py`).
+- [known-limitations.md](references/known-limitations.md): Verified technical
+  boundaries and practical mitigations for browser persistence, offline SVG
+  output, source fingerprints, hooks, and runtime dependencies.
+- [lifecycle sample](assets/examples/lifecycle/README.md): Complete eight-phase
+  sample review (`v1.0` through freeze, regeneration, approval, and conformance)
+  for `pulse-telemetry`.

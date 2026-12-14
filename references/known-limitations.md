@@ -1,0 +1,96 @@
+# AIR Known Limitations and Mitigations
+
+This document records the verified technical and operational boundaries of the
+`air` skill (v0.1.0, schema v1.0.0) and gives a practical alternative for each
+item.
+
+## 1. Browser Filesystem Access and Local Storage
+
+- **Limitation:** A standalone HTML application in a browser cannot overwrite
+  local disk files without user action. Browser `localStorage` belongs to one
+  origin and browser profile, and private modes or storage limits can erase it.
+- **Mitigation:** Export canonical YAML files into
+  `<target>/docs/70-validation/air/` with the download control. Supported
+  browsers also supply the optional File System Access API
+  (`showSaveFilePicker`). Use `localStorage` only as a temporary crash-recovery
+  aid.
+
+## 2. Offline Mermaid SVG Output Subset
+
+- **Limitation:** The zero-dependency offline engine
+  (`assets/templates/app/mermaid-offline.js`) outputs native SVG for
+  `flowchart`, `graph`, `sequenceDiagram`, `stateDiagram`, and
+  `stateDiagram-v2`. Other Mermaid diagram types (such as `classDiagram` or
+  `erDiagram`) output a readable source-preview SVG fallback.
+- **Mitigation:** Author review diagrams with `flowchart`, `sequenceDiagram`, or
+  `stateDiagram-v2` for native offline SVG output. If another Mermaid diagram
+  type is necessary, load a vendored `mermaid` script onto `globalThis.mermaid`.
+  `mermaid-offline.js` then delegates SVG output to it automatically.
+
+## 3. Browser YAML Codec Subset
+
+- **Limitation:** The zero-dependency browser YAML codec
+  (`assets/templates/app/yaml-codec.js`) supports the YAML subset used by the
+  AIR schema (mappings, sequences, folded and literal block scalars, quoted and
+  unquoted scalars, and flow collections). It does not support YAML anchors,
+  aliases, merge keys (`<<`), custom tags, or multi-document streams.
+- **Mitigation:** Keep AIR review files within the canonical JSON-compatible
+  YAML subset. Validate every exported file with `scripts/validate_review.py`
+  (which parses with PyYAML).
+
+## 4. Source-Code Symbol Fingerprints Across Languages
+
+- **Limitation:** `tools/air/code_fingerprint.py` extracts Python symbols with
+  the Python `ast` module. It extracts C, C++, JavaScript, TypeScript, Rust, Go,
+  and Java symbols with brace-pair heuristics. For other languages, it uses
+  explicit line ranges or whole-file SHA-256 hashes.
+- **Mitigation:** Always record exact `lines` ranges next to `symbol` in
+  evidence items and walkthrough targets. Source hashes then stay deterministic
+  across all languages.
+
+## 5. Cryptographic Approval Signatures and Hook Environment
+
+- **Limitation:** `tools/air/install_target_hooks.py` embeds the active Python
+  interpreter path. Signature verification on approval commits (`git commit -S`)
+  requires Git with SSH (`gpg.ssh.allowedSignersFile`) or GPG keys configured.
+- **Mitigation:** Run `install_target_hooks.py` from the project virtual
+  environment (or system Python with AIR packages). Run
+  `tools/air/verify_approvals.py` in CI with the same signer trust store.
+
+## 6. Target Approval Hooks During Active Refactoring
+
+- **Limitation:** Refactoring edits to source files that approved
+  `change_to_option` or `custom_solution` decisions cite change their
+  pre-refactoring hashes. The target `pre-commit` hook blocks commits when any
+  tracked YAML file in `docs/70-validation/air/` holds stale hashes.
+- **Mitigation:** Keep the signed Phase 6 commit or tag as the immutable
+  `--baseline` record (read it with `git show <ref>:docs/70-validation/air/...`
+  in Phase 8). For intermediate Phase 7 commits, defer commits until Phase 8
+  ends. Alternatively, run `verify_approvals.py fix` only on the active branch
+  copy and keep the archived Phase 6 commit unchanged.
+
+## 7. Optional Multi-Agent Orchestration
+
+- **Limitation:** AIR does not bundle a vendor-specific multi-agent framework.
+  Specialist reconnaissance subagents depend on the host AI platform.
+- **Mitigation:** Every AIR workflow (Phases 1 to 8) runs deterministically with
+  one coding agent. Use specialist read-only subagents only when the host
+  platform supports them and they improve examination quality.
+
+## 8. Python Schema Validation Dependencies
+
+- **Limitation:** `scripts/validate_review.py` requires Python 3.11+, `PyYAML`,
+  and either `jsonschema-rs` or `jsonschema`. If neither JSON Schema package is
+  present, validation stops with an error and does not skip checks.
+- **Mitigation:** Install `requirements.txt` in a Python virtual environment
+  before you run AIR validation, evolution, or handover commands.
+
+## 9. Human Accountability for Architectural Judgment
+
+- **Limitation:** Automated validators verify schema structure, identifier
+  integrity, answer preservation, and cryptographic digests, not architectural
+  soundness. Evidence accuracy and recommendation quality depend on the review
+  agent when it examines actual repository files.
+- **Mitigation:** Do not use automated validation as architectural approval. The
+  human owner examines evidence, challenges recommendations, records explicit
+  decisions, and approves the refactoring plan before code changes.

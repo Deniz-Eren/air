@@ -9,6 +9,7 @@ reports, and the in-code traceability index.
 
 traceability
 code-trace
+acceptance-matrix
 *
 ```
 

@@ -21,6 +21,11 @@ Changelog](https://keepachangelog.com).
 
 ### Added
 
+- Added the full-lifecycle `pulse-telemetry` sample review
+  (`assets/examples/lifecycle/`) and known limitations
+  (`references/known-limitations.md`). Added the 28-criteria acceptance matrix
+  (`docs/60-verification/acceptance-matrix.md`), `VER_HANDOVER_0003`, and
+  automated tests (`tests/handover/test_sample_lifecycle.py`).
 - Added `tools/air/handover_review.py` (`check`, `approve`, `report`,
   `preflight`, and `verify`), `references/refactoring-handover.md`, conformance
   validation checks in `scripts/validate_review.py`, `COMP_HANDOVER_0001`,

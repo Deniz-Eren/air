@@ -21,18 +21,4 @@ normative model through `:traces:`.
 :columns: id; title; status; traces as "Traces to"; traces_back as "Traced by"
 ```
 
-### TSK_0007 — Deliver sample lifecycle review, limitations, and criteria matrix
-
-```{task} Deliver sample lifecycle review, limitations, and criteria matrix
----
-id: TSK_0007
-status: open
-traces: >-
-  SYS_CORE_0001, SYS_SCHEMA_0001, SYS_APP_0001, SYS_EVOLUTION_0001,
-  SYS_HANDOVER_0001
----
-
-Make a full-lifecycle sample review with freeze, regeneration, approval, and
-handover. Record known limitations and write a matrix that connects all 28
-acceptance criteria to artifacts and tests.
-```
+No active tasks are open. See [ROADMAP.md](ROADMAP.md) for upcoming milestones.

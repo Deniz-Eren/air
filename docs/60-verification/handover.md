@@ -29,3 +29,20 @@ lifecycle test on a Git repository for {need}`SYS_HANDOVER_0001` and
 multi-reviewer merge, freeze, expansion, regeneration, signed approval, handover
 preflight, refactoring edits, and Phase 8 conformance verification.
 ```
+
+```{ver} Verify sample lifecycle artifacts, limitations, and criteria matrix
+---
+id: VER_HANDOVER_0003
+status: active
+tags: integration
+verifies: >-
+  SYS_CORE_0001, SYS_SCHEMA_0001, SYS_APP_0001, SYS_EVOLUTION_0001,
+  SYS_HANDOVER_0001
+---
+
+`SampleLifecycleTests` in `tests/handover/test_sample_lifecycle.py` validates
+all sample AIR YAML files in `assets/examples/lifecycle/` and repeats freeze,
+regeneration, HTML generation, final reports, `preflight`, and conformance. It
+also verifies `references/known-limitations.md` and examines all 28 acceptance
+criteria and file paths in `docs/60-verification/acceptance-matrix.md`.
+```

@@ -1,0 +1,82 @@
+# Copyright (c) 2026 Deniz Eren <deniz.eren@outlook.com>
+# SPDX-License-Identifier: MIT
+#
+# Full-lifecycle sample AIR review: Phase 5 expansion manifest.
+
+handover_type: air_review_evolution
+review_id: AIR-LIFE-001
+review_version: '1.0'
+suggested_next_version: '1.1'
+schema_version: 1.0.0
+skill_version: 0.1.0
+project_name: pulse-telemetry
+repository_path: ~/projects/pulse-telemetry
+commit_ref: a1b2c3d4e5f60718293a4b5c6d7e8f9012345678
+status: frozen
+frozen_at: '2026-12-14T09:35:00Z'
+content_sha256: a802053ed536c39c745a605ae5de5efa287696c185539496111c44bc1b772713
+target_yaml_path: docs/70-validation/air/air-review-v1.0-frozen.yaml
+pending_expansion_ids:
+- AIR-EXP-001
+- AIR-EXP-002
+pending_expansions:
+- id: AIR-EXP-001
+  type: expand_question
+  kind: expansion
+  priority: high
+  title: Expand concurrency and shutdown examination
+  description: Examine thread ownership, shutdown drain ordering, and ThreadSanitizer
+    verification.
+  target:
+    domain: detailed_design
+    section: concurrency
+    question_id: CONC-001
+  requested_actions:
+  - investigate_existing_implementation
+  - generate_additional_questions
+  - generate_relevant_diagrams
+  required_coverage:
+  - Thread ownership
+  - Shutdown ordering and deadlock prevention
+  - ThreadSanitizer test coverage
+  expected_outputs:
+  - Additional shutdown decision
+  - Shutdown sequence Mermaid diagram
+- id: AIR-EXP-002
+  type: drill_down_code
+  kind: investigation
+  priority: high
+  title: Line-by-line drill-down of EventLoop::step
+  description: Explain the socket read and inline SQLite flush lines so refactoring
+    boundaries are explicit.
+  target:
+    domain: system_architecture
+    section: core_topology
+    question_id: ARCH-001
+    code_targets:
+    - path: src/runtime/event_loop.cpp
+      lines: 84-119
+      symbol: EventLoop::step
+      kind: method
+  requested_actions:
+  - investigate_existing_implementation
+  - generate_code_walkthrough
+  - generate_relevant_diagrams
+  drill_down_mode: line_by_line
+  required_coverage:
+  - UDP recvfrom buffer handling
+  - Inline flush blocking boundary
+  expected_outputs:
+  - Line-by-line walkthrough AIR-CW-001
+regeneration_instructions:
+- Validate docs/70-validation/air/air-review-v1.0-frozen.yaml with scripts/validate_review.py.
+- Examine every entry in pending_expansions against the target repository in read-only
+  mode without relying on chat history.
+- Keep every existing decision ID and human_decision intact; supersede an ID with
+  superseded_by only if its underlying meaning changes materially.
+- For drill_down_code requests, add code_walkthroughs (AIR-CW-*) linked via expansion_request_id
+  with the requested drill_down_mode.
+- Regenerate to v1.1 with tools/air/evolve_review.py regenerate to record the change_report
+  and validate transitions with --previous.
+- Regenerate the disposable offline HTML app in build/air/ with tools/air/generate_app.py
+  for continued human review.
