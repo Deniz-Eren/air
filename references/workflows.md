@@ -161,44 +161,66 @@ expansion, freeze, handover, and regeneration specification.
 
 ## Phase 6: Review Completion and Approval
 
-1. Validate the completed review YAML in `<target>/docs/70-validation/air/`. Add
-   `--strict-completion` to reject active `pending` or `requires_investigation`
-   items while explicitly deferred items stay valid.
+See [refactoring-handover.md](refactoring-handover.md) for the full Phase 6 to
+Phase 8 contract and CLI procedures.
+
+1. Run `tools/air/handover_review.py check` on the review YAML in
+   `<target>/docs/70-validation/air/`. Add `--strict-completion` to reject
+   active `pending` or `requires_investigation` items while explicitly deferred
+   items stay valid:
+
+   ```bash
+   python3 "$SKILL/tools/air/handover_review.py" check \
+     "<target>/docs/70-validation/air/air-review-v1.1.yaml" \
+     --strict-completion --repo "<target>"
+   ```
+
 2. Examine unresolved decisions, incompatible dependencies, open expansion
    requests, domain coverage, evidence completeness, and open uncertainties.
 3. Mark deferred items explicitly (`disposition`: `defer`, `review_status`:
-   `reviewed`, `approval_status`: `deferred`). Omit `--strict-completion` only
-   when you deliberately keep unresolved items `pending`. Never fabricate human
-   approval.
-4. Record per-reviewer `approvals[]` (`reviewer: { name, email }`,
-   `decided_at`), `approved_in_version`, `review.approvals[]`, and
-   `project.commit_ref`. Stamp source and YAML item fingerprints:
+   `reviewed`, `approval_status`: `deferred`). Pass `--allow-unresolved` to
+   `approve` only when you deliberately keep unresolved items `pending`. Never
+   fabricate human approval.
+4. Record `review.approvals[]`, `project.commit_ref`, handover readiness, source
+   and item fingerprints, and `content_sha256` with `approve`:
 
    ```bash
-   python3 "$SKILL/tools/air/verify_approvals.py" fix \
-     --stamp-hashes --repo "<target>"
+   python3 "$SKILL/tools/air/handover_review.py" approve \
+     "<target>/docs/70-validation/air/air-review-v1.1.yaml" \
+     -o "<target>/docs/70-validation/air/air-review-v1.1-approved.yaml" \
+     --repo "<target>" --stamp-hashes
    ```
 
-   Compute `content_sha256` with `--print-sha256`, write it to
-   `review.integrity.content_sha256`, and re-validate.
 5. Commit newly approved items with a cryptographic Git signature (`git commit
    -S`) whose signer email matches `reviewer.email`. Routine commits without new
    approvals stay unsigned. If a later edit changes an approved item or cited
    source code, `pre-commit` blocks the commit. Run
    `tools/air/verify_approvals.py fix --repo "<target>"` and stage the
    invalidated YAML.
-6. Write the final AIR report with the overview, architecture, approved and
-   deferred decisions, and rejected choices. Include uncertainties, technical
-   debt, risks, coverage, and refactoring priorities.
+6. Write the 14-section final AIR report with `handover_review.py report`:
+
+   ```bash
+   python3 "$SKILL/tools/air/handover_review.py" report \
+     "<target>/docs/70-validation/air/air-review-v1.1-approved.yaml" \
+     -o "<target>/docs/70-validation/air/air-review-v1.1-report.md"
+   ```
 
 ## Phase 7: Refactoring Handover
 
 1. Give the approved, sealed YAML in `<target>/docs/70-validation/air/` to the
    refactoring workflow.
-2. Before code changes, the refactoring agent must validate the YAML and examine
-   contradictions and dependencies. It must map affected requirements,
-   interfaces, and tests, and assess migration risks. It must then write a
-   phased refactoring plan and get human approval before work starts.
+2. Before code changes, run `tools/air/handover_review.py preflight` to validate
+   the YAML and examine contradictions and dependencies. Map affected
+   requirements, interfaces, and tests, assess migration risks, write a phased
+   refactoring plan, and get human approval before work starts:
+
+   ```bash
+   python3 "$SKILL/tools/air/handover_review.py" preflight \
+     "<target>/docs/70-validation/air/air-review-v1.1-approved.yaml" \
+     --repo "<target>" \
+     -o "<target>/docs/70-validation/air/air-refactoring-plan.md"
+   ```
+
 3. During refactoring, preserve current behavior unless an approved decision
    explicitly changes it. Record each deviation explicitly.
 4. **Never modify read-only system skills locally.** When a decision sets
@@ -212,8 +234,21 @@ expansion, freeze, handover, and regeneration specification.
 1. Verify the refactored codebase against each approved decision in the YAML.
    Examine requirements traceability, architecture, interfaces, build systems,
    dependencies, automated tests, security, reliability, and documentation.
-2. Populate `implementation_verification.conformance_records` with
-   `implemented`, `partially_implemented`, `not_implemented`, or `deviated` and
-   real code and test evidence.
+2. Run `tools/air/handover_review.py verify` with `--baseline`, `--records`, and
+   `--repo` to record `implementation_verification.conformance_records`. Keep
+   the `--records` file outside `docs/70-validation/air/` so target `pre-commit`
+   checks validate only canonical review YAML files in that folder:
+
+   ```bash
+   python3 "$SKILL/tools/air/handover_review.py" verify \
+     "<target>/docs/70-validation/air/air-review-v1.1-approved.yaml" \
+     --baseline \
+     "<target>/docs/70-validation/air/air-review-v1.1-approved.yaml" \
+     --records "<target>/build/air/conformance-records.yaml" \
+     --repo "<target>" \
+     -o "<target>/docs/70-validation/air/air-review-v1.1-verified.yaml" \
+     --report "<target>/docs/70-validation/air/air-conformance-report.md"
+   ```
+
 3. Produce the conformance report. Never alter approved decisions in the YAML to
    make an incomplete implementation look compliant.

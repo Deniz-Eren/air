@@ -1194,17 +1194,208 @@ def _check_uncertainties_and_evolution(
         )
 
     imp = data.get("implementation_verification", {})
-    for idx, rec in enumerate(imp.get("conformance_records", [])):
-        ref_id = rec["decision_id"]
-        if ref_id not in decisions_by_id:
+    if isinstance(imp, dict):
+        imp_status = imp.get("status", "not_started")
+        imp_records = imp.get("conformance_records", [])
+        if (
+            imp_status in {"verified", "verified_with_deviations", "failed"}
+            or imp_records
+        ) and rev_status != "approved":
             findings.append(
                 ValidationFinding(
-                    f"implementation_verification.conformance_records[{idx}]",
-                    "unknown_decision_ref",
-                    f"Conformance record references unknown decision "
-                    f"'{ref_id}'.",
+                    "implementation_verification.status",
+                    "unapproved_verification",
+                    (
+                        "Implementation verification results require "
+                        "review.status == 'approved'."
+                    ),
                 )
             )
+        if (
+            imp_status in {"verified", "verified_with_deviations"}
+            and imp.get("verified_at") is None
+        ):
+            findings.append(
+                ValidationFinding(
+                    "implementation_verification.verified_at",
+                    "missing_verified_at",
+                    (
+                        f"Verification status '{imp_status}' requires a "
+                        "verified_at timestamp."
+                    ),
+                )
+            )
+
+        seen_conf_ids: set[str] = set()
+        record_statuses: list[str] = []
+        for idx, rec in enumerate(imp_records):
+            ref_id = rec["decision_id"]
+            rec_loc = f"implementation_verification.conformance_records[{idx}]"
+            if ref_id in seen_conf_ids:
+                findings.append(
+                    ValidationFinding(
+                        rec_loc,
+                        "duplicate_conformance_record",
+                        f"Duplicate conformance record for decision "
+                        f"'{ref_id}'.",
+                    )
+                )
+            seen_conf_ids.add(ref_id)
+            if ref_id not in decisions_by_id:
+                findings.append(
+                    ValidationFinding(
+                        rec_loc,
+                        "unknown_decision_ref",
+                        f"Conformance record references unknown decision "
+                        f"'{ref_id}'.",
+                    )
+                )
+            else:
+                target_dec = decisions_by_id[ref_id]
+                target_lc = target_dec["lifecycle"]
+                target_hd = target_dec["human_decision"]
+                target_scope = target_dec.get("artifact_scope") or {}
+                if (
+                    target_lc["review_status"] == "superseded"
+                    or target_lc["approval_status"] != "approved"
+                ):
+                    findings.append(
+                        ValidationFinding(
+                            rec_loc,
+                            "unapproved_conformance_target",
+                            (
+                                f"Conformance record targets decision "
+                                f"'{ref_id}' which is not an active approved "
+                                "decision."
+                            ),
+                        )
+                    )
+                elif (
+                    target_hd["disposition"] == "not_applicable"
+                    or target_scope.get("modifiable_locally", True) is False
+                ):
+                    findings.append(
+                        ValidationFinding(
+                            rec_loc,
+                            "non_actionable_conformance_target",
+                            (
+                                f"Conformance record targets non-actionable "
+                                f"decision '{ref_id}' (not_applicable or "
+                                "read-only upstream artifact)."
+                            ),
+                        )
+                    )
+            if rec["status"] in {
+                "implemented",
+                "partially_implemented",
+                "deviated",
+            } and not rec.get("evidence"):
+                findings.append(
+                    ValidationFinding(
+                        f"{rec_loc}.evidence",
+                        "missing_conformance_evidence",
+                        (
+                            f"Conformance record for '{ref_id}' with status "
+                            f"'{rec['status']}' requires at least one "
+                            "evidence entry."
+                        ),
+                    )
+                )
+            if rec["status"] in {
+                "deviated",
+                "partially_implemented",
+                "not_implemented",
+            } and not (
+                isinstance(rec.get("notes"), str) and rec["notes"].strip()
+            ):
+                findings.append(
+                    ValidationFinding(
+                        f"{rec_loc}.notes",
+                        "missing_conformance_notes",
+                        (
+                            f"Conformance record for '{ref_id}' with status "
+                            f"'{rec['status']}' requires non-empty notes."
+                        ),
+                    )
+                )
+            record_statuses.append(rec["status"])
+
+        actionable_local_ids = {
+            did
+            for did, dec in decisions_by_id.items()
+            if dec["lifecycle"]["review_status"] != "superseded"
+            and dec["lifecycle"]["approval_status"] == "approved"
+            and dec["human_decision"]["disposition"] != "not_applicable"
+            and (dec.get("artifact_scope") or {}).get(
+                "modifiable_locally", True
+            )
+            is not False
+        }
+        if imp_status == "verified":
+            if any(st != "implemented" for st in record_statuses):
+                findings.append(
+                    ValidationFinding(
+                        "implementation_verification.status",
+                        "conformance_status_conflict",
+                        (
+                            "Verification status 'verified' requires every "
+                            "conformance record to have status 'implemented'."
+                        ),
+                    )
+                )
+            missing_ids = sorted(actionable_local_ids - seen_conf_ids)
+            if missing_ids:
+                findings.append(
+                    ValidationFinding(
+                        "implementation_verification.conformance_records",
+                        "missing_conformance_records",
+                        (
+                            "Verification status 'verified' is missing "
+                            "conformance records for approved decisions: "
+                            f"{', '.join(missing_ids)}."
+                        ),
+                    )
+                )
+        elif imp_status == "verified_with_deviations":
+            if any(st == "not_implemented" for st in record_statuses):
+                findings.append(
+                    ValidationFinding(
+                        "implementation_verification.status",
+                        "conformance_status_conflict",
+                        (
+                            "Verification status 'verified_with_deviations' "
+                            "cannot contain 'not_implemented' records."
+                        ),
+                    )
+                )
+            if not any(
+                st in {"deviated", "partially_implemented"}
+                for st in record_statuses
+            ):
+                findings.append(
+                    ValidationFinding(
+                        "implementation_verification.status",
+                        "conformance_status_conflict",
+                        (
+                            "Verification status 'verified_with_deviations' "
+                            "requires at least one 'deviated' or "
+                            "'partially_implemented' record."
+                        ),
+                    )
+                )
+            missing_ids = sorted(actionable_local_ids - seen_conf_ids)
+            if missing_ids:
+                findings.append(
+                    ValidationFinding(
+                        "implementation_verification.conformance_records",
+                        "missing_conformance_records",
+                        (
+                            "Verification status 'verified_with_deviations' "
+                            "is missing conformance records for approved "
+                            f"decisions: {', '.join(missing_ids)}."
+                        ),
+                    )
+                )
     return exp_types_by_id
 
 

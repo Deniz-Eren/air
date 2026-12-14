@@ -21,6 +21,11 @@ Changelog](https://keepachangelog.com).
 
 ### Added
 
+- Added `tools/air/handover_review.py` (`check`, `approve`, `report`,
+  `preflight`, and `verify`), `references/refactoring-handover.md`, conformance
+  validation checks in `scripts/validate_review.py`, `COMP_HANDOVER_0001`,
+  `VER_HANDOVER_0002`, and automated handover unit and end-to-end lifecycle
+  tests (`tests/handover/`).
 - Added `tools/air/evolve_review.py` (`freeze`, `handover`, `diff`, and
   `regenerate`), `references/evolution-and-regeneration.md`, handover manifest
   export in HTML, structured change reports, and

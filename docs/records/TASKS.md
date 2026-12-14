@@ -21,18 +21,6 @@ normative model through `:traces:`.
 :columns: id; title; status; traces as "Traces to"; traces_back as "Traced by"
 ```
 
-### TSK_0006 — Write refactoring handover contract and lifecycle tests
-
-```{task} Write refactoring handover contract and lifecycle tests
-:id: TSK_0006
-:status: open
-:traces: SYS_HANDOVER_0001, SWR_HANDOVER_0001
-
-Write the refactoring handover contract, conformance verification procedures,
-and automated end-to-end lifecycle tests for {need}`SYS_HANDOVER_0001` and
-{need}`SWR_HANDOVER_0001`.
-```
-
 ### TSK_0007 — Deliver sample lifecycle review, limitations, and criteria matrix
 
 ```{task} Deliver sample lifecycle review, limitations, and criteria matrix

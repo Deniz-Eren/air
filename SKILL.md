@@ -159,15 +159,19 @@ previous IDs and answers, validates `--previous`, and updates
 
 ### Phase 6: Review Completion and Approval
 
-Validate the final YAML with `scripts/validate_review.py`. Confirm zero open
-expansion requests, non-empty `project.commit_ref`, and per-reviewer approval
-records (`approvals[]` with `{ name, email }`, `decided_at`,
-`approved_in_version`, and `review.approvals[]`). Stamp item and source
-fingerprints with `tools/air/verify_approvals.py fix --stamp-hashes --repo
-"<target>"`, then seal `review.integrity.content_sha256` with `--print-sha256`.
-Sign commits that add newly approved items (`git commit -S`) with a key whose
-email matches `reviewer.email`. Leave deferred items explicitly unresolved.
-Produce the final AIR report.
+See [refactoring-handover.md](references/refactoring-handover.md) for completion
+gates, final reporting, handover preflight, and conformance rules.
+
+Run `tools/air/handover_review.py check --strict-completion --repo "<target>"`
+to verify zero open expansion requests, zero dependency conflicts, valid schema,
+and complete coverage. Leave deferred items explicitly unresolved (`defer`).
+Seal the approved YAML with `tools/air/handover_review.py approve --repo
+"<target>" --stamp-hashes` to record `review.status: approved`,
+`review.approvals[]`, `refactoring_handover.ready_for_handover: true`, source
+and item fingerprints, and `review.integrity.content_sha256`. Sign commits that
+add newly approved items (`git commit -S`) with a key whose email matches
+`reviewer.email`. Generate the 14-section final AIR report with
+`tools/air/handover_review.py report`.
 
 When an approved YAML item or cited source file, symbol, or line range changes
 later, the target `pre-commit` hook blocks the commit. Run
@@ -178,16 +182,20 @@ updated YAML.
 ### Phase 7: Refactoring Handover
 
 Hand the approved YAML in `<target>/docs/70-validation/air/` to a separate
-implementation workflow. Before code changes, the implementation agent must
-validate the YAML, inspect dependencies and risks, present a phased refactoring
-plan, and get human approval.
+implementation workflow. Before code changes, run `tools/air/handover_review.py
+preflight --repo "<target>"` to validate the YAML and inspect contradictions,
+dependencies, and migration risks. Exclude read-only system skills
+(`modifiable_locally: false`), write a phased refactoring plan, and get explicit
+human approval of that plan.
 
 ### Phase 8: Implementation Conformance Verification
 
 Verify the refactored repository against the approved YAML specification across
-requirements, architecture, interfaces, builds, tests, security, and docs.
-Record `implementation_verification.conformance_records` and do not change the
-approved human decisions.
+requirements, architecture, interfaces, builds, tests, security, and docs. Run
+`tools/air/handover_review.py verify --baseline <approved.yaml> --records
+<records.yaml> --repo "<target>"` to record
+`implementation_verification.conformance_records`, produce the conformance
+report, and verify that approved human decisions did not change.
 
 ## Example Natural-Language Invocations
 
@@ -218,3 +226,7 @@ approved human decisions.
 - [evolution-and-regeneration.md](references/evolution-and-regeneration.md):
   Expansion requests, `drill_down_code` walkthroughs, freeze and handover
   packages, `evolve_review.py` regeneration, and change reports.
+- [refactoring-handover.md](references/refactoring-handover.md): Phase 6
+  completion checks and final reporting, Phase 7 refactoring handover contract
+  and preflight gate, and Phase 8 conformance verification
+  (`handover_review.py`).

@@ -20,6 +20,22 @@ Keep entries newest first without changes to their initial IDs or links.
 :columns: id; title; status; traces as "Traces to"; traces_back as "Traced by"
 ```
 
+### TSK_0006 — Write refactoring handover contract and lifecycle tests
+
+```{task} Write refactoring handover contract and lifecycle tests
+:id: TSK_0006
+:status: done
+:traces: SYS_HANDOVER_0001, SWR_HANDOVER_0001
+
+Completed 2026-12-14. Added `tools/air/handover_review.py` (`check`, `approve`,
+`report`, `preflight`, and `verify`), `references/refactoring-handover.md`, and
+conformance checks in `scripts/validate_review.py`. Added `COMP_HANDOVER_0001`,
+`VER_HANDOVER_0001`, `VER_HANDOVER_0002`, unit tests
+(`tests/handover/test_handover_review.py`), and end-to-end lifecycle tests
+(`tests/handover/test_e2e_lifecycle.py`) for {need}`SYS_HANDOVER_0001` and
+{need}`SWR_HANDOVER_0001`.
+```
+
 ### TSK_0005 — Make review evolution and regeneration workflow
 
 ```{task} Make review evolution and regeneration workflow
