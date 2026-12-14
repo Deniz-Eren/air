@@ -11,8 +11,9 @@ scanning and auditing.
 
 The `config/sphinx/tag_scan.py`, `config/sphinx/need_tag_check.py`, and
 `tools/traceability/check_needs_audit.py` modules scan tracked files for
-`need::` markers and validate exported `needs.json` models for
-{need}`ARC_CORE_0001`.
+`need::` markers and validate exported `needs.json` models.
+`config/sphinx/readme_include.py` includes `README.md` at the top of the primary
+Sphinx page for {need}`ARC_CORE_0001`.
 ```
 
 ```{comp} Root entry point of the AIR skill and modular references

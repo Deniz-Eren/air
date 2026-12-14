@@ -45,8 +45,8 @@ rm -rf build
 - `CMakeLists.txt`: Root CMake project (`air`), enables CTest and adds `docs/`.
 - `docs/CMakeLists.txt`: Detects `.venv/bin/python`, defines `docs` and
   `docs-needs` targets, and registers CTest checks.
-- `config/sphinx/`: Sphinx configuration, `needs_model.py`, `tag_scan.py`, and
-  `need_tag_check.py`.
+- `config/sphinx/`: Sphinx configuration, `needs_model.py`, `tag_scan.py`,
+  `need_tag_check.py`, and `readme_include.py`.
 - `tools/traceability/check_needs_audit.py`: Standalone `needs.json` auditor.
 
 ## Build agent integration

@@ -39,6 +39,7 @@ extensions = [
     "myst_parser",
     "sphinx_needs",
     "need_tag_check",
+    "readme_include",
 ]
 
 _graphviz_mode = CONFIG["build"]["graphviz"]

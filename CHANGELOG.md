@@ -21,6 +21,8 @@ Changelog](https://keepachangelog.com).
 
 ### Added
 
+- Added `config/sphinx/readme_include.py` to include `README.md` at the top of
+  the primary Sphinx page (`docs/index.md`) and update relative links.
 - Added offline HTML5, CSS, and vanilla JavaScript templates for the review
   application (`assets/templates/app/`), `tools/air/generate_app.py` for
   `build/air/`, and unit and Node.js tests.

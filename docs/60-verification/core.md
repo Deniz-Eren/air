@@ -10,7 +10,9 @@ repository traceability checks.
 :verifies: SYS_CORE_0002
 
 CTest target `docs.audit` runs `tools/traceability/check_needs_audit.py` on the
-exported `needs.json` model to verify {need}`SYS_CORE_0002`.
+exported `needs.json` model. `ReadmeIncludeTests` in
+`tests/traceability/test_readme_include.py` verifies that Sphinx includes
+`README.md` on the primary page for {need}`SYS_CORE_0002`.
 ```
 
 ```{ver} Verify traceability model audit rules
