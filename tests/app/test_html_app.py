@@ -413,6 +413,11 @@ class HtmlAppGeneratorTests(unittest.TestCase):
             "Review Category Separation",
             "getDecisionScope",
             "Upstream Feedback Only",
+            "btn-export-manifest",
+            "exp-kind",
+            "exp-outputs",
+            "Agent response:",
+            "Change Report",
         ):
             self.assertIn(token, app_js)
 
@@ -868,6 +873,30 @@ class ClientJsRuntimeTests(unittest.TestCase):
             )
         )
         self.assertIn("AIR-EXP-003", res["manifest"]["pending_expansion_ids"])
+        self.assertEqual(
+            res["manifest"]["handover_type"], "air_review_evolution"
+        )
+        self.assertEqual(res["manifest"]["suggested_next_version"], "1.1")
+        self.assertEqual(
+            res["manifest"]["repository_path"], "~/projects/pulse-telemetry"
+        )
+        self.assertEqual(res["manifest"]["frozen_at"], "2026-12-14T09:05:00Z")
+        self.assertTrue(res["manifest"]["commit_ref"])
+        self.assertIsInstance(
+            res["manifest"]["regeneration_instructions"], list
+        )
+        self.assertGreaterEqual(
+            len(res["manifest"]["regeneration_instructions"]), 5
+        )
+        exp3 = next(
+            p
+            for p in res["manifest"]["pending_expansions"]
+            if p["id"] == "AIR-EXP-003"
+        )
+        self.assertEqual(exp3["drill_down_mode"], "line_by_line")
+        self.assertTrue(exp3["description"])
+        self.assertIsInstance(exp3["requested_actions"], list)
+        self.assertGreaterEqual(len(exp3["requested_actions"]), 1)
         self.assertEqual(res["metrics"]["reviewedCount"], 4)
         self.assertEqual(res["metrics"]["approvedCount"], 3)
         self.assertEqual(res["metrics"]["implementedCount"], 0)
@@ -1530,15 +1559,19 @@ class ClientJsRuntimeTests(unittest.TestCase):
             const exp = AirState.createExpansionRequest(
               model,
               {
-                type: "add_domain",
-                priority: "medium",
-                title: "Add observability domain",
+                type: "correct_finding",
+                kind: "correction",
+                priority: "high",
+                title: "Fix metrics finding",
                 description: "Examine structured logging and metrics export.",
+                required_coverage: ["JSON log format"],
+                expected_outputs: ["Corrected finding note", "Metrics diagram"],
               },
               rev,
               "2026-12-14T09:13:00Z"
             );
             AirState.freezeReview(model, "2026-12-14T09:14:00Z");
+            const frozenManifest = AirState.buildHandoverManifest(model);
             AirState.unfreezeReview(model, "2026-12-14T09:15:00Z");
 
             const key = AirState.storageKey(model);
@@ -1548,14 +1581,30 @@ class ClientJsRuntimeTests(unittest.TestCase):
             const targetPath = AirState.targetOutputPath(revFname);
             const exported = AirState.exportYaml(model);
             console.log(JSON.stringify({
-              exp, key, revFname, targetPath, exported,
+              exp, frozenManifest, key, revFname, targetPath, exported,
               status: model.review.status,
               frozenAt: model.review_evolution.frozen_at,
             }));
             """,
             {"model": sample},
         )
-        self.assertEqual(res["exp"]["type"], "add_domain")
+        self.assertEqual(res["exp"]["type"], "correct_finding")
+        self.assertEqual(res["exp"]["kind"], "correction")
+        self.assertEqual(
+            res["exp"]["request"]["expected_outputs"],
+            ["Corrected finding note", "Metrics diagram"],
+        )
+        mf_exp = next(
+            p
+            for p in res["frozenManifest"]["pending_expansions"]
+            if p["id"] == res["exp"]["id"]
+        )
+        self.assertEqual(mf_exp["kind"], "correction")
+        self.assertEqual(mf_exp["required_coverage"], ["JSON log format"])
+        self.assertEqual(
+            mf_exp["expected_outputs"],
+            ["Corrected finding note", "Metrics diagram"],
+        )
         self.assertEqual(res["status"], "expansion_requested")
         self.assertIsNone(res["frozenAt"])
         self.assertEqual(res["key"], "air_review_autosave::AIR-REV-001::1.0")

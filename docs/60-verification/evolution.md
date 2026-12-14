@@ -3,15 +3,17 @@
 Domain `EVOLUTION`: Verification items for expansion requests, review freeze,
 and answer-preserving regeneration.
 
-```{ver} Verify review evolution lifecycle design
+```{ver} Verify review freeze, handover package, and regeneration workflow
 :id: VER_EVOLUTION_0001
 :status: active
-:tags: analysis
+:tags: integration
 :verifies: SYS_EVOLUTION_0001, SWR_EVOLUTION_0001
 
-Lifecycle analysis verifies that the expansion request schema, freeze rules, and
-regeneration contract satisfy {need}`SYS_EVOLUTION_0001` and
-{need}`SWR_EVOLUTION_0001`.
+`EvolutionWorkflowTests` in `tests/evolution/test_evolve_review.py` verifies
+review freeze, SHA-256 fingerprints, handover manifests, and answer-preserving
+regeneration for {need}`SYS_EVOLUTION_0001` and {need}`SWR_EVOLUTION_0001`. It
+also verifies superseded decisions, 10-field change reports, and HTML
+application regeneration.
 ```
 
 ```{ver} Verify code drill-down schema and validator rules

@@ -1,0 +1,201 @@
+# AIR Review Evolution and Regeneration Procedures
+
+Initial AIR questionnaires often have gaps. Review evolution lets the human
+request new domains, deeper questions, diagrams, corrections, or on-demand
+source walkthroughs and keep all previous answers.
+
+## 1. Expansion Request Categories and Kinds
+
+The human submits AIR Expansion Requests (`AIR-EXP-*`) in the HTML review
+application (`build/air/`) or in canonical YAML under
+`<target>/docs/70-validation/air/`. Every request records a `type` and an
+optional `kind`.
+
+Supported `type` values:
+
+- `add_domain`: Add an absent review domain and its questions.
+- `add_section`: Add a new section inside an existing domain.
+- `add_questions`: Add atomic questions to an existing domain and section.
+- `expand_question`: Deepen explanation, evidence, options, or trade-offs.
+- `drill_down_code`: Inspect specified files, classes, functions, or lines.
+- `investigate`: Examine unknown runtime or build behavior in the codebase.
+- `add_visualisation`: Add or improve Mermaid diagrams.
+- `revise_question`: Rewrite a question whose scope or wording is wrong.
+- `correct_finding`: Fix an inaccurate observation or citation.
+- `resolve_conflict`: Reconcile contradictory findings or decisions.
+- `other`: Capture a natural-language request that does not fit above.
+
+Supported `kind` values distinguish targeted updates:
+
+- `expansion`: Missing or shallow coverage.
+- `correction`: Incorrect findings or descriptions.
+- `investigation`: Unknown implementation details.
+- `decision_revision`: Human reconsideration of a previous choice.
+
+Do not force the human to select technical labels. When the human writes a plain
+request, classify its `type` and `kind` during regeneration.
+
+## 2. Agent-Driven Expansion Discovery
+
+Do not expect the human to list every technical question that is missing. For
+example, the human can write: "The resource management examination is
+insufficient."
+
+Examine the repository independently to identify related gaps:
+
+1. Inspect code paths for allocation, ownership, lifecycle, cleanup, failure
+   recovery, memory, file handles, and hardware resources.
+2. Separate unrelated choices into atomic decisions with stable IDs.
+3. Explain every added question, diagram, or evidence item in the request
+   `agent_response` field.
+
+## 3. On-Demand Code Drill-Down (`drill_down_code`)
+
+Initial reviews stay architectural and do not include `code_walkthroughs` by
+default. Make a walkthrough only when the human submits a `drill_down_code`
+request.
+
+Each `drill_down_code` request supplies:
+
+- `target.code_targets[]`: One or more `{ path, symbol, lines, kind }` entries.
+- `request.drill_down_mode`:
+  - `architectural_structure`: Class, module, and dependency relationships with
+    Mermaid diagrams.
+  - `function_overview`: Call flow, responsibility boundaries, and key branches.
+  - `line_by_line`: Ordered `annotations[]` (`path`, `lines`, `code`,
+    `explanation`, `observations`, `alternatives`) with implementation `options`
+    for human approval.
+
+Link each generated walkthrough (`AIR-CW-*`) to its source request through
+`expansion_request_id`.
+
+## 4. Formal Review Freeze and Handover Package
+
+You can collect more than 1 expansion request before 1 regeneration cycle. After
+the human completes all requests, freeze the review before regeneration.
+
+During a freeze:
+
+- Decision edits, comment entries, and walkthrough approvals stay locked.
+- Existing human answers and comments stay unchanged.
+- Recorded expansion requests stay visible for inspection.
+- `review.integrity.content_sha256` seals the frozen YAML document.
+
+Freeze and export a handover package from the HTML app or through the CLI:
+
+```bash
+python3 "$SKILL/tools/air/evolve_review.py" freeze \
+  "<target>/docs/70-validation/air/air-review-v1.0.yaml" \
+  -o "<target>/docs/70-validation/air/air-review-v1.0-frozen.yaml" \
+  --manifest \
+  "<target>/docs/70-validation/air/air-review-v1.0-handover-manifest.yaml"
+```
+
+To build or re-export a handover package from an already frozen YAML file:
+
+```bash
+python3 "$SKILL/tools/air/evolve_review.py" handover \
+  "<target>/docs/70-validation/air/air-review-v1.0-frozen.yaml" \
+  -o "<target>/docs/70-validation/air"
+```
+
+The handover package holds the sealed frozen YAML and a standalone manifest
+(`review_id`, `review_version`, `schema_version`, `skill_version`, `commit_ref`,
+`content_sha256`, `pending_expansions`, and `regeneration_instructions`). A
+regeneration agent can resume from this package without chat history.
+
+## 5. Multi-Reviewer Merge and Approval Gates
+
+When multiple reviewers submit separate YAML files in
+`<target>/docs/70-validation/air/`, merge them before you freeze or regenerate:
+
+```bash
+python3 "$SKILL/tools/air/merge_reviews.py" \
+  "<target>/docs/70-validation/air/alice.yaml" \
+  "<target>/docs/70-validation/air/bob.yaml" \
+  -o "<target>/docs/70-validation/air/air-review-v1.0.yaml"
+```
+
+`merge_reviews.py` keeps every `{ name, email }` entry in `approvals[]` and
+`comments[]`. When 2 reviewers select incompatible dispositions or content, the
+command exits with code `1`. Pass `--allow-conflicts` only when you want to
+downgrade conflicted items to `needs_reapproval`.
+
+Commits that introduce newly approved items must carry a cryptographic Git
+signature (`git commit -S`) whose signer email matches `reviewer.email`. When
+source code or an approved YAML item changes later, `verify_approvals.py`
+detects the stale hash and blocks the commit until you run:
+
+```bash
+python3 "$SKILL/tools/air/verify_approvals.py" fix --repo "<target>"
+```
+
+## 6. Safe Answer-Preserving Regeneration
+
+The regeneration agent makes a continuation of the previous review, not a
+replacement. Obey these rules on every cycle:
+
+1. Validate the frozen handover YAML with `scripts/validate_review.py`.
+2. Re-examine `<target>` in read-only mode for every pending expansion request.
+3. Write a YAML evolution patch with one or more of these keys:
+   - `add_domains`, `add_sections`, and `add_project_diagrams`
+   - `add_decisions` and targeted `modify_decisions` (`append_evidence`,
+     `append_diagrams`, `append_options`, updated specification fields, or
+     `require_reapproval: true`)
+   - `supersede_decisions` (`old_id` and `new_decision`) when question meaning
+     changes materially
+   - `add_walkthroughs` and `modify_walkthroughs` for `drill_down_code` requests
+   - `add_uncertainties`, `update_uncertainties`, and `new_issues_discovered`
+   - `resolve_expansions` (`id`, `status`, `agent_response`, and optional `type`
+     and `kind` classification)
+4. Run `tools/air/evolve_review.py regenerate` to apply the patch and increase
+   `review.version`. It calculates the 10-field `change_report`, validates
+   `--previous`, and updates `<target>/build/air/`:
+
+   ```bash
+   python3 "$SKILL/tools/air/evolve_review.py" regenerate \
+     "<target>/docs/70-validation/air/air-review-v1.0-frozen.yaml" \
+     "<patch.yaml>" \
+     -o "<target>/docs/70-validation/air/air-review-v1.1.yaml" \
+     --generate-app --repo "<target>"
+   ```
+
+5. Do not change `human_decision` or remove an existing decision ID during
+   regeneration. `evolve_review.py` rejects patches that change
+   `human_decision`, `lifecycle`, or `introduced_in_version`.
+
+## 7. Versioning, Superseded Decisions, and Change Reports
+
+Increase `review.version` on every regeneration (`1.0` to `1.1`, `1.1` to
+`1.2`). When a modification clarifies a question and keeps its meaning, keep the
+same ID and human answer. When the meaning changes materially, add a new ID and
+mark the previous decision `superseded` with `superseded_by`.
+
+Every new `version_history[]` entry holds a `change_report` with 10 fields:
+
+- `questions_added`
+- `questions_modified`
+- `questions_superseded`
+- `questions_removed`
+- `diagrams_changed`
+- `evidence_added`
+- `answers_preserved`
+- `decisions_requiring_reapproval`
+- `outstanding_expansion_requests`
+- `new_issues_discovered`
+
+You can calculate a standalone change report between 2 review files:
+
+```bash
+python3 "$SKILL/tools/air/evolve_review.py" diff \
+  "<target>/docs/70-validation/air/air-review-v1.0.yaml" \
+  "<target>/docs/70-validation/air/air-review-v1.1.yaml"
+```
+
+Always verify answer preservation independently with:
+
+```bash
+python3 "$SKILL/scripts/validate_review.py" \
+  "<target>/docs/70-validation/air/air-review-v1.1.yaml" \
+  --previous "<target>/docs/70-validation/air/air-review-v1.0-frozen.yaml"
+```

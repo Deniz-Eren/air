@@ -1515,9 +1515,24 @@
     return AirYaml.dump(clone);
   }
 
+  function incrementReviewVersion(version) {
+    const str = String(version || "1.0").trim();
+    const parts = str.split(".").map((p) => Number.parseInt(p, 10));
+    if (parts.length < 2 || parts.some((n) => Number.isNaN(n))) {
+      return "1.1";
+    }
+    if (parts.length === 2) {
+      return String(parts[0]) + "." + String(parts[1] + 1);
+    }
+    return String(parts[0]) + "." + String(parts[1] + 1) + ".0";
+  }
+
   function buildHandoverManifest(model, targetDir) {
     const dir = String(targetDir || DEFAULT_YAML_DIR).replace(/\/+$/, "");
+    const ver = (model.review && model.review.version) || "1.0";
+    const nextVer = incrementReviewVersion(ver);
     const fname = defaultExportFilename(model, null, "frozen");
+    const targetYamlPath = dir + "/" + fname;
     const pending = (
       (model.review_evolution && model.review_evolution.expansion_requests) ||
       []
@@ -1533,23 +1548,69 @@
         model.review.integrity.content_sha256) ||
       computeContentSha256(model);
 
+    const pendingEntries = pending.map((p) => {
+      const reqBody = p.request || {};
+      const entry = {
+        id: p.id,
+        type: p.type,
+        kind: p.kind || "expansion",
+        priority: p.priority,
+        title: reqBody.title || "",
+        description: reqBody.description || "",
+        target: deepClone(p.target || {}),
+        requested_actions: Array.isArray(p.requested_actions)
+          ? p.requested_actions.slice()
+          : [],
+      };
+      if (reqBody.drill_down_mode !== undefined &&
+          reqBody.drill_down_mode !== null) {
+        entry.drill_down_mode = reqBody.drill_down_mode;
+      }
+      if (Array.isArray(reqBody.required_coverage) &&
+          reqBody.required_coverage.length > 0) {
+        entry.required_coverage = reqBody.required_coverage.slice();
+      }
+      if (Array.isArray(reqBody.expected_outputs) &&
+          reqBody.expected_outputs.length > 0) {
+        entry.expected_outputs = reqBody.expected_outputs.slice();
+      }
+      return entry;
+    });
+
     return {
+      handover_type: "air_review_evolution",
       review_id: model.review.id,
-      review_version: model.review.version,
+      review_version: ver,
+      suggested_next_version: nextVer,
       schema_version: model.schema_version,
       skill_version: model.skill_version,
+      project_name: (model.project && model.project.name) || "",
+      repository_path: (model.project && model.project.repository_path) || "",
+      commit_ref: (model.project && model.project.commit_ref) || "",
       status: model.review.status,
+      frozen_at:
+        (model.review_evolution && model.review_evolution.frozen_at) || null,
       content_sha256: sha,
-      target_yaml_path: dir + "/" + fname,
+      target_yaml_path: targetYamlPath,
       pending_expansion_ids: pending.map((p) => p.id),
-      instructions:
-        "Save the exported frozen YAML to " +
-        dir +
-        "/" +
-        fname +
-        ", validate with scripts/validate_review.py, process pending " +
-        "expansion requests, increment review.version, preserve all " +
-        "previous decision IDs and answers, and regenerate build/air/.",
+      pending_expansions: pendingEntries,
+      regeneration_instructions: [
+        "Validate " + targetYamlPath + " with scripts/validate_review.py.",
+        "Examine every entry in pending_expansions against the target " +
+          "repository in read-only mode without relying on chat history.",
+        "Keep every existing decision ID and human_decision intact; " +
+          "supersede an ID with superseded_by only if its underlying " +
+          "meaning changes materially.",
+        "For drill_down_code requests, add code_walkthroughs (AIR-CW-*) " +
+          "linked via expansion_request_id with the requested " +
+          "drill_down_mode.",
+        "Regenerate to v" +
+          nextVer +
+          " with tools/air/evolve_review.py regenerate to record the " +
+          "change_report and validate transitions with --previous.",
+        "Regenerate the disposable offline HTML app in build/air/ with " +
+          "tools/air/generate_app.py for continued human review.",
+      ],
     };
   }
 

@@ -49,6 +49,69 @@ from validate_review import (
 DEFAULT_AIR_DIR = "docs/70-validation/air"
 EMAIL_ANGLE_RE = re.compile(r"<([^<>\s]+@[^<>\s]+)>")
 EMAIL_PLAIN_RE = re.compile(r"([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})")
+SHA256_HEX_RE = re.compile(r"^[a-f0-9]{64}$")
+HANDOVER_MANIFEST_REQUIRED_KEYS = frozenset(
+    {
+        "handover_type",
+        "review_id",
+        "review_version",
+        "schema_version",
+        "content_sha256",
+        "target_yaml_path",
+        "pending_expansions",
+    }
+)
+HANDOVER_MANIFEST_ALLOWED_KEYS = HANDOVER_MANIFEST_REQUIRED_KEYS | frozenset(
+    {
+        "suggested_next_version",
+        "skill_version",
+        "project_name",
+        "repository_path",
+        "commit_ref",
+        "status",
+        "frozen_at",
+        "pending_expansion_ids",
+        "regeneration_instructions",
+    }
+)
+
+
+def _is_valid_handover_manifest_doc(doc: Any) -> bool:
+    if not isinstance(doc, dict):
+        return False
+    if doc.get("handover_type") != "air_review_evolution":
+        return False
+    keys = set(doc.keys())
+    if not HANDOVER_MANIFEST_REQUIRED_KEYS.issubset(keys):
+        return False
+    if not keys.issubset(HANDOVER_MANIFEST_ALLOWED_KEYS):
+        return False
+    for key in (
+        "review_id",
+        "review_version",
+        "schema_version",
+        "target_yaml_path",
+    ):
+        val = doc.get(key)
+        if not (isinstance(val, str) and val.strip()):
+            return False
+    sha = doc.get("content_sha256")
+    if not (isinstance(sha, str) and SHA256_HEX_RE.fullmatch(sha)):
+        return False
+    pending = doc.get("pending_expansions")
+    return isinstance(pending, list) and all(
+        isinstance(item, dict) for item in pending
+    )
+
+
+def _is_handover_manifest(
+    rel: str, doc: dict[str, Any], head_doc: dict[str, Any] | None
+) -> bool:
+    if not rel.endswith(("-handover-manifest.yaml", "-handover-manifest.yml")):
+        return False
+    if not _is_valid_handover_manifest_doc(doc):
+        return False
+    return head_doc is None or _is_valid_handover_manifest_doc(head_doc)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -977,6 +1040,13 @@ def _cmd_pre_commit(
             continue
         if curr_doc is None:
             continue
+        head_doc = (
+            _load_yaml_text(read_git_blob(repo_root, f"HEAD:{rel}"))
+            if _has_head(repo_root)
+            else None
+        )
+        if _is_handover_manifest(rel, curr_doc, head_doc):
+            continue
         if rel in changed_files:
             findings = validate_review_data(curr_doc, schema_path)
             if findings:
@@ -993,11 +1063,6 @@ def _cmd_pre_commit(
                     for f in findings
                 ):
                     continue
-        head_doc = (
-            _load_yaml_text(read_git_blob(repo_root, f"HEAD:{rel}"))
-            if _has_head(repo_root)
-            else None
-        )
         stale_all.extend(
             find_stale_approvals_in_doc(
                 repo_root,
@@ -1090,6 +1155,13 @@ def _cmd_fix(
         if parse_err is not None or data is None:
             print(f"SKIPPED INVALID YAML: {rel}: {parse_err}", file=sys.stderr)
             continue
+        head_doc = (
+            _load_yaml_text(read_git_blob(repo_root, f"HEAD:{rel}"))
+            if _has_head(repo_root)
+            else None
+        )
+        if _is_handover_manifest(rel, data, head_doc):
+            continue
         val_clone = copy.deepcopy(data)
         rev_clone = val_clone.get("review")
         if isinstance(rev_clone, dict) and rev_clone.get("status") in {
@@ -1123,11 +1195,6 @@ def _cmd_fix(
                 file=sys.stderr,
             )
             continue
-        head_doc = (
-            _load_yaml_text(read_git_blob(repo_root, f"HEAD:{rel}"))
-            if _has_head(repo_root)
-            else None
-        )
         stale_by_key: dict[tuple[str, str, str], StaleApproval] = {}
         for item in find_stale_approvals_in_doc(
             repo_root,

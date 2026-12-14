@@ -20,6 +20,25 @@ Keep entries newest first without changes to their initial IDs or links.
 :columns: id; title; status; traces as "Traces to"; traces_back as "Traced by"
 ```
 
+### TSK_0005 — Make review evolution and regeneration workflow
+
+```{task} Make review evolution and regeneration workflow
+---
+id: TSK_0005
+status: done
+traces: >-
+  SYS_EVOLUTION_0001, SWR_EVOLUTION_0001, SWR_EVOLUTION_0002,
+  SWR_EVOLUTION_0003, ADR_0008, ADR_0009
+---
+
+Completed 2026-12-14. Added `tools/air/evolve_review.py` (`freeze`, `handover`,
+`diff`, and `regenerate`) and `references/evolution-and-regeneration.md`.
+Updated the HTML handover manifest and change-report views, and added lifecycle
+tests (`tests/evolution/test_evolve_review.py`) for {need}`SYS_EVOLUTION_0001`,
+{need}`SWR_EVOLUTION_0001`, {need}`SWR_EVOLUTION_0002`, and
+{need}`SWR_EVOLUTION_0003`.
+```
+
 ### TSK_0004 — Make offline HTML templates for the review application
 
 ```{task} Make offline HTML templates for the review application

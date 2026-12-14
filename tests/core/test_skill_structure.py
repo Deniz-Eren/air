@@ -117,6 +117,7 @@ class SkillStructureTests(unittest.TestCase):
             "references/domain-taxonomy.md",
             "references/questionnaire-design.md",
             "references/yaml-schema.md",
+            "references/evolution-and-regeneration.md",
             "assets/schemas/air-review.schema.json",
             "assets/templates/validation-air-index.md",
             "assets/templates/questionnaire-starter.yaml",

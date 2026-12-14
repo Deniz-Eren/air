@@ -21,6 +21,10 @@ Changelog](https://keepachangelog.com).
 
 ### Added
 
+- Added `tools/air/evolve_review.py` (`freeze`, `handover`, `diff`, and
+  `regenerate`), `references/evolution-and-regeneration.md`, handover manifest
+  export in HTML, structured change reports, and
+  `tests/evolution/test_evolve_review.py`.
 - Added three segregated review categories (`project_content`,
   `project_integration`, and `project_scaffolding`) with `INTG-*` and `SCAF-*`
   baseline domains, segregated HTML views, `ADR_0010`, `SWR_CORE_0004`, and

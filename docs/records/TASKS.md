@@ -21,24 +21,6 @@ normative model through `:traces:`.
 :columns: id; title; status; traces as "Traces to"; traces_back as "Traced by"
 ```
 
-### TSK_0005 — Make review evolution and regeneration workflow
-
-```{task} Make review evolution and regeneration workflow
----
-id: TSK_0005
-status: open
-traces: >-
-  SYS_EVOLUTION_0001, SWR_EVOLUTION_0001, SWR_EVOLUTION_0002,
-  SWR_EVOLUTION_0003, ADR_0008, ADR_0009
----
-
-Make expansion requests, on-demand `drill_down_code` workflows, formal review
-freeze, and handover package output. Support safe regeneration with change
-reports, merged multi-reviewer YAML, and `code_walkthroughs` for
-{need}`SYS_EVOLUTION_0001`, {need}`SWR_EVOLUTION_0001`,
-{need}`SWR_EVOLUTION_0002`, and {need}`SWR_EVOLUTION_0003`.
-```
-
 ### TSK_0006 — Write refactoring handover contract and lifecycle tests
 
 ```{task} Write refactoring handover contract and lifecycle tests

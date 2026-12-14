@@ -117,31 +117,47 @@ For each significant design area discovered in Phase 1:
 
 ## Phase 5: Review Evolution Cycle
 
+See [evolution-and-regeneration.md](evolution-and-regeneration.md) for the full
+expansion, freeze, handover, and regeneration specification.
+
 1. When the human finds missing domains, shallow questions, missing diagrams, or
    wrong findings, they submit AIR Expansion Requests (`AIR-EXP-*`). For deeper
    source inspection, the human can start `drill_down_code` from an evidence
    reference or the drill-down form (`code_targets` and `drill_down_mode`:
    `architectural_structure`, `function_overview`, or `line_by_line`). They then
    freeze the review (`review.status: frozen`).
-2. The human exports the frozen handover YAML (sealed with `content_sha256`)
-   into `<target>/docs/70-validation/air/`.
-3. Validate the frozen handover YAML with `scripts/validate_review.py`.
-4. Re-examine `<target>` independently for each pending request and find related
-   gaps. Add questions, evidence, diagrams, and applicable `code_walkthroughs`,
-   then set each request status to resolved or open.
-5. Keep all previous question IDs and human answers unchanged. If the meaning of
-   a question changes materially, add a new ID and mark the previous item
-   `superseded` with `superseded_by`.
-6. Increment `review.version` (for example `1.0` to `1.1`), add a
-   `version_history` entry with `change_report`, and validate transitions:
+2. The human exports the frozen handover YAML (sealed with `content_sha256`) and
+   handover manifest into `<target>/docs/70-validation/air/`, or runs:
 
    ```bash
-   python3 "$SKILL/scripts/validate_review.py" \
-     "<target>/docs/70-validation/air/air-review-v1.1.yaml" \
-     --previous "<target>/docs/70-validation/air/air-review-v1.0.yaml"
+   python3 "$SKILL/tools/air/evolve_review.py" freeze \
+     "<target>/docs/70-validation/air/air-review-v1.0.yaml" \
+     -o "<target>/docs/70-validation/air/air-review-v1.0-frozen.yaml" \
+     --manifest \
+     "<target>/docs/70-validation/air/air-review-v1.0-handover-manifest.yaml"
    ```
 
-7. Regenerate `<target>/build/air/` and return it for continued human review.
+3. Validate the frozen handover YAML with `scripts/validate_review.py`.
+4. Re-examine `<target>` independently for each pending request and find related
+   gaps. Write an evolution patch with new domains, sections, questions,
+   evidence, diagrams, uncertainties, and `code_walkthroughs`. Set each request
+   status to resolved, deferred, rejected, or open.
+5. Keep all previous question IDs and human answers unchanged. If the meaning of
+   a question changes materially, supersede it (`supersede_decisions`) so the
+   previous ID stays marked `superseded` with `superseded_by`.
+6. Run `tools/air/evolve_review.py regenerate` to apply the patch and increase
+   `review.version`. It writes the 10-field `change_report`, validates
+   `--previous`, and updates `<target>/build/air/`:
+
+   ```bash
+   python3 "$SKILL/tools/air/evolve_review.py" regenerate \
+     "<target>/docs/70-validation/air/air-review-v1.0-frozen.yaml" \
+     "<patch.yaml>" \
+     -o "<target>/docs/70-validation/air/air-review-v1.1.yaml" \
+     --generate-app --repo "<target>"
+   ```
+
+7. Return `<target>/build/air/index.html` for continued human review.
 
 ## Phase 6: Review Completion and Approval
 

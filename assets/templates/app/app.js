@@ -1379,6 +1379,8 @@
         (frozen
           ? '<button id="btn-export-frozen" class="btn btn-primary" ' +
             'type="button">Export Frozen Handover YAML</button>' +
+            '<button id="btn-export-manifest" class="btn btn-secondary" ' +
+            'type="button">Download Handover Manifest</button>' +
             '<button id="btn-unfreeze" class="btn btn-secondary" ' +
             'type="button">Unfreeze Review</button>'
           : '<button id="btn-freeze" class="btn btn-warn" type="button">' +
@@ -1415,6 +1417,9 @@
             " — " +
             esc(r.request.title) +
             '</strong><div class="inline-list">' +
+            (r.kind
+              ? '<span class="pill">' + esc(r.kind) + "</span>"
+              : "") +
             '<span class="pill pill-info">' +
             esc(r.type) +
             '</span><span class="pill ' +
@@ -1429,6 +1434,16 @@
             "<p>" +
             esc(r.request.description) +
             "</p>" +
+            (r.processing && r.processing.agent_response
+              ? "<p><strong>Agent response:</strong> " +
+                esc(r.processing.agent_response) +
+                (r.processing.resolved_in_version
+                  ? " (<code>v" +
+                    esc(r.processing.resolved_in_version) +
+                    "</code>)"
+                  : "") +
+                "</p>"
+              : "") +
             (r.request.drill_down_mode
               ? "<p><strong>Mode:</strong> <code>" +
                 esc(r.request.drill_down_mode) +
@@ -1527,8 +1542,22 @@
         'placeholder="Describe what the agent should examine..."' +
         (frozen ? " disabled" : "") +
         "></textarea></div>" +
+        '<div class="form-group"><label for="exp-kind">Request Kind</label>' +
+        '<select id="exp-kind"' +
+        (frozen ? " disabled" : "") +
+        ">" +
+        '<option value="expansion">expansion (missing coverage)</option>' +
+        '<option value="correction">correction (wrong finding)</option>' +
+        '<option value="investigation">investigation (unknown detail)' +
+        "</option>" +
+        '<option value="decision_revision">decision_revision</option>' +
+        "</select></div>" +
         '<div class="form-group"><label for="exp-coverage">Required coverage ' +
         '(one topic per line, optional)</label><textarea id="exp-coverage"' +
+        (frozen ? " disabled" : "") +
+        "></textarea></div>" +
+        '<div class="form-group"><label for="exp-outputs">Expected outputs ' +
+        '(one item per line, optional)</label><textarea id="exp-outputs"' +
         (frozen ? " disabled" : "") +
         "></textarea></div>" +
         '<button class="btn btn-primary" type="submit"' +
@@ -1616,9 +1645,35 @@
           "</p>"
       );
       if (v.change_report) {
-        out.push(
-          "<pre>" + esc(JSON.stringify(v.change_report, null, 2)) + "</pre>"
-        );
+        const cr = v.change_report;
+        const fields = [
+          ["Questions added", cr.questions_added],
+          ["Questions modified", cr.questions_modified],
+          ["Questions superseded", cr.questions_superseded],
+          ["Questions removed", cr.questions_removed],
+          ["Diagrams changed", cr.diagrams_changed],
+          ["Evidence added", cr.evidence_added],
+          ["Answers preserved", cr.answers_preserved],
+          ["Reapproval required", cr.decisions_requiring_reapproval],
+          ["Outstanding expansions", cr.outstanding_expansion_requests],
+          ["New issues discovered", cr.new_issues_discovered],
+        ];
+        out.push('<div class="callout-path"><strong>Change Report</strong>');
+        for (const pair of fields) {
+          const items = Array.isArray(pair[1]) ? pair[1] : [];
+          if (items.length > 0) {
+            out.push(
+              "<p><strong>" +
+                esc(pair[0]) +
+                " (" +
+                items.length +
+                "):</strong> " +
+                items.map((x) => "<code>" + esc(x) + "</code>").join(", ") +
+                "</p>"
+            );
+          }
+        }
+        out.push("</div>");
       }
       out.push("</div>");
     }
@@ -2215,6 +2270,33 @@
       });
     }
 
+    const expManifestBtn = $("btn-export-manifest");
+    if (expManifestBtn) {
+      expManifestBtn.addEventListener("click", function () {
+        const manifest = AirState.buildHandoverManifest(
+          ui.model,
+          ui.targetYamlDir
+        );
+        const ver = (ui.model.review && ui.model.review.version) || "1.0";
+        const fname = "air-review-v" + ver + "-handover-manifest.json";
+        const text = JSON.stringify(manifest, null, 2) + "\n";
+        const blob = new Blob([text], {
+          type: "application/json;charset=utf-8",
+        });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = fname;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        showToast(
+          "Downloaded " + fname + " — move into " + ui.targetYamlDir + "/"
+        );
+      });
+    }
+
     const expForm = $("expansion-form");
     if (expForm) {
       expForm.addEventListener("submit", function (ev) {
@@ -2223,16 +2305,20 @@
           const domEl = $("exp-domain");
           const qEl = $("exp-question");
           const covEl = $("exp-coverage");
+          const kindEl = $("exp-kind");
+          const outEl = $("exp-outputs");
           const entry = AirState.createExpansionRequest(
             ui.model,
             {
               type: $("exp-type").value,
+              kind: kindEl ? kindEl.value : undefined,
               priority: $("exp-priority").value,
               domain: domEl && domEl.value ? domEl.value : null,
               question_id: qEl && qEl.value ? qEl.value : null,
               title: $("exp-title").value,
               description: $("exp-desc").value,
               required_coverage: covEl ? covEl.value.split("\n") : [],
+              expected_outputs: outEl ? outEl.value.split("\n") : [],
             },
             ui.reviewer
           );

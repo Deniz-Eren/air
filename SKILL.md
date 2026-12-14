@@ -140,16 +140,22 @@ python3 "$SKILL/tools/air/merge_reviews.py" \
 
 ### Phase 5: Review Evolution Cycle
 
+See [evolution-and-regeneration.md](references/evolution-and-regeneration.md)
+for full expansion, freeze, handover, and regeneration rules.
+
 Initial reviews stay at an architectural level and do not include line-by-line
 code walkthroughs by default. When the human finds gaps, errors, or code areas
-where deeper review is necessary, they record AIR Expansion Requests
+where deeper review is necessary, they submit AIR Expansion Requests
 (`AIR-EXP-*`). For specified files, classes, functions, or line ranges, they use
 `drill_down_code`. They then freeze the review (`review.status: frozen`) and
-export the handover YAML to `<target>/docs/70-validation/air/`. The agent
-examines the repository again, adds questions, diagrams, and applicable
-`code_walkthroughs`, and keeps every previous ID and answer. It increases
-`review.version`, records a `change_report`, validates transitions with
-`--previous`, and regenerates `<target>/build/air/`.
+export the handover YAML and manifest to `<target>/docs/70-validation/air/` (or
+run `tools/air/evolve_review.py freeze` / `handover`).
+
+The agent examines `<target>` again and builds an evolution patch. It runs
+`tools/air/evolve_review.py regenerate --generate-app` to increase
+`review.version` and write the 10-field `change_report`. This step preserves all
+previous IDs and answers, validates `--previous`, and updates
+`<target>/build/air/`.
 
 ### Phase 6: Review Completion and Approval
 
@@ -209,3 +215,6 @@ approved human decisions.
   questions, preselection, alternatives, evidence, and Mermaid diagrams.
 - [yaml-schema.md](references/yaml-schema.md): Schema v1.0.0, strict rules,
   approval traceability, validation CLI, and migrations.
+- [evolution-and-regeneration.md](references/evolution-and-regeneration.md):
+  Expansion requests, `drill_down_code` walkthroughs, freeze and handover
+  packages, `evolve_review.py` regeneration, and change reports.
