@@ -27,6 +27,7 @@
     view: "dashboard",
     selectedDecisionId: null,
     selectedWalkthroughId: null,
+    categoryFilter: "all",
     searchQuery: "",
     dirty: false,
     lastAutosaveAt: null,
@@ -162,6 +163,26 @@
     $("freeze-banner").hidden = !AirState.isFrozen(ui.model);
   }
 
+  function categoryPillClass(cat) {
+    if (cat === "project_scaffolding") {
+      return "pill-warn";
+    }
+    if (cat === "project_integration") {
+      return "pill-success";
+    }
+    return "pill-info";
+  }
+
+  function categoryHeadingClass(cat) {
+    if (cat === "project_scaffolding") {
+      return "category-heading scaffolding";
+    }
+    if (cat === "project_integration") {
+      return "category-heading integration";
+    }
+    return "category-heading";
+  }
+
   function renderSidebar() {
     if (!ui.model) {
       return;
@@ -178,91 +199,141 @@
     document.querySelectorAll(".nav-item").forEach(function (btn) {
       btn.classList.toggle("active", btn.dataset.view === ui.view);
     });
+    document.querySelectorAll("[data-cat-filter]").forEach(function (btn) {
+      const isActive = btn.dataset.catFilter === ui.categoryFilter;
+      btn.classList.toggle("active", isActive);
+      btn.setAttribute("aria-selected", String(isActive));
+    });
 
     const q = ui.searchQuery.trim().toLowerCase();
     const tree = $("domain-tree");
     const html = [];
 
-    for (const dom of ui.model.domains || []) {
-      const domDecs = (ui.model.decisions || []).filter(
-        (d) => d.domain === dom.id
-      );
-      const filtered = q
-        ? domDecs.filter(function (d) {
-            const evPaths = (d.evidence || []).map((e) => e.path).join(" ");
-            const hay = (
-              d.id +
-              " " +
-              d.title +
-              " " +
-              d.question +
-              " " +
-              dom.title +
-              " " +
-              evPaths
-            ).toLowerCase();
-            return hay.includes(q);
-          })
-        : domDecs;
+    const catsToShow =
+      ui.categoryFilter === "all"
+        ? AirState.DOMAIN_CATEGORIES
+        : [ui.categoryFilter];
 
-      if (q && filtered.length === 0 && !dom.title.toLowerCase().includes(q)) {
+    for (const cat of catsToShow) {
+      const catDomains = (ui.model.domains || []).filter(
+        (d) => AirState.getDomainCategory(d) === cat
+      );
+      const matchedDomains = [];
+      for (const dom of catDomains) {
+        const domDecs = (ui.model.decisions || []).filter(
+          (d) => d.domain === dom.id
+        );
+        const filtered = q
+          ? domDecs.filter(function (d) {
+              const evPaths = (d.evidence || []).map((e) => e.path).join(" ");
+              const hay = (
+                d.id +
+                " " +
+                d.title +
+                " " +
+                d.question +
+                " " +
+                dom.title +
+                " " +
+                evPaths
+              ).toLowerCase();
+              return hay.includes(q);
+            })
+          : domDecs;
+
+        if (
+          q &&
+          filtered.length === 0 &&
+          !dom.title.toLowerCase().includes(q)
+        ) {
+          continue;
+        }
+        matchedDomains.push({ dom: dom, filtered: filtered });
+      }
+
+      if (matchedDomains.length === 0 && ui.categoryFilter === "all") {
+        continue;
+      }
+      const catLabel = AirState.CATEGORY_LABELS[cat] || cat;
+      const headCls = categoryHeadingClass(cat);
+      html.push('<div class="' + headCls + '">' + esc(catLabel) + "</div>");
+      if (matchedDomains.length === 0) {
+        html.push(
+          '<p class="muted" style="font-size:12px">' +
+            (q
+              ? "No matching domains in this category."
+              : "No domains in this category.") +
+            "</p>"
+        );
         continue;
       }
 
-      html.push('<div class="domain-group">');
-      html.push(
-        '<div class="domain-title' +
-          (dom.applicable ? "" : " inactive") +
-          '"><span>' +
-          esc(dom.title) +
-          "</span><span>" +
-          (dom.applicable ? filtered.length : "N/A") +
-          "</span></div>"
-      );
+      for (const item of matchedDomains) {
+        const dom = item.dom;
+        const filtered = item.filtered;
 
-      if (dom.applicable) {
-        for (const sec of dom.sections || []) {
-          const secDecs = filtered.filter((d) => d.section === sec.id);
-          if (secDecs.length === 0) {
-            continue;
-          }
-          html.push('<div class="section-label">' + esc(sec.title) + "</div>");
-          for (const dec of secDecs) {
-            const active =
-              ui.view === "decision" && ui.selectedDecisionId === dec.id;
-            const st = dec.lifecycle.approval_status;
-            const revSt = dec.lifecycle.review_status;
-            const label =
-              revSt === "needs_investigation"
-                ? "investigate"
-                : revSt === "needs_reapproval"
-                  ? "reapprove"
-                  : st;
+        html.push('<div class="domain-group">');
+        html.push(
+          '<div class="domain-title' +
+            (dom.applicable ? "" : " inactive") +
+            '"><span>' +
+            esc(dom.title) +
+            "</span><span>" +
+            (dom.applicable ? filtered.length : "N/A") +
+            "</span></div>"
+        );
+
+        if (dom.applicable) {
+          for (const sec of dom.sections || []) {
+            const secDecs = filtered.filter((d) => d.section === sec.id);
+            if (secDecs.length === 0) {
+              continue;
+            }
             html.push(
-              '<button class="decision-link' +
-                (active ? " active" : "") +
-                '" data-decision-id="' +
-                esc(dec.id) +
-                '" type="button">' +
-                "<span><strong>" +
-                esc(dec.id) +
-                "</strong> " +
-                esc(dec.title) +
-                '</span><span class="pill ' +
-                statusPillClass(
-                  revSt === "needs_investigation" ||
-                    revSt === "needs_reapproval"
-                    ? revSt
-                    : st
-                ) +
-                '">' +
-                esc(label) +
-                "</span></button>"
+              '<div class="section-label">' + esc(sec.title) + "</div>"
             );
+            for (const dec of secDecs) {
+              const active =
+                ui.view === "decision" && ui.selectedDecisionId === dec.id;
+              const st = dec.lifecycle.approval_status;
+              const revSt = dec.lifecycle.review_status;
+              const label =
+                revSt === "needs_investigation"
+                  ? "investigate"
+                  : revSt === "needs_reapproval"
+                    ? "reapprove"
+                    : st;
+              const scope = AirState.getDecisionScope(dec);
+              const upTag = scope.isUpstreamFeedbackOnly
+                ? ' <span class="pill pill-warn">upstream</span>'
+                : "";
+              html.push(
+                '<button class="decision-link' +
+                  (active ? " active" : "") +
+                  '" data-decision-id="' +
+                  esc(dec.id) +
+                  '" type="button">' +
+                  "<span><strong>" +
+                  esc(dec.id) +
+                  "</strong> " +
+                  esc(dec.title) +
+                  upTag +
+                  '</span><span class="pill ' +
+                  statusPillClass(
+                    revSt === "needs_investigation" ||
+                      revSt === "needs_reapproval"
+                      ? revSt
+                      : st
+                  ) +
+                  '">' +
+                  esc(label) +
+                  "</span></button>"
+              );
+            }
           }
         }
+        html.push("</div>");
       }
-      html.push("</div>");
     }
 
     tree.innerHTML = html.join("");
@@ -423,35 +494,81 @@
     }
     out.push("</div>");
 
-    out.push('<div class="card"><h3>Domain Coverage</h3>');
-    for (const dp of m.domainProgress) {
-      const pct = dp.total > 0 ? Math.round((dp.approved / dp.total) * 100) : 0;
+    out.push('<div class="card"><h3>Review Category Separation</h3>');
+    out.push('<div class="grid-three">');
+    for (const cat of AirState.DOMAIN_CATEGORIES) {
+      const cp = m.categoryProgress[cat];
+      const pillCls = categoryPillClass(cat);
       out.push(
-        '<div style="margin-bottom:10px">' +
-          '<div class="card-header" style="margin-bottom:2px">' +
-          "<strong>" +
-          esc(dp.title) +
-          "</strong>" +
-          '<span class="muted">' +
-          (dp.applicable
-            ? "Reviewed " +
-              dp.reviewed +
+        '<div class="option-card"><div class="card-header"><strong>' +
+          esc(cp.label) +
+          '</strong><span class="pill ' +
+          pillCls +
+          '">' +
+          esc(cp.applicableDomains) +
+          " domains</span></div>" +
+          '<p class="muted">Reviewed ' +
+          cp.reviewed +
+          "/" +
+          cp.total +
+          " | Approved " +
+          cp.approved +
+          "/" +
+          cp.total +
+          " | Pending " +
+          cp.pending +
+          (cp.upstreamFeedback > 0
+            ? " | Upstream feedback " +
+              cp.upstreamFeedbackApproved +
               "/" +
-              dp.total +
-              " | Approved " +
-              dp.approved +
-              "/" +
-              dp.total
-            : "Not applicable") +
-          "</span></div>" +
-          (dp.applicable
-            ? '<div class="progress-bar"><div class="progress-fill" ' +
-              'style="width:' +
-              pct +
-              '%"></div></div>'
+              cp.upstreamFeedback
             : "") +
-          "</div>"
+          "</p>" +
+          '<div class="progress-bar"><div class="progress-fill" ' +
+          'style="width:' +
+          cp.progressPct +
+          '%"></div></div></div>'
       );
+    }
+    out.push("</div></div>");
+
+    out.push('<div class="card"><h3>Domain Coverage</h3>');
+    for (const cat of AirState.DOMAIN_CATEGORIES) {
+      const catList = m.domainProgress.filter((dp) => dp.category === cat);
+      if (catList.length === 0) {
+        continue;
+      }
+      out.push("<h4>" + esc(AirState.CATEGORY_LABELS[cat]) + "</h4>");
+      for (const dp of catList) {
+        const pct =
+          dp.total > 0 ? Math.round((dp.approved / dp.total) * 100) : 0;
+        out.push(
+          '<div style="margin-bottom:10px">' +
+            '<div class="card-header" style="margin-bottom:2px">' +
+            "<strong>" +
+            esc(dp.title) +
+            "</strong>" +
+            '<span class="muted">' +
+            (dp.applicable
+              ? "Reviewed " +
+                dp.reviewed +
+                "/" +
+                dp.total +
+                " | Approved " +
+                dp.approved +
+                "/" +
+                dp.total
+              : "Not applicable") +
+            "</span></div>" +
+            (dp.applicable
+              ? '<div class="progress-bar"><div class="progress-fill" ' +
+                'style="width:' +
+                pct +
+                '%"></div></div>'
+              : "") +
+            "</div>"
+        );
+      }
     }
     out.push("</div>");
 
@@ -557,6 +674,10 @@
       (w) => w.sourceId === dec.id || w.targetId === dec.id
     );
 
+    const domCat = AirState.getDomainCategory(dom);
+    const catPill = categoryPillClass(domCat);
+    const scope = AirState.getDecisionScope(dec);
+
     const out = [];
     out.push('<div class="card">');
     out.push(
@@ -572,6 +693,14 @@
         esc(dec.title) +
         "</h2></div>" +
         '<div class="inline-list">' +
+        '<span class="pill ' +
+        catPill +
+        '">' +
+        esc(AirState.CATEGORY_LABELS[domCat]) +
+        "</span>" +
+        (scope.isUpstreamFeedbackOnly
+          ? '<span class="pill pill-warn">Upstream Feedback Only</span>'
+          : "") +
         '<span class="pill ' +
         statusPillClass(dec.confidence) +
         '">confidence: ' +
@@ -589,6 +718,50 @@
         "</span>" +
         "</div></div>"
     );
+
+    if (scope.isUpstreamFeedbackOnly) {
+      const heading =
+        scope.ownership === "system_skill"
+          ? "Read-Only System Skill — Upstream Feedback Only"
+          : "Read-Only External Artifact — Upstream Feedback Only";
+      out.push(
+        '<div class="warning-box"><strong>' +
+          esc(heading) +
+          " (Do Not Modify Locally):</strong> " +
+          (scope.skillName
+            ? "Skill <code>" + esc(scope.skillName) + "</code>"
+            : "This artifact") +
+          (scope.skillVersion ? " (" + esc(scope.skillVersion) + ")" : "") +
+          (scope.installedPath
+            ? " at <code>" + esc(scope.installedPath) + "</code>"
+            : "") +
+          " cannot be modified inside this repository. " +
+          (scope.upstreamProducer
+            ? "Upstream producer: <code>" +
+              esc(scope.upstreamProducer) +
+              "</code>. "
+            : "") +
+          "Record modification choices and comments below; they stay in " +
+          "this canonical YAML file for communication to the producer." +
+          (scope.upstreamNote
+            ? " <em>" + esc(scope.upstreamNote) + "</em>"
+            : "") +
+          "</div>"
+      );
+    } else if (scope.skillName || scope.installedPath) {
+      out.push(
+        '<div class="callout-path"><strong>Embedded Local Skill ' +
+          "(Modifiable Locally):</strong> " +
+          (scope.skillName
+            ? "<code>" + esc(scope.skillName) + "</code>"
+            : "This local skill") +
+          (scope.skillVersion ? " (" + esc(scope.skillVersion) + ")" : "") +
+          (scope.installedPath
+            ? " at <code>" + esc(scope.installedPath) + "</code>"
+            : "") +
+          " is owned by this repository and can be refactored locally.</div>"
+      );
+    }
 
     for (const w of warnings) {
       out.push('<div class="warning-box">' + esc(w.reason) + "</div>");
@@ -2133,6 +2306,13 @@
       btn.addEventListener("click", function () {
         ui.view = btn.dataset.view;
         renderAll();
+      });
+    });
+
+    document.querySelectorAll("[data-cat-filter]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        ui.categoryFilter = btn.dataset.catFilter;
+        renderSidebar();
       });
     });
 

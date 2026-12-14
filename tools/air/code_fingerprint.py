@@ -96,6 +96,7 @@ def compute_decision_sha256(decision: dict[str, Any]) -> str:
         "diagrams": decision.get("diagrams", []),
         "architecture_comparison": decision.get("architecture_comparison"),
         "relationships": decision.get("relationships"),
+        "artifact_scope": decision.get("artifact_scope"),
         "extensions": decision.get("extensions"),
         "human_decision": {
             "disposition": hd.get("disposition"),

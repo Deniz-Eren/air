@@ -17,13 +17,14 @@ Schema rules satisfy {need}`SYS_SCHEMA_0001` and {need}`SWR_SCHEMA_0001`.
 :id: VER_SCHEMA_0002
 :status: active
 :tags: unit
-:verifies: SWR_SCHEMA_0001, SWR_SCHEMA_0002, SWR_SCHEMA_0004
+:verifies: SWR_CORE_0004, SWR_SCHEMA_0001, SWR_SCHEMA_0002, SWR_SCHEMA_0004
 
 `ValidateReviewTests` in `tests/schema/test_validate_review.py` verifies JSON
 Schema strictness, unique IDs, and referential integrity for
-{need}`SWR_SCHEMA_0001`. It also verifies multi-reviewer approval traceability,
-freeze seals, and answer preservation for {need}`SWR_SCHEMA_0002` and
-{need}`SWR_SCHEMA_0004`.
+{need}`SWR_SCHEMA_0001`. It verifies review category segregation and
+`artifact_scope` checks for {need}`SWR_CORE_0004`. It also verifies
+multi-reviewer approval traceability, freeze seals, and answer preservation for
+{need}`SWR_SCHEMA_0002` and {need}`SWR_SCHEMA_0004`.
 ```
 
 ```{ver} Verify docs/70-validation/air/ YAML storage layout

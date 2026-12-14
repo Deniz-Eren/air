@@ -20,11 +20,11 @@ Sphinx page for {need}`ARC_CORE_0001`.
 :id: COMP_CORE_0002
 :status: active
 :refines: ARC_CORE_0001, ICD_CORE_0001
-:satisfies: SWR_CORE_0001, SWR_SCHEMA_0003
-:traces: ADR_0004, ADR_0006, ADR_0007
+:satisfies: SWR_CORE_0001, SWR_CORE_0004, SWR_SCHEMA_0003
+:traces: ADR_0004, ADR_0006, ADR_0007, ADR_0010
 
 Root `SKILL.md`, `references/*.md`, and starter templates under
-`assets/templates/` give the modular AIR methodology, 8-phase workflow,
-11-domain taxonomy, and `docs/70-validation/air/` setup for
-{need}`ARC_CORE_0001`.
+`assets/templates/` supply the modular AIR methodology and 8-phase workflow for
+{need}`ARC_CORE_0001`. They also supply the 13-domain segregated taxonomy,
+integration and `skills` subsections, and `docs/70-validation/air/` setup.
 ```

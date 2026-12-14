@@ -4,10 +4,14 @@ Domain `APP`: Structural architecture for the disposable, offline HTML5
 application for reviews.
 
 ```{arc} Disposable, offline HTML application for reviews
-:id: ARC_APP_0001
-:status: active
-:satisfies: SYS_APP_0001, SWR_APP_0001, SWR_APP_0002, SWR_APP_0003, SWR_APP_0004
-:traces: ADR_0004, ADR_0005, ADR_0007, ADR_0008, ADR_0009
+---
+id: ARC_APP_0001
+status: active
+satisfies: >-
+  SYS_APP_0001, SWR_APP_0001, SWR_APP_0002, SWR_APP_0003, SWR_APP_0004,
+  SWR_APP_0005
+traces: ADR_0004, ADR_0005, ADR_0007, ADR_0008, ADR_0009, ADR_0010
+---
 
 This subsystem generates a client-side HTML5, CSS, and vanilla JavaScript
 application for reviews in `build/air/` of the target project. It includes

@@ -58,3 +58,17 @@ to YAML. After regeneration, the HTML application must show `code_walkthroughs`
 with structural diagrams, line-by-line annotations, and implementation
 alternatives offline.
 ```
+
+```{swr} Segregate review category views in the HTML application
+:id: SWR_APP_0005
+:status: active
+:derives: SYS_APP_0001
+:traces: ADR_0010
+
+The generated HTML application must group navigation, filter controls, and
+dashboard status separately for `project_content`, `project_integration`, and
+`project_scaffolding` domains for {need}`SYS_APP_0001`. It must also mark
+decisions for read-only system skills (`artifact_scope.modifiable_locally:
+false`) as upstream feedback only. Reviewers then record choices and comments
+without local edits.
+```

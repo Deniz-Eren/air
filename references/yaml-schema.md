@@ -32,7 +32,7 @@ AIR versions four products separately:
 | `skill_version` | Semantic version of the AIR skill. |
 | `review` | Review ID, version, status, timestamps, integrity hash. |
 | `project` | Project metadata, commit ref, languages, diagrams. |
-| `domains` | Review domains, sections, and knowledge checks. |
+| `domains` | Segregated domains (`category`), sections, knowledge checks. |
 | `decisions` | Independently reviewable design and code decisions. |
 | `code_walkthroughs` | Optional on-demand code and structural walkthroughs. |
 | `uncertainty_register` | Unknowns and unverified assumptions for the human. |
@@ -78,6 +78,21 @@ record. Items with a preselected `current_implementation.option_id` must not use
 
 Only `accept_existing`, `change_to_option`, `custom_solution`, and
 `not_applicable` permit `lifecycle.approval_status: approved`.
+
+### Artifact Scope and System Skill Provenance
+
+Decisions can include an optional `artifact_scope` object to separate local
+files from read-only upstream artifacts (such as `.agents/skills/`):
+
+- `ownership`: `project_local` (`modifiable_locally: true`), `system_skill`
+  (`modifiable_locally: false`, must have `skill_name`, `installed_path`, and
+  `upstream_producer`), or `external_readonly` (`modifiable_locally: false`,
+  must have `upstream_producer`).
+- Optional metadata: `skill_version` and `upstream_communication_note`.
+- When `artifact_scope` is omitted, the decision defaults to `project_local`
+  (`modifiable_locally: true`). Approved choices and comments on `system_skill`
+  decisions stay in the same canonical YAML file for communication to upstream
+  skill producers rather than local modification.
 
 ## Review Evolution and Freeze Rules
 

@@ -21,6 +21,22 @@ workflow, taxonomy, schema, and template reference files for
 {need}`SYS_CORE_0001`.
 ```
 
+```{swr} Segregate content, integration, and scaffolding in taxonomy
+:id: SWR_CORE_0004
+:status: active
+:derives: SYS_CORE_0001
+:traces: ADR_0010
+
+The AIR taxonomy and schema must segregate `project_content`,
+`project_integration` (build modularity, test runner wiring, and structural
+consistency), and `project_scaffolding` (`AGENTS.md`, skills, scripts, Git
+hooks, and tooling) domains for {need}`SYS_CORE_0001`. Inside
+`project_scaffolding`, a `skills` subsection and `decisions[].artifact_scope`
+must separate local modifiable skills from read-only system skills (such as
+`.agents/skills/`). Choices and comments for read-only system skills must stay
+in the same YAML file for upstream skill producers.
+```
+
 ````{sys} Maintain automated docs-as-code traceability
 :id: SYS_CORE_0002
 :status: active

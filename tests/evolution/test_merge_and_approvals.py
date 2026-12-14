@@ -3344,6 +3344,19 @@ class ApprovalHooksTests(unittest.TestCase):
                 ),
             )
             _apply_tamper(
+                "decision_artifact_scope",
+                lambda d: d["decisions"][0].__setitem__(
+                    "artifact_scope",
+                    {
+                        "ownership": "system_skill",
+                        "modifiable_locally": False,
+                        "skill_name": "agent-scaffolding",
+                        "installed_path": ".agents/skills/as/SKILL.md",
+                        "upstream_producer": "https://example.org/as",
+                    },
+                ),
+            )
+            _apply_tamper(
                 "version_history",
                 lambda d: d["version_history"][0].__setitem__(
                     "summary", "Rewritten history."
@@ -3355,6 +3368,46 @@ class ApprovalHooksTests(unittest.TestCase):
                     "evolution_version", "1.1"
                 ),
             )
+
+    def test_artifact_scope_mutation_changes_hash_and_triggers_merge_conflict(
+        self,
+    ) -> None:
+        alice = _load_sample()
+        bob = _load_sample()
+        alice["decisions"][0]["artifact_scope"] = {
+            "ownership": "system_skill",
+            "modifiable_locally": False,
+            "skill_name": "agent-scaffolding",
+            "installed_path": ".agents/skills/agent-scaffolding/SKILL.md",
+            "upstream_producer": "https://example.org/agent-scaffolding",
+        }
+        bob["decisions"][0]["artifact_scope"] = {
+            "ownership": "project_local",
+            "modifiable_locally": True,
+            "skill_name": "agent-scaffolding",
+            "installed_path": "docs/skills/agent-scaffolding/SKILL.md",
+        }
+        bob["decisions"][0]["human_decision"]["approvals"][0]["reviewer"] = {
+            "name": "Bob Reviewer",
+            "email": "bob@example.com",
+        }
+        self.assertNotEqual(
+            compute_decision_sha256(alice["decisions"][0]),
+            compute_decision_sha256(bob["decisions"][0]),
+        )
+        _, conflicts = merge_review_documents([alice, bob])
+        self.assertTrue(
+            any("TECH-001" in c for c in conflicts),
+            f"Expected artifact_scope conflict on TECH-001, got {conflicts}",
+        )
+        merged, conflicts_allowed = merge_review_documents(
+            [alice, bob], allow_conflicts=True
+        )
+        self.assertEqual(validate_review_data(merged), [])
+        self.assertTrue(any("TECH-001" in c for c in conflicts_allowed))
+        tech = next(d for d in merged["decisions"] if d["id"] == "TECH-001")
+        self.assertEqual(tech["lifecycle"]["review_status"], "needs_reapproval")
+        self.assertEqual(tech["lifecycle"]["approval_status"], "pending")
 
 
 if __name__ == "__main__":

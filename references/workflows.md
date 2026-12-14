@@ -18,6 +18,16 @@ Do not modify target source, config, build, test, or existing doc files.
    - Security boundaries, secrets handling, auth, and input validation.
    - Unit and integration tests, CI/CD, static analysis, formatting, and
      deployment.
+   - Build and project integration glue (`category: project_integration`):
+     modular build files per folder instead of monoliths, and one test runner so
+     no tests stay outside CTest. Also examine repository-wide file structure
+     and style consistency.
+   - Repository scaffolding and agent governance (`AGENTS.md`, embedded local
+     skills, read-only system skills under `.agents/skills/`, helper scripts,
+     Git hooks, and scaffolding manifests), kept segregated under `category:
+     project_scaffolding`. Mark each system skill decision with
+     `artifact_scope.ownership: "system_skill"`, `modifiable_locally: false`,
+     `skill_name`, `installed_path`, and `upstream_producer`.
 3. Cross-reference docs against actual source code. Flag contradictions,
    undocumented behavior, implicit choices, duplicated logic, weak abstractions,
    missing tests, and unknowns.
@@ -175,6 +185,11 @@ For each significant design area discovered in Phase 1:
    phased refactoring plan and get human approval before work starts.
 3. During refactoring, preserve current behavior unless an approved decision
    explicitly changes it. Record each deviation explicitly.
+4. **Never modify read-only system skills locally.** When a decision sets
+   `artifact_scope.modifiable_locally: false` (such as system skills installed
+   under `.agents/skills/`), exclude it from local edits. Keep its approved
+   choices, comments, and `artifact_scope` provenance in the same YAML file.
+   Send that structured feedback to `artifact_scope.upstream_producer` later.
 
 ## Phase 8: Implementation Conformance Verification
 

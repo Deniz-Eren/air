@@ -545,6 +545,7 @@ def _check_decisions(
             )
 
         _check_human_decision(dec, loc, opt_ids, findings)
+        _check_artifact_scope(dec, loc, findings)
 
     for idx, dec in enumerate(data.get("decisions", [])):
         did = dec["id"]
@@ -856,6 +857,65 @@ def _check_human_decision(
                     (
                         f"Decision '{did}' with approval_status '{approval}' "
                         "cannot contain entries with status 'approved'."
+                    ),
+                )
+            )
+
+
+def _check_artifact_scope(
+    dec: dict[str, Any],
+    loc: str,
+    findings: list[ValidationFinding],
+) -> None:
+    scope = dec.get("artifact_scope")
+    if not isinstance(scope, dict):
+        return
+    did = dec["id"]
+    ownership = scope.get("ownership")
+    modifiable = scope.get("modifiable_locally")
+
+    if ownership == "project_local" and modifiable is not True:
+        findings.append(
+            ValidationFinding(
+                f"{loc}.artifact_scope.modifiable_locally",
+                "artifact_scope_mismatch",
+                (
+                    f"Decision '{did}' with ownership 'project_local' must "
+                    "set modifiable_locally to true."
+                ),
+            )
+        )
+    if (
+        ownership in {"system_skill", "external_readonly"}
+        and modifiable is not False
+    ):
+        findings.append(
+            ValidationFinding(
+                f"{loc}.artifact_scope.modifiable_locally",
+                "artifact_scope_mismatch",
+                (
+                    f"Decision '{did}' with ownership '{ownership}' must "
+                    "set modifiable_locally to false."
+                ),
+            )
+        )
+
+    for key in (
+        "skill_name",
+        "skill_version",
+        "installed_path",
+        "upstream_producer",
+        "upstream_communication_note",
+    ):
+        val = scope.get(key)
+        if isinstance(val, str) and not val.strip():
+            findings.append(
+                ValidationFinding(
+                    f"{loc}.artifact_scope.{key}",
+                    "blank_artifact_scope_field",
+                    (
+                        f"Decision '{did}' artifact_scope.{key} must not be "
+                        "blank or whitespace-only."
                     ),
                 )
             )

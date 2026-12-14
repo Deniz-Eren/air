@@ -21,6 +21,13 @@ Changelog](https://keepachangelog.com).
 
 ### Added
 
+- Added three segregated review categories (`project_content`,
+  `project_integration`, and `project_scaffolding`) with `INTG-*` and `SCAF-*`
+  baseline domains, segregated HTML views, `ADR_0010`, `SWR_CORE_0004`, and
+  `SWR_APP_0005`.
+- Added a `skills` subsection and `decisions[].artifact_scope` to separate
+  modifiable local skills from read-only system skills in `.agents/skills/` for
+  upstream producer feedback.
 - Added `config/sphinx/readme_include.py` to include `README.md` at the top of
   the primary Sphinx page (`docs/index.md`) and update relative links.
 - Added offline HTML5, CSS, and vanilla JavaScript templates for the review

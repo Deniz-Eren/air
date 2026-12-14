@@ -64,12 +64,13 @@ offline output in `build/air/`, and `docs/70-validation/air/` output paths for
 :id: VER_APP_0006
 :status: active
 :tags: integration
-:verifies: SWR_APP_0001, SWR_APP_0003, SWR_APP_0004
+:verifies: SWR_APP_0001, SWR_APP_0003, SWR_APP_0004, SWR_APP_0005
 
 `ClientJsRuntimeTests` in `tests/app/test_html_app.py` runs `yaml-codec.js`,
 `mermaid-offline.js`, and `state.js` in Node.js. It verifies YAML round-trip
-validity, SHA-256 parity, preselection rules, and multi-reviewer records. It
-also verifies `drill_down_code` requests, `code_walkthroughs` approvals, freeze
-edit locks, and offline SVG output for {need}`SWR_APP_0001`,
-{need}`SWR_APP_0003`, and {need}`SWR_APP_0004`.
+validity, SHA-256 parity, preselection rules, category segregation, and
+multi-reviewer records. It also verifies `drill_down_code` requests,
+`code_walkthroughs` approvals, freeze edit locks, and offline SVG output for
+{need}`SWR_APP_0001`, {need}`SWR_APP_0003`, {need}`SWR_APP_0004`, and
+{need}`SWR_APP_0005`.
 ```

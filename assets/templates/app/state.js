@@ -29,6 +29,16 @@
   const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
   const LINES_RE = /^[0-9]+(-[0-9]+)?$/;
   const DEFAULT_YAML_DIR = "docs/70-validation/air";
+  const DOMAIN_CATEGORIES = [
+    "project_content",
+    "project_integration",
+    "project_scaffolding",
+  ];
+  const CATEGORY_LABELS = {
+    project_content: "Project Content",
+    project_integration: "Project Integration",
+    project_scaffolding: "Project Scaffolding",
+  };
 
   const APPROVABLE_DISPOSITIONS = new Set([
     "accept_existing",
@@ -1245,6 +1255,40 @@
     return warnings;
   }
 
+  function getDomainCategory(domain) {
+    if (domain && domain.category === "project_scaffolding") {
+      return "project_scaffolding";
+    }
+    if (domain && domain.category === "project_integration") {
+      return "project_integration";
+    }
+    return "project_content";
+  }
+
+  function getDecisionScope(dec) {
+    const raw = (dec && dec.artifact_scope) || null;
+    const ownership =
+      raw &&
+      (raw.ownership === "system_skill" ||
+        raw.ownership === "external_readonly")
+        ? raw.ownership
+        : "project_local";
+    const modifiableLocally =
+      raw && typeof raw.modifiable_locally === "boolean"
+        ? raw.modifiable_locally
+        : ownership === "project_local";
+    return {
+      ownership: ownership,
+      modifiableLocally: modifiableLocally,
+      isUpstreamFeedbackOnly: !modifiableLocally,
+      skillName: (raw && raw.skill_name) || null,
+      skillVersion: (raw && raw.skill_version) || null,
+      installedPath: (raw && raw.installed_path) || null,
+      upstreamProducer: (raw && raw.upstream_producer) || null,
+      upstreamNote: (raw && raw.upstream_communication_note) || null,
+    };
+  }
+
   function computeDashboardMetrics(model) {
     const decisions = (model && model.decisions) || [];
     const domains = (model && model.domains) || [];
@@ -1322,16 +1366,68 @@
       const app = domDecs.filter(
         (d) => d.lifecycle && d.lifecycle.approval_status === "approved"
       ).length;
+      const def = domDecs.filter(
+        (d) => d.lifecycle && d.lifecycle.approval_status === "deferred"
+      ).length;
+      const upDecs = domDecs.filter(
+        (d) => getDecisionScope(d).isUpstreamFeedbackOnly
+      );
+      const upApp = upDecs.filter(
+        (d) => d.lifecycle && d.lifecycle.approval_status === "approved"
+      ).length;
       return {
         id: dom.id,
         title: dom.title,
+        category: getDomainCategory(dom),
         applicable: Boolean(dom.applicable),
         total: domDecs.length,
         reviewed: rev,
         approved: app,
-        pending: domDecs.length - app,
+        deferred: def,
+        pending: domDecs.length - app - def,
+        upstreamFeedback: upDecs.length,
+        upstreamFeedbackApproved: upApp,
       };
     });
+
+    const categoryProgress = {};
+    for (const cat of DOMAIN_CATEGORIES) {
+      const catDoms = domainProgress.filter((dp) => dp.category === cat);
+      const catTotal = catDoms.reduce((s, d) => s + d.total, 0);
+      const catRev = catDoms.reduce((s, d) => s + d.reviewed, 0);
+      const catApp = catDoms.reduce((s, d) => s + d.approved, 0);
+      const catDef = catDoms.reduce((s, d) => s + d.deferred, 0);
+      const catPend = catDoms.reduce((s, d) => s + d.pending, 0);
+      const catUp = catDoms.reduce((s, d) => s + d.upstreamFeedback, 0);
+      const catUpApp = catDoms.reduce(
+        (s, d) => s + d.upstreamFeedbackApproved,
+        0
+      );
+      categoryProgress[cat] = {
+        category: cat,
+        label: CATEGORY_LABELS[cat],
+        domains: catDoms.length,
+        applicableDomains: catDoms.filter((d) => d.applicable).length,
+        total: catTotal,
+        reviewed: catRev,
+        approved: catApp,
+        deferred: catDef,
+        pending: catPend,
+        upstreamFeedback: catUp,
+        upstreamFeedbackApproved: catUpApp,
+        progressPct:
+          catTotal > 0 ? Math.round((catRev / catTotal) * 100) : 0,
+      };
+    }
+
+    const upstreamFeedbackCount = DOMAIN_CATEGORIES.reduce(
+      (s, c) => s + categoryProgress[c].upstreamFeedback,
+      0
+    );
+    const upstreamFeedbackApproved = DOMAIN_CATEGORIES.reduce(
+      (s, c) => s + categoryProgress[c].upstreamFeedbackApproved,
+      0
+    );
 
     const impactWarnings = computeImpactWarnings(model);
     const progressPct =
@@ -1352,8 +1448,11 @@
       totalExpansionRequests: expReqs.length,
       openUncertainties: openUncertainties,
       walkthroughCount: walkthroughs.length,
+      upstreamFeedbackCount: upstreamFeedbackCount,
+      upstreamFeedbackApproved: upstreamFeedbackApproved,
       impactWarnings: impactWarnings,
       domainProgress: domainProgress,
+      categoryProgress: categoryProgress,
       progressPct: progressPct,
     };
   }
@@ -1456,6 +1555,10 @@
 
   return {
     DEFAULT_YAML_DIR: DEFAULT_YAML_DIR,
+    DOMAIN_CATEGORIES: DOMAIN_CATEGORIES,
+    CATEGORY_LABELS: CATEGORY_LABELS,
+    getDomainCategory: getDomainCategory,
+    getDecisionScope: getDecisionScope,
     sha256Hex: sha256Hex,
     canonicalJson: canonicalJson,
     computeContentSha256: computeContentSha256,

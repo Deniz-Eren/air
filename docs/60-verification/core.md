@@ -51,10 +51,10 @@ reference layout satisfy {need}`SYS_CORE_0001` and {need}`SWR_CORE_0001`.
 :id: VER_CORE_0005
 :status: active
 :tags: unit
-:verifies: SYS_CORE_0001, SWR_CORE_0001, SWR_SCHEMA_0003
+:verifies: SYS_CORE_0001, SWR_CORE_0001, SWR_CORE_0004, SWR_SCHEMA_0003
 
 `SkillStructureTests` in `tests/core/test_skill_structure.py` validates
 `SKILL.md` frontmatter, reference links, `docs/70-validation/air/` rules, and
-`questionnaire-starter.yaml` for {need}`SYS_CORE_0001`, {need}`SWR_CORE_0001`,
-and {need}`SWR_SCHEMA_0003`.
+`questionnaire-starter.yaml` category segregation for {need}`SYS_CORE_0001`,
+{need}`SWR_CORE_0001`, {need}`SWR_CORE_0004`, and {need}`SWR_SCHEMA_0003`.
 ```

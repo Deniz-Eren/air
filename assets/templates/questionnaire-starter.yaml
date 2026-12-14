@@ -1,7 +1,8 @@
 # Copyright (c) 2026 Deniz Eren <deniz.eren@outlook.com>
 # SPDX-License-Identifier: MIT
 #
-# Starter AIR Review YAML template (schema v1.0.0) with all 11 baseline domains.
+# Starter AIR Review YAML template (schema v1.0.0) with all 13 baseline domains
+# segregated into project_content, project_integration, and project_scaffolding.
 # Copy to <target>/docs/70-validation/air/air-review-v1.0.yaml and populate.
 
 schema_version: "1.0.0"
@@ -34,6 +35,7 @@ domains:
   - id: "project_identity"
     title: "Project Identity and Objectives"
     description: "Purpose, scope, requirements, users, constraints, exclusions."
+    category: "project_content"
     applicable: true
     sections:
       - id: "scope_and_objectives"
@@ -43,6 +45,7 @@ domains:
   - id: "system_architecture"
     title: "System Architecture"
     description: "Architectural style, boundaries, subsystems, and interfaces."
+    category: "project_content"
     applicable: true
     sections:
       - id: "subsystems_and_boundaries"
@@ -52,6 +55,7 @@ domains:
   - id: "technology_stack"
     title: "Technology Stack"
     description: "Languages, frameworks, libraries, build tools, runtimes."
+    category: "project_content"
     applicable: true
     sections:
       - id: "languages_and_build"
@@ -61,6 +65,7 @@ domains:
   - id: "detailed_design"
     title: "Detailed Software Design"
     description: "Contracts, data structures, state, errors, concurrency."
+    category: "project_content"
     applicable: true
     sections:
       - id: "contracts_and_state"
@@ -70,6 +75,7 @@ domains:
   - id: "data_architecture"
     title: "Data Architecture"
     description: "Data models, persistence, formats, config, migrations."
+    category: "project_content"
     applicable: true
     sections:
       - id: "models_and_persistence"
@@ -79,6 +85,7 @@ domains:
   - id: "execution_behaviour"
     title: "Execution and Operational Behavior"
     description: "Startup, shutdown, scheduling, async flows, diagnostics."
+    category: "project_content"
     applicable: true
     sections:
       - id: "runtime_and_diagnostics"
@@ -88,6 +95,7 @@ domains:
   - id: "security_reliability"
     title: "Security and Reliability"
     description: "Trust boundaries, auth, input checks, secrets, resilience."
+    category: "project_content"
     applicable: true
     sections:
       - id: "trust_and_resilience"
@@ -97,24 +105,17 @@ domains:
   - id: "testing_verification"
     title: "Testing and Verification"
     description: "Unit, integration, acceptance, performance, and coverage."
+    category: "project_content"
     applicable: true
     sections:
       - id: "test_strategy"
         title: "Test Strategy and Coverage"
         description: "Automated test layers and requirement verification."
 
-  - id: "dev_infrastructure"
-    title: "Development Infrastructure"
-    description: "Repo layout, coding standards, CI/CD, linters, releases."
-    applicable: true
-    sections:
-      - id: "ci_and_tooling"
-        title: "CI, Analysis, and Tooling"
-        description: "Developer workflow, static checks, and versioning."
-
   - id: "documentation_maintainability"
     title: "Documentation and Maintainability"
     description: "Docs layout, ADRs, traceability, readability, technical debt."
+    category: "project_content"
     applicable: true
     sections:
       - id: "docs_and_debt"
@@ -124,11 +125,64 @@ domains:
   - id: "future_evolution"
     title: "Future Evolution"
     description: "Extensibility, scalability, portability, long-term outlook."
+    category: "project_content"
     applicable: true
     sections:
       - id: "extensibility_and_scale"
         title: "Extensibility and Scalability"
         description: "Anticipated changes and architectural flexibility."
+
+  - id: "build_and_project_integration"
+    title: "Build, Test Wiring, and Structural Consistency"
+    description: >-
+      Build modularity, unified test runner integration, inter-module glue, and
+      cross-file structure and look-and-feel consistency.
+    category: "project_integration"
+    applicable: true
+    sections:
+      - id: "build_system_structure"
+        title: "Build System Modularity and Glue"
+        description: >-
+          Structured per-directory build files (such as CMakeLists.txt) instead
+          of monolithic builds, target boundaries, and dependency glue.
+      - id: "test_harness_integration"
+        title: "Test Framework Wiring and Coverage"
+        description: >-
+          Unified test runner integration (such as CTest) so no tests sit
+          outside automated build and test runs.
+      - id: "structural_consistency"
+        title: "File Structure and Look-and-Feel Consistency"
+        description: >-
+          Consistent folder hierarchy, file naming, headers, formatting, and
+          cross-file conventions across the repository.
+
+  - id: "project_scaffolding"
+    title: "Project Scaffolding and Agent Governance"
+    description: "AGENTS.md rules, embedded and system skills, scripts, hooks."
+    category: "project_scaffolding"
+    applicable: true
+    sections:
+      - id: "agent_governance"
+        title: "Agent Governance and Subagents"
+        description: "AGENTS.md policies, commit modes, and subagent specs."
+      - id: "skills"
+        title: "Embedded Project Skills and System Skills"
+        description: >-
+          Local modifiable skills and read-only system skills (.agents/skills/)
+          with upstream producer feedback recorded in the same YAML file.
+      - id: "scripts_and_git_hooks"
+        title: "Helper Scripts, Hooks, and Manifests"
+        description: "Git hooks, wrapper scripts, and scaffolding config."
+
+  - id: "dev_infrastructure"
+    title: "Development Infrastructure"
+    description: "Repo layout, coding standards, CI/CD, linters, releases."
+    category: "project_scaffolding"
+    applicable: true
+    sections:
+      - id: "ci_and_tooling"
+        title: "CI, Analysis, and Tooling"
+        description: "Developer workflow, static checks, and versioning."
 
 decisions: []
 

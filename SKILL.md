@@ -201,8 +201,10 @@ approved human decisions.
 - [methodology.md](references/methodology.md): Principles, confidence levels,
   uncertainties, impact links, comparisons, and knowledge checks.
 - [workflows.md](references/workflows.md): Detailed steps for Phases 1 to 8.
-- [domain-taxonomy.md](references/domain-taxonomy.md): Eleven baseline domains,
-  extension packs, and stable decision IDs.
+- [domain-taxonomy.md](references/domain-taxonomy.md): Thirteen baseline domains
+  segregated into `project_content`, `project_integration`, and
+  `project_scaffolding` (with local and read-only system skills), extension
+  packs, and stable decision IDs.
 - [questionnaire-design.md](references/questionnaire-design.md): Atomic
   questions, preselection, alternatives, evidence, and Mermaid diagrams.
 - [yaml-schema.md](references/yaml-schema.md): Schema v1.0.0, strict rules,

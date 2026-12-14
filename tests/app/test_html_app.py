@@ -407,8 +407,42 @@ class HtmlAppGeneratorTests(unittest.TestCase):
             "openDrillDownModal",
             "code_walkthroughs",
             "freezeReview",
+            "data-cat-filter",
+            "aria-selected",
+            "categoryProgress",
+            "Review Category Separation",
+            "getDecisionScope",
+            "Upstream Feedback Only",
         ):
             self.assertIn(token, app_js)
+
+        index_html = (APP_TPL_DIR / "index.html").read_text(encoding="utf-8")
+        for tab in (
+            'role="tab"',
+            'aria-selected="true"',
+            'aria-selected="false"',
+            'data-cat-filter="all"',
+            'data-cat-filter="project_content"',
+            'data-cat-filter="project_integration"',
+            'data-cat-filter="project_scaffolding"',
+        ):
+            self.assertIn(tab, index_html)
+
+        styles_css = (APP_TPL_DIR / "styles.css").read_text(encoding="utf-8")
+        defined_vars = set(re.findall(r"(--[a-z0-9-]+)\s*:", styles_css))
+        used_vars = set(re.findall(r"var\((--[a-z0-9-]+)\)", styles_css))
+        self.assertEqual(
+            used_vars - defined_vars,
+            set(),
+            f"Undefined CSS vars in styles.css: {used_vars - defined_vars}",
+        )
+        defined_pills = set(re.findall(r"\.(pill-[a-z0-9-]+)\b", styles_css))
+        used_pills = set(re.findall(r"\b(pill-[a-z0-9-]+)\b", app_js))
+        self.assertEqual(
+            used_pills - defined_pills,
+            set(),
+            f"Undefined pill classes in app.js: {used_pills - defined_pills}",
+        )
 
 
 class ClientJsRuntimeTests(unittest.TestCase):
@@ -1532,6 +1566,292 @@ class ClientJsRuntimeTests(unittest.TestCase):
         )
         exported_data = yaml.safe_load(res["exported"])
         self.assertEqual(validate_review_data(exported_data), [])
+
+    def test_project_scaffolding_category_segregation_metrics(self) -> None:
+        model = yaml.safe_load(SAMPLE_YAML.read_text(encoding="utf-8"))
+        # Leave system_architecture without category (must default to
+        # project_content) and set explicit category on technology_stack.
+        model["domains"][1]["category"] = "project_content"
+        # Add an integration domain (build/test wiring & structural glue).
+        model["domains"].append(
+            {
+                "id": "build_and_project_integration",
+                "category": "project_integration",
+                "title": "Build, Test Wiring, and Structural Consistency",
+                "description": "Modular CMakeLists, CTest wiring, file style.",
+                "applicable": True,
+                "sections": [
+                    {
+                        "id": "build_system_structure",
+                        "title": "Build System Modularity",
+                        "description": "Per-folder CMakeLists vs. monolith.",
+                    }
+                ],
+            }
+        )
+        # Add two scaffolding domains: one applicable, one inapplicable.
+        model["domains"].append(
+            {
+                "id": "project_scaffolding",
+                "category": "project_scaffolding",
+                "title": "Project Scaffolding and Agent Governance",
+                "description": "AGENTS.md, skills, scripts, and Git hooks.",
+                "applicable": True,
+                "sections": [
+                    {
+                        "id": "agent_governance",
+                        "title": "Agent Governance",
+                        "description": "AGENTS.md and Git hooks.",
+                    },
+                    {
+                        "id": "skills",
+                        "title": "Embedded Project Skills and System Skills",
+                        "description": "Local and .agents/skills/ review.",
+                    },
+                ],
+            }
+        )
+        model["domains"].append(
+            {
+                "id": "dev_infrastructure",
+                "category": "project_scaffolding",
+                "title": "Development Infrastructure",
+                "description": "Local dev containers and CI workflows.",
+                "applicable": False,
+                "not_applicable_reason": "No devcontainer or CI defined.",
+                "sections": [],
+            }
+        )
+        empty_rels = {
+            "depends_on": [],
+            "impacts": [],
+            "related_decisions": [],
+            "related_requirements": [],
+            "related_components": [],
+            "reconsideration_required": False,
+        }
+        # Add one approved system skill, one deferred local skill, one pending
+        # system skill, and one superseded system skill (excluded from counts).
+        scaf_approved = copy.deepcopy(model["decisions"][0])
+        scaf_approved["id"] = "SCAF-001"
+        scaf_approved["domain"] = "project_scaffolding"
+        scaf_approved["section"] = "skills"
+        scaf_approved["relationships"] = copy.deepcopy(empty_rels)
+        scaf_approved["artifact_scope"] = {
+            "ownership": "system_skill",
+            "modifiable_locally": False,
+            "skill_name": "agent-scaffolding",
+            "skill_version": "0.4.0",
+            "installed_path": ".agents/skills/agent-scaffolding/SKILL.md",
+            "upstream_producer": "https://example.org/agent-scaffolding",
+        }
+        scaf_deferred = copy.deepcopy(model["decisions"][2])
+        scaf_deferred["id"] = "SCAF-004"
+        scaf_deferred["domain"] = "project_scaffolding"
+        scaf_deferred["section"] = "skills"
+        scaf_deferred["relationships"] = copy.deepcopy(empty_rels)
+        scaf_deferred["artifact_scope"] = {
+            "ownership": "project_local",
+            "modifiable_locally": True,
+            "skill_name": "git",
+            "installed_path": "docs/skills/git/SKILL.md",
+        }
+        scaf_deferred["human_decision"]["disposition"] = "defer"
+        scaf_deferred["human_decision"]["selected_option_id"] = None
+        scaf_deferred["lifecycle"]["review_status"] = "reviewed"
+        scaf_deferred["lifecycle"]["approval_status"] = "deferred"
+        scaf_pending = copy.deepcopy(model["decisions"][2])
+        scaf_pending["id"] = "SCAF-002"
+        scaf_pending["domain"] = "project_scaffolding"
+        scaf_pending["section"] = "skills"
+        scaf_pending["relationships"] = copy.deepcopy(empty_rels)
+        scaf_pending["artifact_scope"] = {
+            "ownership": "system_skill",
+            "modifiable_locally": False,
+            "skill_name": "ste-writing-skill",
+            "installed_path": ".agents/skills/ste-writing-skill/SKILL.md",
+            "upstream_producer": "https://example.org/ste-writing-skill",
+        }
+        scaf_sup = copy.deepcopy(scaf_pending)
+        scaf_sup["id"] = "SCAF-003"
+        scaf_sup["lifecycle"] = {
+            "review_status": "superseded",
+            "approval_status": "superseded",
+            "approved_in_version": None,
+            "introduced_in_version": "1.0",
+            "last_modified_in_version": "1.0",
+            "superseded_by": "SCAF-001",
+        }
+        intg_approved = copy.deepcopy(model["decisions"][0])
+        intg_approved["id"] = "INTG-001"
+        intg_approved["domain"] = "build_and_project_integration"
+        intg_approved["section"] = "build_system_structure"
+        intg_approved["relationships"] = copy.deepcopy(empty_rels)
+        model["decisions"].extend(
+            [
+                intg_approved,
+                scaf_approved,
+                scaf_deferred,
+                scaf_pending,
+                scaf_sup,
+            ]
+        )
+        self.assertEqual(validate_review_data(model), [])
+
+        res = _run_node(
+            """
+            const fs = require("fs");
+            const AirState = require("./assets/templates/app/state.js");
+            const input = JSON.parse(fs.readFileSync(0, "utf8"));
+            const model = input.model;
+            const m = AirState.computeDashboardMetrics(model);
+            const cats = {
+              explicitScaf: AirState.getDomainCategory({
+                category: "project_scaffolding",
+              }),
+              explicitIntg: AirState.getDomainCategory({
+                category: "project_integration",
+              }),
+              explicitContent: AirState.getDomainCategory({
+                category: "project_content",
+              }),
+              omitted: AirState.getDomainCategory({ id: "legacy" }),
+              empty: AirState.getDomainCategory(null),
+            };
+            const scopes = {
+              sys: AirState.getDecisionScope(
+                model.decisions.find((d) => d.id === "SCAF-001")
+              ),
+              local: AirState.getDecisionScope(
+                model.decisions.find((d) => d.id === "SCAF-004")
+              ),
+              ext: AirState.getDecisionScope({
+                artifact_scope: {
+                  ownership: "external_readonly",
+                  modifiable_locally: false,
+                  upstream_producer: "platform-team",
+                },
+              }),
+              omitted: AirState.getDecisionScope(model.decisions[0]),
+            };
+            // Record upstream modification choice & comment on read-only skill
+            const rev = { name: "Reviewer", email: "rev@example.com" };
+            AirState.updateDecision(
+              model,
+              "SCAF-002",
+              {
+                disposition: "custom_solution",
+                custom_solution: "Request producer to add CLI flag for JSON.",
+                approve: true,
+              },
+              rev,
+              "2026-12-14T10:00:00Z"
+            );
+            AirState.addDecisionComment(
+              model,
+              "SCAF-002",
+              "Forward this feedback to ste-writing-skill maintainers.",
+              ["Keep backward-compatible default output."],
+              rev,
+              "2026-12-14T10:01:00Z"
+            );
+            const mAfter = AirState.computeDashboardMetrics(model);
+            const exported = AirState.exportYaml(model);
+            console.log(JSON.stringify({ m, mAfter, cats, scopes, exported }));
+            """,
+            {"model": model},
+        )
+
+        self.assertEqual(
+            res["cats"],
+            {
+                "explicitScaf": "project_scaffolding",
+                "explicitIntg": "project_integration",
+                "explicitContent": "project_content",
+                "omitted": "project_content",
+                "empty": "project_content",
+            },
+        )
+        self.assertTrue(res["scopes"]["sys"]["isUpstreamFeedbackOnly"])
+        self.assertFalse(res["scopes"]["sys"]["modifiableLocally"])
+        self.assertEqual(
+            res["scopes"]["sys"]["installedPath"],
+            ".agents/skills/agent-scaffolding/SKILL.md",
+        )
+        self.assertFalse(res["scopes"]["local"]["isUpstreamFeedbackOnly"])
+        self.assertTrue(res["scopes"]["local"]["modifiableLocally"])
+        self.assertEqual(res["scopes"]["ext"]["ownership"], "external_readonly")
+        self.assertFalse(res["scopes"]["ext"]["modifiableLocally"])
+        self.assertTrue(res["scopes"]["ext"]["isUpstreamFeedbackOnly"])
+        self.assertEqual(
+            res["scopes"]["ext"]["upstreamProducer"], "platform-team"
+        )
+        self.assertFalse(res["scopes"]["omitted"]["isUpstreamFeedbackOnly"])
+        self.assertEqual(res["scopes"]["omitted"]["ownership"], "project_local")
+
+        m = res["m"]
+        cp = m["categoryProgress"]
+        content = cp["project_content"]
+        intg = cp["project_integration"]
+        scaf = cp["project_scaffolding"]
+        self.assertEqual(content["domains"], 4)
+        self.assertEqual(content["applicableDomains"], 3)
+        self.assertEqual(content["total"], 5)
+        self.assertEqual(content["approved"], 3)
+        self.assertEqual(content["deferred"], 1)
+        self.assertEqual(content["pending"], 1)
+        self.assertEqual(content["upstreamFeedback"], 0)
+
+        self.assertEqual(intg["domains"], 1)
+        self.assertEqual(intg["applicableDomains"], 1)
+        self.assertEqual(intg["total"], 1)
+        self.assertEqual(intg["reviewed"], 1)
+        self.assertEqual(intg["approved"], 1)
+        self.assertEqual(intg["deferred"], 0)
+        self.assertEqual(intg["pending"], 0)
+        self.assertEqual(intg["progressPct"], 100)
+
+        self.assertEqual(scaf["domains"], 2)
+        self.assertEqual(scaf["applicableDomains"], 1)
+        self.assertEqual(scaf["total"], 3)
+        self.assertEqual(scaf["reviewed"], 2)
+        self.assertEqual(scaf["approved"], 1)
+        self.assertEqual(scaf["deferred"], 1)
+        self.assertEqual(scaf["pending"], 1)
+        self.assertEqual(scaf["upstreamFeedback"], 2)
+        self.assertEqual(scaf["upstreamFeedbackApproved"], 1)
+        self.assertEqual(scaf["progressPct"], 67)
+        self.assertEqual(m["upstreamFeedbackCount"], 2)
+        self.assertEqual(m["upstreamFeedbackApproved"], 1)
+        self.assertEqual(res["mAfter"]["upstreamFeedbackApproved"], 2)
+        self.assertEqual(
+            content["pending"] + intg["pending"] + scaf["pending"],
+            m["pendingCount"],
+        )
+        self.assertEqual(
+            content["deferred"] + intg["deferred"] + scaf["deferred"],
+            m["deferredCount"],
+        )
+        self.assertEqual(
+            content["total"] + intg["total"] + scaf["total"],
+            m["activeDecisions"],
+        )
+
+        exported_data = yaml.safe_load(res["exported"])
+        self.assertEqual(validate_review_data(exported_data), [])
+        scaf2 = next(
+            d for d in exported_data["decisions"] if d["id"] == "SCAF-002"
+        )
+        self.assertEqual(scaf2["artifact_scope"]["ownership"], "system_skill")
+        self.assertFalse(scaf2["artifact_scope"]["modifiable_locally"])
+        self.assertEqual(
+            scaf2["artifact_scope"]["upstream_producer"],
+            "https://example.org/ste-writing-skill",
+        )
+        self.assertIn(
+            "Forward this feedback",
+            scaf2["human_decision"]["comments"][-1]["text"],
+        )
 
 
 if __name__ == "__main__":

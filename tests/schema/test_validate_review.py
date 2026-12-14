@@ -31,6 +31,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 from validate_review import (
     _check_all_datetimes,
+    _check_artifact_scope,
     _check_human_decision,
     compute_content_sha256,
     main,
@@ -393,6 +394,138 @@ class ValidateReviewTests(unittest.TestCase):
         self.assertEqual(
             [f.code for f in validate_review_data(empty_sec)], ["schema_error"]
         )
+
+    def test_domain_category_segregation_and_backward_compatibility(
+        self,
+    ) -> None:
+        # Omitted category stays valid for backward compatibility.
+        omitted = _load_sample()
+        for dom in omitted["domains"]:
+            dom.pop("category", None)
+        self.assertEqual(validate_review_data(omitted), [])
+
+        # Explicit project_content, project_integration, and project_scaffolding
+        # values are valid.
+        categorized = _load_sample()
+        categorized["domains"][0]["category"] = "project_content"
+        categorized["domains"][1]["category"] = "project_integration"
+        categorized["domains"][2]["category"] = "project_scaffolding"
+        self.assertEqual(validate_review_data(categorized), [])
+
+        # Unknown or null category values are rejected by schema.
+        for bad_val in ("unknown_category", "", None):
+            bad = _load_sample()
+            bad["domains"][0]["category"] = bad_val
+            findings = validate_review_data(bad)
+            self.assertTrue(findings)
+            self.assertTrue(all(f.code == "schema_error" for f in findings))
+
+    def test_artifact_scope_for_local_and_system_skills(self) -> None:
+        # Embedded local skill (modifiable locally) is valid.
+        local = _load_sample()
+        local["decisions"][0]["artifact_scope"] = {
+            "ownership": "project_local",
+            "modifiable_locally": True,
+            "skill_name": "git",
+            "skill_version": "0.1.0",
+            "installed_path": "docs/skills/git/SKILL.md",
+        }
+        self.assertEqual(validate_review_data(local), [])
+
+        # Read-only system skill in .agents/skills/ with upstream producer.
+        sys_skill = _load_sample()
+        sys_skill["decisions"][0]["artifact_scope"] = {
+            "ownership": "system_skill",
+            "modifiable_locally": False,
+            "skill_name": "agent-scaffolding",
+            "skill_version": "0.4.0",
+            "installed_path": ".agents/skills/agent-scaffolding/SKILL.md",
+            "upstream_producer": "https://example.org/agent-scaffolding",
+            "upstream_communication_note": "Send choices after v1.0 approval.",
+        }
+        self.assertEqual(validate_review_data(sys_skill), [])
+
+        # External read-only artifact with upstream producer is valid.
+        ext = _load_sample()
+        ext["decisions"][0]["artifact_scope"] = {
+            "ownership": "external_readonly",
+            "modifiable_locally": False,
+            "upstream_producer": "platform-team",
+        }
+        self.assertEqual(validate_review_data(ext), [])
+
+        # system_skill cannot set modifiable_locally: true.
+        bad_sys_mod = copy.deepcopy(sys_skill)
+        bad_sys_mod["decisions"][0]["artifact_scope"]["modifiable_locally"] = (
+            True
+        )
+        findings = validate_review_data(bad_sys_mod)
+        self.assertTrue(findings)
+        self.assertTrue(all(f.code == "schema_error" for f in findings))
+        sem_mod: list[Any] = []
+        _check_artifact_scope(bad_sys_mod["decisions"][0], "d[0]", sem_mod)
+        self.assertEqual([f.code for f in sem_mod], ["artifact_scope_mismatch"])
+
+        # project_local cannot set modifiable_locally: false.
+        bad_loc_mod = copy.deepcopy(local)
+        bad_loc_mod["decisions"][0]["artifact_scope"]["modifiable_locally"] = (
+            False
+        )
+        findings_loc = validate_review_data(bad_loc_mod)
+        self.assertTrue(findings_loc)
+        self.assertTrue(all(f.code == "schema_error" for f in findings_loc))
+        sem_loc: list[Any] = []
+        _check_artifact_scope(bad_loc_mod["decisions"][0], "d[0]", sem_loc)
+        self.assertEqual([f.code for f in sem_loc], ["artifact_scope_mismatch"])
+
+        # system_skill missing required provenance fields fails schema.
+        for req_key in ("skill_name", "installed_path", "upstream_producer"):
+            missing = copy.deepcopy(sys_skill)
+            del missing["decisions"][0]["artifact_scope"][req_key]
+            m_findings = validate_review_data(missing)
+            self.assertTrue(m_findings)
+            self.assertTrue(all(f.code == "schema_error" for f in m_findings))
+
+            ws = copy.deepcopy(sys_skill)
+            ws["decisions"][0]["artifact_scope"][req_key] = "   "
+            self.assertIn(
+                "blank_artifact_scope_field",
+                {f.code for f in validate_review_data(ws)},
+            )
+
+        # external_readonly requires modifiable_locally: false and producer.
+        bad_ext = copy.deepcopy(ext)
+        del bad_ext["decisions"][0]["artifact_scope"]["upstream_producer"]
+        ext_findings = validate_review_data(bad_ext)
+        self.assertTrue(ext_findings)
+        self.assertTrue(all(f.code == "schema_error" for f in ext_findings))
+
+        bad_ext_mod = copy.deepcopy(ext)
+        bad_ext_mod["decisions"][0]["artifact_scope"]["modifiable_locally"] = (
+            True
+        )
+        ext_mod_findings = validate_review_data(bad_ext_mod)
+        self.assertTrue(ext_mod_findings)
+        self.assertTrue(all(f.code == "schema_error" for f in ext_mod_findings))
+        sem_ext: list[Any] = []
+        _check_artifact_scope(bad_ext_mod["decisions"][0], "d[0]", sem_ext)
+        self.assertEqual([f.code for f in sem_ext], ["artifact_scope_mismatch"])
+
+        bad_ext_ws = copy.deepcopy(ext)
+        bad_ext_ws["decisions"][0]["artifact_scope"]["upstream_producer"] = (
+            "   "
+        )
+        self.assertIn(
+            "blank_artifact_scope_field",
+            {f.code for f in validate_review_data(bad_ext_ws)},
+        )
+
+        # Unlisted keys inside artifact_scope fail strict schema.
+        drift = copy.deepcopy(sys_skill)
+        drift["decisions"][0]["artifact_scope"]["unexpected"] = "nope"
+        drift_findings = validate_review_data(drift)
+        self.assertTrue(drift_findings)
+        self.assertTrue(all(f.code == "schema_error" for f in drift_findings))
 
     def test_option_preselection_and_spans_multiple_rules(self) -> None:
         for setter in (

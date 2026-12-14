@@ -25,7 +25,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 from validate_review import validate_review_data
 
-BASELINE_DOMAINS = frozenset(
+CONTENT_DOMAINS = frozenset(
     {
         "project_identity",
         "system_architecture",
@@ -35,11 +35,13 @@ BASELINE_DOMAINS = frozenset(
         "execution_behaviour",
         "security_reliability",
         "testing_verification",
-        "dev_infrastructure",
         "documentation_maintainability",
         "future_evolution",
     }
 )
+INTEGRATION_DOMAINS = frozenset({"build_and_project_integration"})
+SCAFFOLDING_DOMAINS = frozenset({"project_scaffolding", "dev_infrastructure"})
+BASELINE_DOMAINS = CONTENT_DOMAINS | INTEGRATION_DOMAINS | SCAFFOLDING_DOMAINS
 
 
 def _strip_fences(text: str) -> str:
@@ -146,6 +148,76 @@ class SkillStructureTests(unittest.TestCase):
         self.assertEqual(validate_review_data(data), [])
         ids = {d["id"] for d in data["domains"]}
         self.assertEqual(ids, BASELINE_DOMAINS)
+
+        by_cat: dict[str, set[str]] = {}
+        for dom in data["domains"]:
+            self.assertIn("category", dom)
+            by_cat.setdefault(dom["category"], set()).add(dom["id"])
+        self.assertEqual(by_cat["project_content"], CONTENT_DOMAINS)
+        self.assertEqual(by_cat["project_integration"], INTEGRATION_DOMAINS)
+        self.assertEqual(by_cat["project_scaffolding"], SCAFFOLDING_DOMAINS)
+
+        intg_dom = next(
+            d
+            for d in data["domains"]
+            if d["id"] == "build_and_project_integration"
+        )
+        self.assertEqual(
+            {s["id"] for s in intg_dom["sections"]},
+            {
+                "build_system_structure",
+                "test_harness_integration",
+                "structural_consistency",
+            },
+        )
+
+        scaf_dom = next(
+            d for d in data["domains"] if d["id"] == "project_scaffolding"
+        )
+        scaf_sec_ids = {s["id"] for s in scaf_dom["sections"]}
+        self.assertEqual(
+            scaf_sec_ids,
+            {"agent_governance", "skills", "scripts_and_git_hooks"},
+        )
+
+    def test_taxonomy_and_skill_document_scaffolding_segregation(self) -> None:
+        taxonomy = (ROOT / "references" / "domain-taxonomy.md").read_text(
+            encoding="utf-8"
+        )
+        for token in (
+            "project_content",
+            "project_integration",
+            "project_scaffolding",
+            "build_and_project_integration",
+            "INTG-001",
+            "CMakeLists.txt",
+            "CTest",
+            "AGENTS.md",
+            "SCAF-001",
+            ".agents/skills/",
+            "artifact_scope",
+            "system_skill",
+            "project_local",
+            "modifiable_locally",
+            "upstream_producer",
+        ):
+            self.assertIn(token, taxonomy)
+
+        workflows = (ROOT / "references" / "workflows.md").read_text(
+            encoding="utf-8"
+        )
+        for token in (
+            "project_integration",
+            ".agents/skills/",
+            "modifiable_locally: false",
+            "upstream_producer",
+        ):
+            self.assertIn(token, workflows)
+
+        skill_md = (ROOT / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("project_content", skill_md)
+        self.assertIn("project_integration", skill_md)
+        self.assertIn("project_scaffolding", skill_md)
 
 
 if __name__ == "__main__":
