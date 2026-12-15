@@ -14,8 +14,9 @@ conformance verification.
 The `tools/air/handover_review.py` module and the handover contract in
 `references/refactoring-handover.md` build {need}`ARC_HANDOVER_0001` and
 {need}`ICD_HANDOVER_0001`. They validate completion and dependency consistency,
-seal approved specifications, keep unresolved items unapproved, and generate the
-14-section AIR report. They run the Phase 7 preflight gate and exclude read-only
-skills from local edits. They also verify Phase 8 implementation conformance and
-confirm that approved decisions do not change.
+seal approved specifications, keep unresolved items unapproved, and generate
+80-column Markdown reports with an optional `--orphan` MyST header. They run the
+Phase 7 preflight gate and exclude read-only skills from local edits. They also
+verify Phase 8 implementation conformance and confirm that approved decisions do
+not change.
 ```

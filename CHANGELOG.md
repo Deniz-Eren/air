@@ -103,6 +103,14 @@ Changelog](https://keepachangelog.com).
 
 ### Changed
 
+- Updated `tools/air/handover_review.py` (`report`, `preflight`, and `verify`)
+  to format Markdown lines to 80 columns with greedy prose packing. Added an
+  optional `--orphan` flag for MyST `orphan: true` frontmatter. Recorded Sphinx
+  (`docs-traceability-setup`), source-text, and STE integration steps in
+  `SKILL.md`, `references/workflows.md`, `references/known-limitations.md`, and
+  `references/refactoring-handover.md`, and added automated tests in
+  `tests/handover/test_handover_review.py` and
+  `tests/handover/test_sample_lifecycle.py`.
 - Updated `tools/air/install_target_hooks.py`, `assets/templates/hooks/`,
   `SKILL.md`, `references/workflows.md`, and `references/yaml-schema.md` to
   examine `core.hooksPath`, symbolic links, and installed hooks before file

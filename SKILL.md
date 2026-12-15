@@ -72,6 +72,28 @@ Every target project reviewed with `air` uses two separated locations:
   `<target>/build/air/`. Direct all YAML output from the HTML app back into
   `<target>/docs/70-validation/air/`.
 
+### Sphinx (`docs-traceability-setup`) and STE Integration
+
+When `<target>` builds documentation with Sphinx (`docs-traceability-setup`) or
+runs source-text and STE checks (`check_text.py`, `ste_check.py`), select one of
+these two setups:
+
+- **Include in Sphinx `toctree`:** Add `70-validation/index` (with `air/index`
+  in `docs/70-validation/index.md`) or `70-validation/air/index` to `{toctree}`
+  in `<target>/docs/index.md`. Pass `--orphan` to `tools/air/handover_review.py`
+  (`report`, `preflight`, and `verify`) for generated reports not in `toctree`
+  to add MyST orphan frontmatter (`orphan: true`).
+- **Exclude `70-validation/air` from Sphinx and STE checks:** Add
+  `"70-validation/air"` to `exclude_patterns` in
+  `<target>/config/sphinx/conf.py` (or `<target>/docs/conf.py`). Add
+  `docs/70-validation/air` to `exclude_paths` in `.agent-scaffolding.yml` (or
+  remove it from `ste_check.py` and `check_text.py` scans) to keep generated AIR
+  files out of STE and source-text checks.
+
+See [references/workflows.md](references/workflows.md) for configuration
+snippets and [references/known-limitations.md](references/known-limitations.md)
+for boundaries.
+
 ## Operating Lifecycle
 
 Read [references/workflows.md](references/workflows.md) for full phase steps.
@@ -191,8 +213,9 @@ Seal the approved YAML with `tools/air/handover_review.py approve --repo
 `review.approvals[]`, `refactoring_handover.ready_for_handover: true`, source
 and item fingerprints, and `review.integrity.content_sha256`. Sign commits that
 add newly approved items (`git commit -S`) with a key whose email matches
-`reviewer.email`. Generate the 14-section final AIR report with
-`tools/air/handover_review.py report`.
+`reviewer.email`. Generate the 14-section final AIR report (wrapped to 80
+columns) with `tools/air/handover_review.py report`. Add `--orphan` to write
+MyST `orphan: true` frontmatter for Sphinx targets.
 
 When an approved YAML item or cited source file, symbol, or line range changes
 later, the target `pre-commit` hook blocks the commit. Run
@@ -204,19 +227,19 @@ updated YAML.
 
 Hand the approved YAML in `<target>/docs/70-validation/air/` to a separate
 implementation workflow. Before code changes, run `tools/air/handover_review.py
-preflight --repo "<target>"` to validate the YAML and inspect contradictions,
-dependencies, and migration risks. Exclude read-only system skills
-(`modifiable_locally: false`), write a phased refactoring plan, and get explicit
-human approval of that plan.
+preflight --repo "<target>"` (add `--orphan` for Sphinx targets) to validate the
+YAML and inspect contradictions, dependencies, and migration risks. Exclude
+read-only system skills (`modifiable_locally: false`), write a phased
+refactoring plan, and get explicit human approval of that plan.
 
 ### Phase 8: Implementation Conformance Verification
 
 Verify the refactored repository against the approved YAML specification across
 requirements, architecture, interfaces, builds, tests, security, and docs. Run
 `tools/air/handover_review.py verify --baseline <approved.yaml> --records
-<records.yaml> --repo "<target>"` to record
-`implementation_verification.conformance_records`, produce the conformance
-report, and verify that approved human decisions did not change.
+<records.yaml> --repo "<target>"` (add `--orphan` for Sphinx targets) to record
+`implementation_verification.conformance_records`, produce the 80-column
+conformance report, and verify that approved human decisions did not change.
 
 ## Example Natural-Language Invocations
 

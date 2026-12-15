@@ -55,8 +55,10 @@ whose signer email matches `reviewer.email`.
 
 ### Final AIR Review Report
 
-Generate the 14-section Final AIR Review Report with `report` (Markdown by
-default, or `--json`):
+Generate the 14-section Final AIR Review Report with `report` (80-column
+Markdown by default, or `--json`). Pass `--orphan` to prepend MyST YAML
+frontmatter (`orphan: true`, the MyST form of Sphinx `:orphan:` metadata) when
+the report stays in a Sphinx docs tree outside `toctree`:
 
 ```bash
 "$SKILL/scripts/air-python" "$SKILL/tools/air/handover_review.py" report \
@@ -113,10 +115,11 @@ plan outline:
   -o "<target>/docs/70-validation/air/air-refactoring-plan.md"
 ```
 
-`preflight` exits with code `1` when any handover blocker or dependency conflict
-exists. Its output sets `human_plan_approval_required: true` and
-`ready_for_implementation: false` so the agent waits for explicit human sign-off
-before code edits.
+`preflight` formats Markdown output to 80 columns and accepts `--orphan` for
+MyST `orphan: true` frontmatter in Sphinx targets. It exits with code `1` when
+any handover blocker or dependency conflict exists. Its output sets
+`human_plan_approval_required: true` and `ready_for_implementation: false` so
+the agent waits for explicit human sign-off before code edits.
 
 ### Rules During Implementation
 
@@ -192,9 +195,11 @@ explanatory notes.
 ### Immutability Guard and Conformance Report
 
 Run `verify` against the approved baseline YAML and the refactored repository.
-Keep the temporary `--records` file outside `docs/70-validation/air/` (for
-example in `build/air/`) because the target `pre-commit` hook validates every
-review YAML file in `docs/70-validation/air/`:
+`verify` formats `--report` Markdown to 80 columns and accepts `--orphan` for
+MyST `orphan: true` frontmatter in Sphinx targets. Keep the temporary
+`--records` file outside `docs/70-validation/air/` (for example in `build/air/`)
+because the target `pre-commit` hook validates every review YAML file in
+`docs/70-validation/air/`:
 
 ```bash
 "$SKILL/scripts/air-python" "$SKILL/tools/air/handover_review.py" verify \

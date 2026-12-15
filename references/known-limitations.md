@@ -99,3 +99,18 @@ item.
 - **Mitigation:** Do not use automated validation as architectural approval. The
   human owner examines evidence, challenges recommendations, records explicit
   decisions, and approves the refactoring plan before code changes.
+
+## 10. Sphinx, Source-Text, and STE Checks in Target Repositories
+
+- **Limitation:** Target repositories that run Sphinx with `-W`
+  (`docs-traceability-setup`), 80-column source-text checks (`check_text.py`),
+  or STE checks (`ste_check.py`) can fail on `docs/70-validation/air/index.md`
+  or generated Markdown reports. Files not in a `toctree` cause Sphinx
+  `toc.not_included` errors. Generated reports copy verbatim project text and
+  human comments from YAML, which can fail STE scans.
+- **Mitigation:** Add `docs/70-validation/air/index.md` to the target `toctree`,
+  and pass `--orphan` to `tools/air/handover_review.py` (`report`, `preflight`,
+  and `verify`) for MyST `orphan: true` frontmatter and 80-column line length.
+  Alternatively, keep `70-validation/air` out of Sphinx (`exclude_patterns` in
+  `conf.py`) and out of STE and source-text checks (`.agent-scaffolding.yml`
+  `exclude_paths`, `.editorconfig`, or `ste_check.py` scan paths).

@@ -20,6 +20,7 @@ import argparse
 import copy
 import datetime
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -64,6 +65,62 @@ CONFORMANCE_DIMENSIONS = (
     "Documentation updates",
     "Outstanding deviations",
 )
+MAX_MARKDOWN_LINE_LENGTH = 80
+MYST_ORPHAN_HEADER: tuple[str, ...] = ("---", "orphan: true", "---", "")
+
+
+def _wrap_greedy(
+    text: str,
+    *,
+    first_prefix: str = "",
+    cont_prefix: str = "",
+    width: int = MAX_MARKDOWN_LINE_LENGTH,
+) -> list[str]:
+    """Pack words greedily into lines of at most `width` columns."""
+    words = text.split()
+    if not words:
+        return [first_prefix.rstrip()] if first_prefix.strip() else [""]
+    out: list[str] = []
+    cur = first_prefix
+    for word in words:
+        if cur == first_prefix:
+            cur = first_prefix + word
+        elif len(cur) + 1 + len(word) <= width:
+            cur = f"{cur} {word}"
+        else:
+            out.append(cur)
+            cur = cont_prefix + word
+    out.append(cur)
+    return out
+
+
+def _wrap_bullet(
+    text: str, *, width: int = MAX_MARKDOWN_LINE_LENGTH
+) -> list[str]:
+    """Format a Markdown bullet item wrapped greedily to `width` columns."""
+    return _wrap_greedy(text, first_prefix="- ", cont_prefix="  ", width=width)
+
+
+def _wrap_blockquote(
+    text: str, *, width: int = MAX_MARKDOWN_LINE_LENGTH
+) -> list[str]:
+    """Format a Markdown blockquote wrapped greedily to `width` columns."""
+    return _wrap_greedy(text, first_prefix="> ", cont_prefix="> ", width=width)
+
+
+def _wrap_paragraphs(
+    text: str, *, width: int = MAX_MARKDOWN_LINE_LENGTH
+) -> list[str]:
+    """Format one or more Markdown prose paragraphs to `width` columns."""
+    stripped = text.strip()
+    if not stripped:
+        return [""]
+    out: list[str] = []
+    for idx, block in enumerate(re.split(r"\n\s*\n", stripped)):
+        if idx > 0:
+            out.append("")
+        out.extend(_wrap_greedy(block, width=width))
+    return out
 
 
 def _utc_now_iso(override: str | None = None) -> str:
@@ -1129,63 +1186,87 @@ def build_final_report(
     }
 
 
-def render_final_report_markdown(report: dict[str, Any]) -> str:
-    """Render the 14-section Final AIR Review Report as Markdown."""
+def render_final_report_markdown(
+    report: dict[str, Any], *, orphan: bool = False
+) -> str:
+    """Render the 14-section Final AIR Review Report as 80-col Markdown."""
     po = report["project_overview"]
     arch = report["discovered_architecture"]
     rev_id = report["review_id"]
     rev_ver = report["review_version"]
-    lines: list[str] = [
-        f"# Final AIR Review Report — {po['name']}",
-        "",
-        f"- **Review ID:** `{rev_id}` (v{rev_ver})",
-        f"- **Review Status:** `{report['review_status']}`",
-        f"- **Ready for Handover:** `{report['ready_for_handover']}`",
-        (
-            f"- **Schema / Skill Version:** `{report['schema_version']}` / "
+    lines: list[str] = list(MYST_ORPHAN_HEADER) if orphan else []
+    proj_name = " ".join(str(po["name"]).split())
+    heading = f"# Final AIR Review Report — {proj_name}"
+    if len(heading) > MAX_MARKDOWN_LINE_LENGTH:
+        heading = "# Final AIR Review Report"
+    lines.extend([heading, ""])
+    lines.extend(_wrap_bullet(f"**Review ID:** `{rev_id}` (v{rev_ver})"))
+    lines.extend(
+        _wrap_bullet(f"**Review Status:** `{report['review_status']}`")
+    )
+    lines.extend(
+        _wrap_bullet(
+            f"**Ready for Handover:** `{report['ready_for_handover']}`"
+        )
+    )
+    lines.extend(
+        _wrap_bullet(
+            f"**Schema / Skill Version:** `{report['schema_version']}` / "
             f"`{report['skill_version']}`"
-        ),
-        "",
-        (
-            "> Findings and agent recommendations are strictly separated from "
+        )
+    )
+    lines.append("")
+    lines.extend(
+        _wrap_blockquote(
+            "Findings and agent recommendations are strictly separated from "
             "human-approved decisions. Unresolved and deferred decisions are "
             "explicitly NOT approved."
-        ),
-        "",
-        "## 1. Project Overview",
-        "",
-        f"- **Name:** {po['name']} (`{po['type']}`)",
-        (
-            f"- **Repository:** `{po['repository_path']}` "
+        )
+    )
+    lines.extend(["", "## 1. Project Overview", ""])
+    lines.extend(_wrap_bullet(f"**Name:** {po['name']} (`{po['type']}`)"))
+    lines.extend(
+        _wrap_bullet(
+            f"**Repository:** `{po['repository_path']}` "
             f"(commit: `{po['commit_ref']}`)"
-        ),
-        f"- **Languages:** {', '.join(po['languages']) or 'None recorded'}",
-        f"- **Description:** {po['description']}",
-    ]
+        )
+    )
+    lines.extend(
+        _wrap_bullet(
+            f"**Languages:** {', '.join(po['languages']) or 'None recorded'}"
+        )
+    )
+    lines.extend(_wrap_bullet(f"**Description:** {po['description']}"))
     if po.get("summary"):
-        lines.append(f"- **Summary:** {po['summary']}")
+        lines.extend(_wrap_bullet(f"**Summary:** {po['summary']}"))
 
     lines.extend(["", "## 2. Discovered Architecture", ""])
-    lines.append(str(arch["summary"]))
+    lines.extend(_wrap_paragraphs(str(arch["summary"])))
     if arch["applicable_domains"]:
         lines.append("")
         lines.append("Applicable domains:")
         for dom in arch["applicable_domains"]:
-            lines.append(
-                f"- `{dom['id']}` ({dom['title']}) — "
-                f"category `{dom['category']}`"
+            lines.extend(
+                _wrap_bullet(
+                    f"`{dom['id']}` ({dom['title']}) — "
+                    f"category `{dom['category']}`"
+                )
             )
     if arch["not_applicable_domains"]:
         lines.append("")
         lines.append("Not-applicable domains:")
         for dom in arch["not_applicable_domains"]:
-            lines.append(f"- `{dom['id']}` ({dom['title']}): {dom['reason']}")
+            lines.extend(
+                _wrap_bullet(f"`{dom['id']}` ({dom['title']}): {dom['reason']}")
+            )
     if arch["diagrams"]:
         lines.append("")
         lines.append("Architecture diagrams:")
         for diag in arch["diagrams"]:
-            lines.append(
-                f"- `{diag['id']}`: {diag['title']} (`{diag['type']}`)"
+            lines.extend(
+                _wrap_bullet(
+                    f"`{diag['id']}`: {diag['title']} (`{diag['type']}`)"
+                )
             )
 
     lines.extend(["", "## 3. Key Design Decisions", ""])
@@ -1194,12 +1275,14 @@ def render_final_report_markdown(report: dict[str, Any]) -> str:
             scope_note = (
                 "local" if dec["modifiable_locally"] else "read-only upstream"
             )
-            lines.append(
-                f"- **`{dec['id']}` — {dec['title']}** (`{dec['category']}`, "
-                f"{scope_note}): current=`{dec['current_option_id']}`, "
-                f"recommended=`{dec['agent_recommendation']}`, "
-                f"human=`{dec['human_disposition']}` "
-                f"(approval: `{dec['approval_status']}`)."
+            lines.extend(
+                _wrap_bullet(
+                    f"**`{dec['id']}` — {dec['title']}** (`{dec['category']}`, "
+                    f"{scope_note}): current=`{dec['current_option_id']}`, "
+                    f"recommended=`{dec['agent_recommendation']}`, "
+                    f"human=`{dec['human_disposition']}` "
+                    f"(approval: `{dec['approval_status']}`)."
+                )
             )
     else:
         lines.append("- None recorded.")
@@ -1212,10 +1295,12 @@ def render_final_report_markdown(report: dict[str, Any]) -> str:
                 or dec["custom_solution"]
                 or dec["human_disposition"]
             )
-            lines.append(
-                f"- **`{dec['id']}`** ({dec['title']}): "
-                f"`{dec['human_disposition']}` -> {target} "
-                f"(approved in v{dec['approved_in_version']})."
+            lines.extend(
+                _wrap_bullet(
+                    f"**`{dec['id']}`** ({dec['title']}): "
+                    f"`{dec['human_disposition']}` -> {target} "
+                    f"(approved in v{dec['approved_in_version']})."
+                )
             )
     else:
         lines.append("- No decisions approved.")
@@ -1223,9 +1308,11 @@ def render_final_report_markdown(report: dict[str, Any]) -> str:
     lines.extend(["", "## 5. Deferred Decisions", ""])
     if report["deferred_decisions"]:
         for dec in report["deferred_decisions"]:
-            lines.append(
-                f"- **`{dec['id']}`** ({dec['title']}): explicitly deferred "
-                "(NOT approved)."
+            lines.extend(
+                _wrap_bullet(
+                    f"**`{dec['id']}`** ({dec['title']}): explicitly deferred "
+                    "(NOT approved)."
+                )
             )
     else:
         lines.append("- No deferred decisions.")
@@ -1234,16 +1321,21 @@ def render_final_report_markdown(report: dict[str, Any]) -> str:
     if report["rejected_existing_decisions"]:
         for item in report["rejected_existing_decisions"]:
             if item["approved_replacement"] is None:
-                lines.append(
-                    f"- **`{item['id']}`** ({item['title']}): rejected "
-                    "current approach without an approved replacement "
-                    "(NOT approved)."
+                lines.extend(
+                    _wrap_bullet(
+                        f"**`{item['id']}`** ({item['title']}): rejected "
+                        "current approach without an approved replacement "
+                        "(NOT approved)."
+                    )
                 )
             else:
-                lines.append(
-                    f"- **`{item['id']}`** ({item['title']}): replaced "
-                    f"current approach with `{item['approved_replacement']}` "
-                    f"(`{item['disposition']}`)."
+                lines.extend(
+                    _wrap_bullet(
+                        f"**`{item['id']}`** ({item['title']}): replaced "
+                        f"current approach with "
+                        f"`{item['approved_replacement']}` "
+                        f"(`{item['disposition']}`)."
+                    )
                 )
     else:
         lines.append("- None.")
@@ -1251,12 +1343,14 @@ def render_final_report_markdown(report: dict[str, Any]) -> str:
     lines.extend(["", "## 7. Major Recommended Changes", ""])
     if report["major_recommended_changes"]:
         for item in report["major_recommended_changes"]:
-            lines.append(
-                f"- **`{item['id']}`** ({item['title']}): agent recommends "
-                f"`{item['recommended_option_id']}` over "
-                f"`{item['current_option_id']}` "
-                f"(human status: `{item['human_approval_status']}` / "
-                f"`{item['human_disposition']}`)."
+            lines.extend(
+                _wrap_bullet(
+                    f"**`{item['id']}`** ({item['title']}): agent recommends "
+                    f"`{item['recommended_option_id']}` over "
+                    f"`{item['current_option_id']}` "
+                    f"(human status: `{item['human_approval_status']}` / "
+                    f"`{item['human_disposition']}`)."
+                )
             )
     else:
         lines.append("- No changes recommended beyond current implementation.")
@@ -1264,9 +1358,11 @@ def render_final_report_markdown(report: dict[str, Any]) -> str:
     lines.extend(["", "## 8. Uncertainty Register", ""])
     if report["uncertainty_register"]:
         for unc in report["uncertainty_register"]:
-            lines.append(
-                f"- **`{unc['id']}`** (`{unc['resolution_status']}`, "
-                f"domain `{unc['domain']}`): {unc['description']}"
+            lines.extend(
+                _wrap_bullet(
+                    f"**`{unc['id']}`** (`{unc['resolution_status']}`, "
+                    f"domain `{unc['domain']}`): {unc['description']}"
+                )
             )
     else:
         lines.append("- No recorded uncertainties.")
@@ -1274,45 +1370,48 @@ def render_final_report_markdown(report: dict[str, Any]) -> str:
     lines.extend(["", "## 9. Technical Debt", ""])
     if report["technical_debt"]:
         for item in report["technical_debt"]:
-            lines.append(f"- {item}")
+            lines.extend(_wrap_bullet(str(item)))
     else:
         lines.append("- None recorded.")
 
     lines.extend(["", "## 10. Architectural Risks", ""])
     if report["architectural_risks"]:
         for item in report["architectural_risks"]:
-            lines.append(f"- {item}")
+            lines.extend(_wrap_bullet(str(item)))
     else:
         lines.append("- None recorded.")
 
     lines.extend(["", "## 11. Requirements and Verification Gaps", ""])
     if report["requirements_and_verification_gaps"]:
         for item in report["requirements_and_verification_gaps"]:
-            lines.append(f"- {item}")
+            lines.extend(_wrap_bullet(str(item)))
     else:
         lines.append("- None detected.")
 
     lines.extend(["", "## 12. Review Coverage", ""])
     for cat, stats in report["review_coverage"]["by_category"].items():
-        lines.append(
-            f"- Category `{cat}`: {stats['domains']} domain(s), "
-            f"{stats['active_decisions']} active, "
-            f"{stats['approved']} approved, {stats['deferred']} deferred, "
-            f"{stats['rejected']} rejected, {stats['unresolved']} unresolved, "
-            f"{stats['superseded']} superseded."
+        lines.extend(
+            _wrap_bullet(
+                f"Category `{cat}`: {stats['domains']} domain(s), "
+                f"{stats['active_decisions']} active, "
+                f"{stats['approved']} approved, {stats['deferred']} deferred, "
+                f"{stats['rejected']} rejected, "
+                f"{stats['unresolved']} unresolved, "
+                f"{stats['superseded']} superseded."
+            )
         )
 
     lines.extend(["", "## 13. Outstanding Issues", ""])
     if report["outstanding_issues"]:
         for item in report["outstanding_issues"]:
-            lines.append(f"- {item}")
+            lines.extend(_wrap_bullet(str(item)))
     else:
         lines.append("- None.")
 
     lines.extend(["", "## 14. Refactoring Priorities", ""])
     if report["refactoring_priorities"]:
         for item in report["refactoring_priorities"]:
-            lines.append(f"- {item}")
+            lines.extend(_wrap_bullet(str(item)))
     else:
         lines.append("- None specified.")
 
@@ -1529,45 +1628,53 @@ def run_handover_preflight(
     }
 
 
-def render_preflight_markdown(preflight: dict[str, Any]) -> str:
-    """Render Phase 7 handover preflight and phased plan outline as Markdown."""
+def render_preflight_markdown(
+    preflight: dict[str, Any], *, orphan: bool = False
+) -> str:
+    """Render Phase 7 handover preflight and plan outline as 80-col Markdown."""
     rev_id = preflight["review_id"]
     rev_ver = preflight["review_version"]
     req_ok = preflight["human_plan_approval_required"]
-    lines: list[str] = [
-        "# AIR Refactoring Handover Preflight",
-        "",
-        f"- **Review ID:** `{rev_id}` (v{rev_ver})",
-        f"- **Commit Ref:** `{preflight['commit_ref']}`",
-        f"- **Content SHA-256:** `{preflight['content_sha256']}`",
-        f"- **Preflight Passed:** `{preflight['preflight_passed']}`",
-        f"- **Human Plan Approval Required:** `{req_ok}`",
-        "",
-        (
-            "> Do not modify target source code until the human reviewer "
+    lines: list[str] = list(MYST_ORPHAN_HEADER) if orphan else []
+    lines.extend(["# AIR Refactoring Handover Preflight", ""])
+    lines.extend(_wrap_bullet(f"**Review ID:** `{rev_id}` (v{rev_ver})"))
+    lines.extend(_wrap_bullet(f"**Commit Ref:** `{preflight['commit_ref']}`"))
+    lines.extend(
+        _wrap_bullet(f"**Content SHA-256:** `{preflight['content_sha256']}`")
+    )
+    lines.extend(
+        _wrap_bullet(f"**Preflight Passed:** `{preflight['preflight_passed']}`")
+    )
+    lines.extend(_wrap_bullet(f"**Human Plan Approval Required:** `{req_ok}`"))
+    lines.append("")
+    lines.extend(
+        _wrap_blockquote(
+            "Do not modify target source code until the human reviewer "
             "approves the phased refactoring plan. Never modify read-only "
             "system skills (`modifiable_locally: false`) locally."
-        ),
-    ]
+        )
+    )
 
     lines.extend(["", "## Blockers", ""])
     if preflight["blockers"]:
         for b in preflight["blockers"]:
-            lines.append(f"- {b}")
+            lines.extend(_wrap_bullet(str(b)))
     else:
         lines.append("- None.")
 
     lines.extend(["", "## Warnings and Impact Alerts", ""])
     if preflight["warnings"] or preflight["impact_warnings"]:
         for w in preflight["warnings"]:
-            lines.append(f"- {w}")
+            lines.extend(_wrap_bullet(str(w)))
         for imp_w in preflight["impact_warnings"]:
-            lines.append(
-                f"- Impact: `{imp_w['source_decision']}` impacts "
-                f"`{imp_w['impacted_decision']}` "
-                f"(status: `{imp_w['impacted_status']}`, "
-                f"reconsideration_required: "
-                f"`{imp_w['reconsideration_required']}`)."
+            lines.extend(
+                _wrap_bullet(
+                    f"Impact: `{imp_w['source_decision']}` impacts "
+                    f"`{imp_w['impacted_decision']}` "
+                    f"(status: `{imp_w['impacted_status']}`, "
+                    "reconsideration_required: "
+                    f"`{imp_w['reconsideration_required']}`)."
+                )
             )
     else:
         lines.append("- None.")
@@ -1575,8 +1682,10 @@ def render_preflight_markdown(preflight: dict[str, Any]) -> str:
     lines.extend(["", "## Phased Refactoring Plan Outline", ""])
     if preflight["phased_plan_outline"]:
         for ph in preflight["phased_plan_outline"]:
-            lines.append(
-                f"- **Phase {ph['phase']}:** {', '.join(ph['decision_ids'])}"
+            lines.extend(
+                _wrap_bullet(
+                    f"**Phase {ph['phase']}:** {', '.join(ph['decision_ids'])}"
+                )
             )
     else:
         lines.append("- No locally actionable approved decisions.")
@@ -1588,50 +1697,58 @@ def render_preflight_markdown(preflight: dict[str, Any]) -> str:
             or item["custom_solution"]
             or item["disposition"]
         )
-        lines.append(
-            f"- **`{item['decision_id']}`** ({item['title']}, "
-            f"`{item['category']}`, `{item['action_kind']}`): "
-            f"`{item['disposition']}` -> {target}"
+        lines.extend(
+            _wrap_bullet(
+                f"**`{item['decision_id']}`** ({item['title']}, "
+                f"`{item['category']}`, `{item['action_kind']}`): "
+                f"`{item['disposition']}` -> {target}"
+            )
         )
 
     lines.extend(["", "## Affected Requirements and Components", ""])
-    lines.append(
-        "- **Requirements:** "
-        + (", ".join(preflight["affected_requirements"]) or "None linked")
+    lines.extend(
+        _wrap_bullet(
+            "**Requirements:** "
+            + (", ".join(preflight["affected_requirements"]) or "None linked")
+        )
     )
-    lines.append(
-        "- **Components:** "
-        + (", ".join(preflight["affected_components"]) or "None linked")
+    lines.extend(
+        _wrap_bullet(
+            "**Components:** "
+            + (", ".join(preflight["affected_components"]) or "None linked")
+        )
     )
 
     lines.extend(["", "## Interface and Contract Impacts", ""])
     if preflight["interface_and_contract_impacts"]:
         for imp_item in preflight["interface_and_contract_impacts"]:
-            lines.append(f"- {imp_item}")
+            lines.extend(_wrap_bullet(str(imp_item)))
     else:
         lines.append("- None identified.")
 
     lines.extend(["", "## Test and Verification Impacts", ""])
     if preflight["test_and_verification_impacts"]:
         for test_item in preflight["test_and_verification_impacts"]:
-            lines.append(f"- {test_item}")
+            lines.extend(_wrap_bullet(str(test_item)))
     else:
         lines.append("- None identified.")
 
     lines.extend(["", "## Migration and Compatibility Risks", ""])
     if preflight["migration_and_compatibility_risks"]:
         for risk in preflight["migration_and_compatibility_risks"]:
-            lines.append(f"- {risk}")
+            lines.extend(_wrap_bullet(str(risk)))
     else:
         lines.append("- None recorded.")
 
     lines.extend(["", "## Deferred and Unresolved Exclusions", ""])
     if preflight["deferred_and_unresolved_exclusions"]:
         for exc in preflight["deferred_and_unresolved_exclusions"]:
-            lines.append(
-                f"- **`{exc['decision_id']}`** ({exc['title']}): "
-                f"`{exc['disposition']}` / `{exc['approval_status']}` "
-                "(do not implement without explicit approval)."
+            lines.extend(
+                _wrap_bullet(
+                    f"**`{exc['decision_id']}`** ({exc['title']}): "
+                    f"`{exc['disposition']}` / `{exc['approval_status']}` "
+                    "(do not implement without explicit approval)."
+                )
             )
     else:
         lines.append("- None.")
@@ -1641,11 +1758,13 @@ def render_preflight_markdown(preflight: dict[str, Any]) -> str:
     )
     if preflight["upstream_feedback"]:
         for up in preflight["upstream_feedback"]:
-            lines.append(
-                f"- **`{up['decision_id']}`** ({up['title']}): "
-                f"path=`{up.get('installed_path')}`, "
-                f"producer=`{up.get('upstream_producer')}`, "
-                f"disposition=`{up.get('disposition')}`."
+            lines.extend(
+                _wrap_bullet(
+                    f"**`{up['decision_id']}`** ({up['title']}): "
+                    f"path=`{up.get('installed_path')}`, "
+                    f"producer=`{up.get('upstream_producer')}`, "
+                    f"disposition=`{up.get('disposition')}`."
+                )
             )
     else:
         lines.append("- None.")
@@ -2023,38 +2142,50 @@ def verify_implementation_conformance(
     return updated, report
 
 
-def render_conformance_markdown(report: dict[str, Any]) -> str:
-    """Render Phase 8 Implementation Conformance Report as Markdown."""
+def render_conformance_markdown(
+    report: dict[str, Any], *, orphan: bool = False
+) -> str:
+    """Render Phase 8 Implementation Conformance Report as 80-col Markdown."""
     s = report["summary"]
     rev_id = report["review_id"]
     rev_ver = report["review_version"]
     imm_ok = report["immutability_verified"]
     local_n = s["actionable_local_approved"]
     up_n = s["upstream_readonly_excluded"]
-    lines: list[str] = [
-        "# AIR Implementation Conformance Report",
-        "",
-        f"- **Review ID:** `{rev_id}` (v{rev_ver})",
-        f"- **Verification Status:** `{report['status']}`",
-        f"- **Verified At:** `{report['verified_at']}`",
-        f"- **Approved Decisions Immutability Verified:** `{imm_ok}`",
-        "",
-        "## Summary",
-        "",
-        f"- Actionable local approved decisions: {local_n}",
-        f"- Implemented: {s['implemented']}",
-        f"- Partially implemented: {s['partially_implemented']}",
-        f"- Deviated: {s['deviated']}",
-        f"- Not implemented: {s['not_implemented']}",
-        f"- Unverified (missing record): {s['unverified']}",
-        f"- Deferred (explicitly unapproved): {s['deferred_unapproved']}",
-        f"- Read-only upstream skills excluded locally: {up_n}",
-        "",
-        "## Verification Dimensions Checked",
-        "",
-    ]
+    lines: list[str] = list(MYST_ORPHAN_HEADER) if orphan else []
+    lines.extend(["# AIR Implementation Conformance Report", ""])
+    lines.extend(_wrap_bullet(f"**Review ID:** `{rev_id}` (v{rev_ver})"))
+    lines.extend(_wrap_bullet(f"**Verification Status:** `{report['status']}`"))
+    lines.extend(_wrap_bullet(f"**Verified At:** `{report['verified_at']}`"))
+    lines.extend(
+        _wrap_bullet(
+            f"**Approved Decisions Immutability Verified:** `{imm_ok}`"
+        )
+    )
+    lines.extend(["", "## Summary", ""])
+    lines.extend(
+        _wrap_bullet(f"Actionable local approved decisions: {local_n}")
+    )
+    lines.extend(_wrap_bullet(f"Implemented: {s['implemented']}"))
+    lines.extend(
+        _wrap_bullet(f"Partially implemented: {s['partially_implemented']}")
+    )
+    lines.extend(_wrap_bullet(f"Deviated: {s['deviated']}"))
+    lines.extend(_wrap_bullet(f"Not implemented: {s['not_implemented']}"))
+    lines.extend(
+        _wrap_bullet(f"Unverified (missing record): {s['unverified']}")
+    )
+    lines.extend(
+        _wrap_bullet(
+            f"Deferred (explicitly unapproved): {s['deferred_unapproved']}"
+        )
+    )
+    lines.extend(
+        _wrap_bullet(f"Read-only upstream skills excluded locally: {up_n}")
+    )
+    lines.extend(["", "## Verification Dimensions Checked", ""])
     for dim in report["verification_dimensions"]:
-        lines.append(f"- {dim}")
+        lines.extend(_wrap_bullet(str(dim)))
 
     lines.extend(["", "## Conformance Mapping", ""])
     if report["records"]:
@@ -2065,10 +2196,12 @@ def render_conformance_markdown(report: dict[str, Any]) -> str:
                 )
                 or "None"
             )
-            lines.append(
-                f"- **`{rec['decision_id']}`** ({rec['title']}): "
-                f"`{rec['status']}` | evidence: {ev_str} | "
-                f"notes: {rec['notes']}"
+            lines.extend(
+                _wrap_bullet(
+                    f"**`{rec['decision_id']}`** ({rec['title']}): "
+                    f"`{rec['status']}` | evidence: {ev_str} | "
+                    f"notes: {rec['notes']}"
+                )
             )
     else:
         lines.append("- No actionable local approved decisions.")
@@ -2078,9 +2211,9 @@ def render_conformance_markdown(report: dict[str, Any]) -> str:
     )
     if report["deferred_decisions"] or report["unresolved_decisions"]:
         for did in report["deferred_decisions"]:
-            lines.append(f"- `{did}`: deferred (not approved).")
+            lines.extend(_wrap_bullet(f"`{did}`: deferred (not approved)."))
         for did in report["unresolved_decisions"]:
-            lines.append(f"- `{did}`: unresolved (not approved).")
+            lines.extend(_wrap_bullet(f"`{did}`: unresolved (not approved)."))
     else:
         lines.append("- None.")
 
@@ -2088,10 +2221,12 @@ def render_conformance_markdown(report: dict[str, Any]) -> str:
     if report["upstream_feedback"]:
         for up in report["upstream_feedback"]:
             label = up.get("skill_name") or up["title"]
-            lines.append(
-                f"- `{up['decision_id']}` ({label}): "
-                f"producer=`{up.get('upstream_producer')}`, "
-                f"disposition=`{up.get('disposition')}`."
+            lines.extend(
+                _wrap_bullet(
+                    f"`{up['decision_id']}` ({label}): "
+                    f"producer=`{up.get('upstream_producer')}`, "
+                    f"disposition=`{up.get('disposition')}`."
+                )
             )
     else:
         lines.append("- None.")
@@ -2099,7 +2234,7 @@ def render_conformance_markdown(report: dict[str, Any]) -> str:
     lines.extend(["", "## Errors and Deviations", ""])
     if report["errors"]:
         for err in report["errors"]:
-            lines.append(f"- ERROR: {err}")
+            lines.extend(_wrap_bullet(f"ERROR: {err}"))
     else:
         lines.append("- No validation or immutability errors.")
 
@@ -2153,6 +2288,11 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     p_rep.add_argument("review_yaml", type=Path)
     p_rep.add_argument("-o", "--output", type=Path, default=None)
+    p_rep.add_argument(
+        "--orphan",
+        action="store_true",
+        help="Prepend MyST orphan frontmatter (orphan: true) for Sphinx.",
+    )
     p_rep.add_argument("--schema", type=Path, default=DEFAULT_SCHEMA_PATH)
     p_rep.add_argument("--json", action="store_true", dest="as_json")
 
@@ -2163,6 +2303,11 @@ def _build_parser() -> argparse.ArgumentParser:
     p_pre.add_argument("review_yaml", type=Path)
     p_pre.add_argument("--repo", type=Path, default=None)
     p_pre.add_argument("-o", "--output", type=Path, default=None)
+    p_pre.add_argument(
+        "--orphan",
+        action="store_true",
+        help="Prepend MyST orphan frontmatter (orphan: true) for Sphinx.",
+    )
     p_pre.add_argument("--schema", type=Path, default=DEFAULT_SCHEMA_PATH)
     p_pre.add_argument("--json", action="store_true", dest="as_json")
 
@@ -2176,6 +2321,11 @@ def _build_parser() -> argparse.ArgumentParser:
     p_ver.add_argument("--repo", type=Path, default=None)
     p_ver.add_argument("-o", "--output", type=Path, default=None)
     p_ver.add_argument("--report", type=Path, default=None)
+    p_ver.add_argument(
+        "--orphan",
+        action="store_true",
+        help="Prepend MyST orphan frontmatter (orphan: true) for Sphinx.",
+    )
     p_ver.add_argument("--strict", action="store_true")
     p_ver.add_argument("--timestamp", default=None)
     p_ver.add_argument("--schema", type=Path, default=DEFAULT_SCHEMA_PATH)
@@ -2259,7 +2409,7 @@ def main(argv: list[str] | None = None) -> int:
             rendered = (
                 json.dumps(rep, indent=2) + "\n"
                 if args.as_json
-                else render_final_report_markdown(rep)
+                else render_final_report_markdown(rep, orphan=args.orphan)
             )
             if args.output is not None:
                 _write_text(args.output, rendered)
@@ -2275,7 +2425,7 @@ def main(argv: list[str] | None = None) -> int:
             rendered = (
                 json.dumps(pre, indent=2) + "\n"
                 if args.as_json
-                else render_preflight_markdown(pre)
+                else render_preflight_markdown(pre, orphan=args.orphan)
             )
             if args.output is not None:
                 _write_text(args.output, rendered)
@@ -2313,7 +2463,7 @@ def main(argv: list[str] | None = None) -> int:
             rendered = (
                 json.dumps(rep, indent=2) + "\n"
                 if args.as_json
-                else render_conformance_markdown(rep)
+                else render_conformance_markdown(rep, orphan=args.orphan)
             )
             if args.report is not None:
                 _write_text(args.report, rendered)

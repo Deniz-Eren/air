@@ -20,6 +20,28 @@ Keep entries newest first without changes to their initial IDs or links.
 :columns: id; title; status; traces as "Traces to"; traces_back as "Traced by"
 ```
 
+### TSK_0010 — Prevent Sphinx, source-text, and STE errors in targets
+
+```{task} Prevent Sphinx, source-text, and STE errors in targets
+---
+id: TSK_0010
+status: done
+traces: >-
+  SYS_CORE_0001, SWR_SCHEMA_0003, SYS_HANDOVER_0001, SWR_HANDOVER_0001, ADR_0007
+---
+
+Completed 2026-12-15. Recorded Sphinx (`docs-traceability-setup`), source-text,
+and STE integration steps in `SKILL.md`, `references/workflows.md`,
+`references/known-limitations.md`, and `references/refactoring-handover.md`.
+Showed how to add `docs/70-validation/air/index.md` to `toctree` or keep
+`70-validation/air` out of Sphinx (`exclude_patterns`), source-text, and STE
+checks. Updated `tools/air/handover_review.py` (`report`, `preflight`, and
+`verify`) to format Markdown lines to 80 columns with greedy prose packing.
+Added `--orphan` for MyST `orphan: true` frontmatter. Added automated 80-column,
+`--orphan`, and Sphinx `-W` tests in `tests/handover/test_handover_review.py`
+and doc assertions in `tests/handover/test_sample_lifecycle.py`.
+```
+
 ### TSK_0009 — Add a standalone Python script for the AIR virtual environment
 
 ```{task} Add a standalone Python script for the AIR virtual environment

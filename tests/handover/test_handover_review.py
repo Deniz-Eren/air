@@ -14,8 +14,10 @@
 from __future__ import annotations
 
 import copy
+import importlib.util
 import io
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -774,12 +776,13 @@ class HandoverReviewTests(unittest.TestCase):
             compute_content_sha256(with_rej)
         )
         rej_md = render_final_report_markdown(build_final_report(with_rej))
+        rej_flat = " ".join(rej_md.split())
         self.assertIn(
             "rejected current approach without an approved replacement "
             "(NOT approved).",
-            rej_md,
+            rej_flat,
         )
-        self.assertIn("1 rejected,", rej_md)
+        self.assertIn("1 rejected,", rej_flat)
 
         # Malformed YAML rejected
         with self.assertRaises(ValueError):
@@ -1452,6 +1455,290 @@ class HandoverReviewTests(unittest.TestCase):
             with redirect_stderr(err):
                 rc_missing = handover_main(["check", str(tmp / "nope.yaml")])
             self.assertEqual(rc_missing, 2)
+
+    def _assert_markdown_80_columns_and_greedy_packed(
+        self, md: str, label: str
+    ) -> None:
+        lines = md.splitlines()
+        self.assertTrue(lines, f"{label}: empty Markdown output")
+        for idx, line in enumerate(lines, start=1):
+            self.assertLessEqual(
+                len(line),
+                80,
+                f"{label} line {idx} exceeds 80 chars ({len(line)}): {line!r}",
+            )
+            self.assertEqual(
+                line,
+                line.rstrip(),
+                f"{label} line {idx} has trailing whitespace: {line!r}",
+            )
+
+        # Verify greedy prose packing across continuation lines in bullets,
+        # blockquotes, and prose paragraphs (matching check_line_length.py).
+        in_fm = False
+        for idx, line in enumerate(lines):
+            if idx == 0 and line == "---":
+                in_fm = True
+                continue
+            if in_fm:
+                if line == "---":
+                    in_fm = False
+                continue
+            if idx + 1 >= len(lines):
+                continue
+            nxt = lines[idx + 1]
+            if not line or not nxt:
+                continue
+            is_bullet_cont = (
+                line.startswith(("- ", "  "))
+                and nxt.startswith("  ")
+                and not nxt.lstrip().startswith("- ")
+            )
+            is_quote_cont = line.startswith("> ") and nxt.startswith("> ")
+            is_para_cont = (
+                not line.startswith(("#", "-", ">", " "))
+                and not nxt.startswith(("#", "-", ">", " "))
+                and not line.endswith(":")
+            )
+            if is_bullet_cont or is_quote_cont or is_para_cont:
+                nxt_body = (
+                    nxt[2:].strip()
+                    if (is_bullet_cont or is_quote_cont)
+                    else nxt.strip()
+                )
+                first_word = nxt_body.split()[0]
+                self.assertGreater(
+                    len(line) + 1 + len(first_word),
+                    80,
+                    f"{label} line {idx + 1} not greedily packed: "
+                    f"{first_word!r} fits on {line!r}",
+                )
+
+    def test_markdown_reports_wrap_to_80_columns_and_support_orphan(
+        self,
+    ) -> None:
+        approved = _make_approved_review()
+        approved["project"]["description"] = (
+            "Telemetry collector service that receives UDP frames, validates "
+            "JSON payloads, buffers writes, and persists batches to SQLite."
+        )
+        approved["project"]["summary"] = (
+            "First paragraph describing the discovered architecture across "
+            "the ingestion loop, parser module, and storage writer in detail.\n"
+            "\n"
+            "Second paragraph confirming that multi-paragraph summaries wrap "
+            "cleanly to eighty columns with greedy prose packing."
+        )
+        approved["review"]["integrity"]["content_sha256"] = (
+            compute_content_sha256(approved)
+        )
+
+        final_rep = build_final_report(approved)
+        preflight = run_handover_preflight(approved)
+        long_records = _full_local_conformance_records()
+        long_records[0]["notes"] = (
+            "Verified out-of-source CMake configuration and CTest execution "
+            "across unit, integration, and traceability checks cleanly."
+        )
+        _, conf_rep = verify_implementation_conformance(
+            approved,
+            conformance_records=long_records,
+            baseline_data=approved,
+            timestamp="2026-12-14T15:00:00Z",
+        )
+
+        orphan_prefix = "---\norphan: true\n---\n\n"
+        for label, fn, payload in (
+            ("report", render_final_report_markdown, final_rep),
+            ("preflight", render_preflight_markdown, preflight),
+            ("verify", render_conformance_markdown, conf_rep),
+        ):
+            md_plain = fn(payload)
+            self.assertFalse(md_plain.startswith("---\n"), label)
+            self.assertTrue(md_plain.startswith("# "), label)
+            self._assert_markdown_80_columns_and_greedy_packed(
+                md_plain, f"{label}(plain)"
+            )
+
+            md_orphan = fn(payload, orphan=True)
+            self.assertTrue(md_orphan.startswith(orphan_prefix), label)
+            self.assertEqual(md_orphan[len(orphan_prefix) :], md_plain)
+            self._assert_markdown_80_columns_and_greedy_packed(
+                md_orphan, f"{label}(orphan)"
+            )
+
+        # Long or multi-line project.name stays within 80 columns on H1 while
+        # preserving the full name wrapped in Section 1.
+        long_name_app = copy.deepcopy(approved)
+        long_name = (
+            "distributed-autonomous-telemetry-collector-and-storage-"
+            "platform-service-v2"
+        )
+        long_name_app["project"]["name"] = f"{long_name}\nextra-line"
+        long_name_app["review"]["integrity"]["content_sha256"] = (
+            compute_content_sha256(long_name_app)
+        )
+        long_md = render_final_report_markdown(
+            build_final_report(long_name_app)
+        )
+        self.assertTrue(long_md.startswith("# Final AIR Review Report\n\n"))
+        self.assertIn(long_name, long_md)
+        self._assert_markdown_80_columns_and_greedy_packed(
+            long_md, "report(long-name)"
+        )
+
+        # CLI --orphan works for report, preflight, and verify, and does not
+        # corrupt --json output.
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            repo = tmp / "repo"
+            for rel in (
+                "CMakeLists.txt",
+                "src/runtime/event_loop.cpp",
+                "src/runtime/metrics.hpp",
+                "src/parser/json_frame.cpp",
+            ):
+                p = repo / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text("// ok\n", encoding="utf-8")
+
+            app_path = tmp / "approved.yaml"
+            rec_path = tmp / "records.yaml"
+            rep_md = tmp / "report.md"
+            pre_md = tmp / "preflight.md"
+            ver_md = tmp / "conformance.md"
+            rep_plain_md = tmp / "report-plain.md"
+            app_path.write_text(
+                yaml.safe_dump(approved, sort_keys=False), encoding="utf-8"
+            )
+            rec_path.write_text(
+                yaml.safe_dump({"conformance_records": long_records}),
+                encoding="utf-8",
+            )
+
+            self.assertEqual(
+                handover_main(
+                    ["report", str(app_path), "-o", str(rep_md), "--orphan"]
+                ),
+                0,
+            )
+            self.assertEqual(
+                handover_main(
+                    ["report", str(app_path), "-o", str(rep_plain_md)]
+                ),
+                0,
+            )
+            self.assertEqual(
+                handover_main(
+                    [
+                        "preflight",
+                        str(app_path),
+                        "-o",
+                        str(pre_md),
+                        "--orphan",
+                    ]
+                ),
+                0,
+            )
+            self.assertEqual(
+                handover_main(
+                    [
+                        "verify",
+                        str(app_path),
+                        "--baseline",
+                        str(app_path),
+                        "--records",
+                        str(rec_path),
+                        "--repo",
+                        str(repo),
+                        "--report",
+                        str(ver_md),
+                        "--orphan",
+                    ]
+                ),
+                0,
+            )
+
+            for path in (rep_md, pre_md, ver_md):
+                text = path.read_text(encoding="utf-8")
+                self.assertTrue(text.startswith(orphan_prefix), path.name)
+                self._assert_markdown_80_columns_and_greedy_packed(
+                    text, f"cli-{path.name}"
+                )
+            self.assertFalse(
+                rep_plain_md.read_text(encoding="utf-8").startswith("---\n")
+            )
+
+            # --json with --orphan stays valid JSON
+            out = io.StringIO()
+            with redirect_stdout(out):
+                rc_json = handover_main(
+                    ["report", str(app_path), "--json", "--orphan"]
+                )
+            self.assertEqual(rc_json, 0)
+            self.assertEqual(
+                json.loads(out.getvalue())["review_id"],
+                approved["review"]["id"],
+            )
+
+            # Falsifiable Sphinx -W test matching docs-traceability-setup config
+            if (
+                importlib.util.find_spec("sphinx") is not None
+                and importlib.util.find_spec("myst_parser") is not None
+            ):
+                docs_src = tmp / "sphinx_src"
+                docs_out = tmp / "sphinx_out"
+                docs_src.mkdir()
+                (docs_src / "conf.py").write_text(
+                    'extensions = ["myst_parser"]\n'
+                    'myst_enable_extensions = ["colon_fence"]\n',
+                    encoding="utf-8",
+                )
+                (docs_src / "index.md").write_text("# Docs\n", encoding="utf-8")
+                # Without --orphan, sphinx -W fails with toc.not_included
+                (docs_src / "plain.md").write_text(
+                    rep_plain_md.read_text(encoding="utf-8"), encoding="utf-8"
+                )
+                proc_fail = subprocess.run(
+                    [
+                        sys.executable,
+                        "-m",
+                        "sphinx",
+                        "-b",
+                        "html",
+                        "-W",
+                        str(docs_src),
+                        str(docs_out / "fail"),
+                    ],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertNotEqual(proc_fail.returncode, 0)
+                self.assertIn("toc.not_included", proc_fail.stderr)
+
+                # With --orphan on all 3 reports, sphinx -W succeeds cleanly
+                (docs_src / "plain.md").unlink()
+                for src_path in (rep_md, pre_md, ver_md):
+                    (docs_src / src_path.name).write_text(
+                        src_path.read_text(encoding="utf-8"), encoding="utf-8"
+                    )
+                proc_ok = subprocess.run(
+                    [
+                        sys.executable,
+                        "-m",
+                        "sphinx",
+                        "-b",
+                        "html",
+                        "-W",
+                        str(docs_src),
+                        str(docs_out / "ok"),
+                    ],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(proc_ok.returncode, 0, proc_ok.stderr)
 
 
 if __name__ == "__main__":

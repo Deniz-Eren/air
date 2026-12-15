@@ -21,25 +21,6 @@ normative model through `:traces:`.
 :columns: id; title; status; traces as "Traces to"; traces_back as "Traced by"
 ```
 
-### TSK_0010 — Prevent Sphinx, source-text, and STE errors in targets
-
-```{task} Prevent Sphinx, source-text, and STE errors in targets
----
-id: TSK_0010
-status: open
-traces: >-
-  SYS_CORE_0001, SWR_SCHEMA_0003, SYS_HANDOVER_0001, SWR_HANDOVER_0001, ADR_0007
----
-
-Record Sphinx (`docs-traceability-setup`) and STE integration steps in
-`SKILL.md`, `references/workflows.md`, and `references/known-limitations.md`.
-Show how to add `docs/70-validation/air/index.md` to `toctree`, or show how to
-keep `70-validation/air` out of Sphinx and STE checks. Format Markdown lines to
-80 columns in `tools/air/handover_review.py` (`report`, `preflight`, and
-`verify`). Add an optional `--orphan` flag for the MyST `:orphan:` header. Add
-automatic tests for 80-column report output and `--orphan`.
-```
-
 ### TSK_0017 — Make YAML output the same in CLI tools and the HTML application
 
 ```{task} Make YAML output the same in CLI tools and the HTML application

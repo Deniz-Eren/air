@@ -311,8 +311,8 @@ class SampleLifecycleTests(unittest.TestCase):
         self.assertIn("references/known-limitations.md", skill_md)
         self.assertIn("assets/examples/lifecycle/README.md", skill_md)
 
-        self.assertGreaterEqual(text.count("**Limitation:**"), 9)
-        self.assertGreaterEqual(text.count("**Mitigation:**"), 9)
+        self.assertGreaterEqual(text.count("**Limitation:**"), 10)
+        self.assertGreaterEqual(text.count("**Mitigation:**"), 10)
         for expected in (
             "localStorage",
             "mermaid-offline.js",
@@ -321,8 +321,30 @@ class SampleLifecycleTests(unittest.TestCase):
             "install_target_hooks.py",
             "verify_approvals.py",
             "validate_review.py",
+            "docs-traceability-setup",
+            "toctree",
+            "exclude_patterns",
+            "ste_check.py",
+            "--orphan",
         ):
             self.assertIn(expected, text)
+
+        workflows_md = (ROOT / "references" / "workflows.md").read_text(
+            encoding="utf-8"
+        )
+        for doc_name, doc_text in (
+            ("SKILL.md", skill_md),
+            ("references/workflows.md", workflows_md),
+        ):
+            for expected in (
+                "docs-traceability-setup",
+                "toctree",
+                "exclude_patterns",
+                "70-validation/air",
+                "ste_check.py",
+                "--orphan",
+            ):
+                self.assertIn(expected, doc_text, f"{doc_name}: {expected}")
 
     def test_acceptance_matrix_maps_all_28_criteria_to_existing_files(
         self,

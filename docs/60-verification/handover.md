@@ -14,7 +14,8 @@ conformance reporting, and end-to-end lifecycle execution.
 `verify`) and the conformance rules in `scripts/validate_review.py` for
 {need}`SYS_HANDOVER_0001` and {need}`SWR_HANDOVER_0001`. It checks preservation
 of unresolved items, dependency conflict detection, exclusion of read-only
-skills, decision immutability, and conformance mapping.
+skills, decision immutability, and conformance mapping. It also verifies
+80-column Markdown reports and `--orphan` MyST frontmatter with Sphinx `-W`.
 ```
 
 ```{ver} Verify automated end-to-end AIR lifecycle through conformance

@@ -58,6 +58,8 @@ For each significant design area discovered in Phase 1:
 1. Make sure that `<target>/docs/70-validation/air/` is present.
 2. If `<target>/docs/70-validation/air/index.md` is missing, copy
    [validation-air-index.md](../assets/templates/validation-air-index.md) there.
+   When `<target>` uses Sphinx (`docs-traceability-setup`) or STE checks
+   (`ste-writing-skill`), apply one integration setup from the subsection below.
 3. Author the initial canonical YAML in
    `<target>/docs/70-validation/air/air-review-v1.0.yaml` that obeys
    [yaml-schema.md](yaml-schema.md), [domain-taxonomy.md](domain-taxonomy.md),
@@ -108,6 +110,77 @@ For each significant design area discovered in Phase 1:
    The generator pre-fills reviewer `{ name, email }` from Git user
    configuration and directs YAML outputs back to
    `<target>/docs/70-validation/air/`.
+
+### Sphinx (`docs-traceability-setup`) and STE Integration
+
+Target projects that build docs with Sphinx (`-W`, default in
+`docs-traceability-setup`) fail with `toc.not_included` if
+`docs/70-validation/air/index.md` or generated reports are not in `toctree` and
+not excluded. Generated Markdown reports from `tools/air/handover_review.py`
+(`report`, `preflight`, and `verify`) wrap lines to 80 columns with greedy prose
+packing. Those reports copy verbatim project text and human comments from YAML,
+which can trigger STE checks. Select one of these two setups:
+
+1. **Add `docs/70-validation/air/index.md` to Sphinx `toctree`:**
+
+   If `<target>/docs/70-validation/index.md` exists, link `70-validation/index`
+   from `<target>/docs/index.md` and `air/index` from
+   `<target>/docs/70-validation/index.md`. If `docs/70-validation/index.md` does
+   not exist, add `70-validation/air/index` directly to
+   `<target>/docs/index.md`:
+
+   ````markdown
+   <!-- In <target>/docs/index.md -->
+   ```{toctree}
+   :maxdepth: 2
+
+   70-validation/index
+   ```
+
+   <!-- In <target>/docs/70-validation/index.md -->
+   ```{toctree}
+   :maxdepth: 2
+
+   air/index
+   ```
+   ````
+
+   When you write generated reports (`report`, `preflight`, or `verify`) into
+   `docs/70-validation/air/` and do not add each report to `toctree`, pass
+   `--orphan` to `tools/air/handover_review.py`. That flag prepends MyST YAML
+   frontmatter (`---\norphan: true\n---`, the MyST form of Sphinx `:orphan:`
+   metadata) so `sphinx-build -W` passes with default `myst_enable_extensions =
+   ["colon_fence"]`.
+
+2. **Exclude `70-validation/air` from Sphinx, source-text, and STE checks:**
+
+   - **Sphinx (`conf.py`):** Add `"70-validation/air"` to `exclude_patterns` in
+     `<target>/config/sphinx/conf.py` (or `<target>/docs/conf.py`):
+
+     ```python
+     exclude_patterns = [
+         # ... existing entries ...
+         "70-validation/air",
+     ]
+     ```
+
+   - **Target pre-commit STE and source-text checks:** Add
+     `docs/70-validation/air` to `exclude_paths` in `.agent-scaffolding.yml`:
+
+     ```yaml
+     exclude_paths: [docs/70-validation/air]
+     ```
+
+   - **Optional `.editorconfig` exclusion:** If the target skips line-length
+     checks on generated AIR files, add:
+
+     ```ini
+     [docs/70-validation/air/**]
+     max_line_length = off
+     ```
+
+   - **Direct `ste_check.py` scans:** Omit `docs/70-validation/air/` from the
+     input file list when you run `ste_check.py scan` on target docs.
 
 ## Phase 4: Human Review
 
@@ -217,7 +290,9 @@ Phase 8 contract and CLI procedures.
    source code, `pre-commit` blocks the commit. Run
    `tools/air/verify_approvals.py fix --repo "<target>"` and stage the
    invalidated YAML.
-6. Write the 14-section final AIR report with `handover_review.py report`:
+6. Write the 14-section final AIR report (wrapped to 80 columns) with
+   `handover_review.py report`. Add `--orphan` in Sphinx targets when the report
+   is not in a `toctree`:
 
    ```bash
    "$SKILL/scripts/air-python" "$SKILL/tools/air/handover_review.py" report \
@@ -231,8 +306,9 @@ Phase 8 contract and CLI procedures.
    refactoring workflow.
 2. Before code changes, run `tools/air/handover_review.py preflight` to validate
    the YAML and examine contradictions and dependencies. Map affected
-   requirements, interfaces, and tests, assess migration risks, write a phased
-   refactoring plan, and get human approval before work starts:
+   requirements, interfaces, and tests, and assess migration risks. Write an
+   80-column refactoring plan (with optional `--orphan` for Sphinx targets), and
+   get human approval before work starts:
 
    ```bash
    "$SKILL/scripts/air-python" "$SKILL/tools/air/handover_review.py" \
@@ -256,9 +332,11 @@ Phase 8 contract and CLI procedures.
    Examine requirements traceability, architecture, interfaces, build systems,
    dependencies, automated tests, security, reliability, and documentation.
 2. Run `tools/air/handover_review.py verify` with `--baseline`, `--records`, and
-   `--repo` to record `implementation_verification.conformance_records`. Keep
-   the `--records` file outside `docs/70-validation/air/` so target `pre-commit`
-   checks validate only canonical review YAML files in that folder:
+   `--repo` to record `implementation_verification.conformance_records`. Add
+   `--orphan` when you write `--report` into a Sphinx docs tree outside
+   `toctree`. Keep the `--records` file outside `docs/70-validation/air/` so
+   target `pre-commit` checks validate only canonical review YAML files in that
+   folder:
 
    ```bash
    "$SKILL/scripts/air-python" "$SKILL/tools/air/handover_review.py" verify \
