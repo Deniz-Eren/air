@@ -5,11 +5,15 @@
 # Keep entries minimal, typed, and audited with ste_check.py glossary.
 
 TN: annotation          # category 19 — line-level code explanation entry
+TN: application         # category 19 — interactive software program
 TN: architecture        # category 6 — system structure
 TN: artifact            # category 19 — build or engineering output
 TN: attribution         # category 19 — license notice record
 TN: back-link           # category 19 — calculated reverse traceability link
+TN: banner              # category 19 — top interface notice bar
+TN: brace               # category 19 — C or C++ block delimiter character
 TN: branch              # category 19 — version control line of development
+TN: browser             # category 19 — local web client program
 TN: changelog           # category 19 — versioned release record
 TN: checklist           # category 19 — ordered verification list
 TN: commit              # category 19 — version control snapshot
@@ -21,6 +25,7 @@ TN: copyright           # category 19 — intellectual property notice
 TN: coverage            # category 19 — verification completeness metric
 TN: dependency          # category 19 — external software package
 TN: directive           # category 19 — markup block declaration
+TN: directory           # category 19 — filesystem folder container
 TN: docstring           # category 19 — Python documentation string
 TN: docs-as-code        # category 19 — versioned documentation workflow
 TN: domain              # category 19 — engineering subsystem scope
@@ -29,6 +34,7 @@ TN: evidence            # category 19 — verified repository source record
 TN: expansion           # category 19 — formal AIR questionnaire addition
 TN: file                # category 19 — stored data unit (rule 1.6 override)
 TN: fingerprint         # category 19 — cryptographic content hash
+TN: flag                # category 19 — command-line option switch
 TN: footer              # category 19 — commit trailer block
 TN: formatter           # category 19 — source code formatting tool
 TN: frontmatter         # category 19 — YAML metadata header block
@@ -49,6 +55,7 @@ TN: milestone           # category 19 — planned project delivery point
 TN: module              # category 19 — optional scaffolding or software unit
 TN: out-of-source       # category 19 — build output outside the source tree
 TN: package             # category 19 — distributable software archive
+TN: parser              # category 19 — source code syntax analyzer
 TN: path                # category 19 — filesystem location string
 TN: placeholder         # category 19 — template substitution token
 TN: platform            # category 19 — agent or operating environment
@@ -60,12 +67,15 @@ TN: reconnaissance      # category 19 — initial repository examination phase
 TN: refactoring         # category 19 — planned code restructuring work
 TN: regeneration        # category 19 — updated AIR application generation
 TN: repository          # category 19 — version-controlled project store
+TN: review              # category 19 — architectural examination record
 TN: roadmap             # category 19 — planned milestone register
 TN: scaffolding         # category 19 — project governance setup
 TN: schema              # category 19 — formal machine-readable data contract
 TN: script              # category 19 — executable automation file
+TN: shell               # category 19 — command-line interpreter
 TN: signature           # category 19 — cryptographic commit verification
 TN: skill               # category 19 — reusable AI agent capability package
+TN: snippet             # category 19 — reusable code or shell fragment
 TN: standalone          # category 19 — self-contained execution mode
 TN: status              # category 19 — item lifecycle state value
 TN: subagent            # category 19 — delegated AI worker instance
@@ -91,6 +101,7 @@ TV: generate            # category 2c — create output artifacts automatically
 TV: govern              # category 2c — constrain architecture or decisions
 TV: lint                # category 2c — run static analysis checks
 TV: merge               # category 2c — combine branches or file sections
+TV: parse (parses, parsed) # category 2c — analyze source code syntax
 TV: pin (pins, pinned)  # category 2c — fix a dependency version
 TV: push                # category 2c — upload commits to a remote repository
 TV: refactor            # category 2c — restructure code per approved spec
@@ -98,4 +109,5 @@ TV: scan (scans, scanned) # category 2c — inspect files for tags or patterns
 TV: stage               # category 2c — add changes to the git index
 TV: supersede           # category 2c — replace an older decision record
 TV: trace               # category 2c — record a traceability relationship
+TV: update              # category 2c — apply new data to a file or record
 TV: validate            # category 2c — check data against formal rules

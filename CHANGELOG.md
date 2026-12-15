@@ -21,6 +21,11 @@ Changelog](https://keepachangelog.com).
 
 ### Added
 
+- Added open tasks (`TSK_0008` to `TSK_0019`) in `docs/records/TASKS.md` for
+  safe hook checks, standalone `.venv` operation, and standard YAML output.
+  These tasks also include HTML banner repairs, target file output, and Sphinx
+  and STE integration. They also add parsed Python, C, and C++ fingerprints,
+  evidence checks, and relative CLI paths.
 - Added the full-lifecycle `pulse-telemetry` sample review
   (`assets/examples/lifecycle/`) and known limitations
   (`references/known-limitations.md`). Added the 28-criteria acceptance matrix

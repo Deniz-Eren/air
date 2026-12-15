@@ -15,6 +15,9 @@ prose packing
 review evolution
 source code
 static analysis
+string literals
+symbolic link
+symbolic links
 system context
 test framework
 traceability model
