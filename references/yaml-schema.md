@@ -175,8 +175,12 @@ python3 tools/air/merge_reviews.py alice.yaml bob.yaml -o merged.yaml
 `comments[]`. It returns exit code `1` on disposition conflicts unless you pass
 `--allow-conflicts`, which sets conflicting items to `needs_reapproval`.
 
-Install target-repository Git hooks (`pre-commit`, `post-commit`, `pre-push`)
-with `tools/air/install_target_hooks.py <target>`:
+Examine target-repository Git hooks first with
+`tools/air/install_target_hooks.py <target> --detect`. When `<target>` has no
+`core.hooksPath`, symbolic links, or non-AIR hooks, install the hooks
+(`pre-commit`, `post-commit`, `pre-push`) with
+`tools/air/install_target_hooks.py <target>`. If not, print portable shell
+snippets with `--print-snippet` and add them manually:
 
 - **`pre-commit` (`verify_approvals.py pre-commit`):** Validates staged AIR YAML
   and blocks commits when an approved YAML item or cited source file, class,

@@ -69,11 +69,26 @@ For each significant design area discovered in Phase 1:
      "<target>/docs/70-validation/air/air-review-v1.0.yaml"
    ```
 
-5. Install the target-repository approval hooks when `<target>` is a Git
-   repository:
+5. When `<target>` is a Git repository, examine installed Git hooks first in
+   read-only mode (`--detect`):
+
+   ```bash
+   python3 "$SKILL/tools/air/install_target_hooks.py" "<target>" --detect
+   ```
+
+   If `--detect` reports no `core.hooksPath`, no symbolic links, and no
+   installed non-AIR hooks, install the target approval hooks:
 
    ```bash
    python3 "$SKILL/tools/air/install_target_hooks.py" "<target>"
+   ```
+
+   If `<target>` has `core.hooksPath`, symbolic links, or non-AIR Git hooks, do
+   not replace installed hook files. Print portable shell snippets (with no
+   absolute paths below `$HOME`) and recommend manual snippet integration:
+
+   ```bash
+   python3 "$SKILL/tools/air/install_target_hooks.py" --print-snippet
    ```
 
 6. Generate the offline HTML application for reviews into `<target>/build/air/`

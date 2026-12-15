@@ -104,10 +104,25 @@ assume the current stack or architecture must stay unchanged.
      "<target>/docs/70-validation/air/air-review-v1.0.yaml"
    ```
 
-4. Install the target-repository approval hooks when `<target>` uses Git:
+4. When `<target>` uses Git, examine its Git hooks first in read-only mode:
+
+   ```bash
+   python3 "$SKILL/tools/air/install_target_hooks.py" "<target>" --detect
+   ```
+
+   If `<target>` has no `core.hooksPath`, no symbolic links, and no non-AIR
+   hooks, install the target approval hooks:
 
    ```bash
    python3 "$SKILL/tools/air/install_target_hooks.py" "<target>"
+   ```
+
+   If `<target>` has `core.hooksPath`, symbolic links, or non-AIR Git hooks, do
+   not replace them. Print portable shell snippets (with no absolute paths below
+   `$HOME`) and recommend manual snippet integration:
+
+   ```bash
+   python3 "$SKILL/tools/air/install_target_hooks.py" --print-snippet
    ```
 
 5. Generate the offline HTML application for reviews into `<target>/build/air/`

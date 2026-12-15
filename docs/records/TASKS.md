@@ -21,29 +21,6 @@ normative model through `:traces:`.
 :columns: id; title; status; traces as "Traces to"; traces_back as "Traced by"
 ```
 
-### TSK_0008 — Prevent loss of target hook files with checks and snippets
-
-```{task} Prevent loss of target hook files with checks and snippets
----
-id: TSK_0008
-status: open
-traces: >-
-  SYS_CORE_0001, SYS_EVOLUTION_0001, SWR_EVOLUTION_0003, ADR_0009
----
-
-Update `tools/air/install_target_hooks.py` to find `core.hooksPath`, symbolic
-links, and installed non-AIR hooks before it writes a file. Do not replace an
-installed hook file automatically. Show clear error output and manual
-integration instructions. Do not write through a symbolic link. Add `--detect`
-for read-only inspection and `--print-snippet` for shell snippets with no
-absolute paths below `$HOME`.
-
-Update `SKILL.md` and `references/workflows.md` to examine hooks first. When the
-target has non-AIR Git hooks, recommend manual snippet integration. Add tests
-for symbolic links, `core.hooksPath`, local hooks, `--detect`, and
-`--print-snippet`.
-```
-
 ### TSK_0009 — Add a standalone Python script for the AIR virtual environment
 
 ```{task} Add a standalone Python script for the AIR virtual environment

@@ -20,6 +20,25 @@ Keep entries newest first without changes to their initial IDs or links.
 :columns: id; title; status; traces as "Traces to"; traces_back as "Traced by"
 ```
 
+### TSK_0008 — Prevent loss of target hook files with checks and snippets
+
+```{task} Prevent loss of target hook files with checks and snippets
+---
+id: TSK_0008
+status: done
+traces: >-
+  SYS_CORE_0001, SYS_EVOLUTION_0001, SWR_EVOLUTION_0003, ADR_0009
+---
+
+Completed 2026-12-15. Updated `tools/air/install_target_hooks.py` and
+`assets/templates/hooks/` to find `core.hooksPath`, symbolic links, and
+installed hook files before it writes files. The script prevents automatic
+replacement and adds `--detect` and `--print-snippet` (with no absolute paths
+below `$HOME`). Updated `SKILL.md`, `references/workflows.md`,
+`references/yaml-schema.md`, and `VER_EVOLUTION_0004`, and added
+`tests/evolution/test_install_target_hooks.py`.
+```
+
 ### RDM_0001 — Supply AIR v0.1.0 validated on a sample project
 
 ```{roadmap} Supply AIR v0.1.0 validated on a sample project

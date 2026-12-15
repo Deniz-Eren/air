@@ -9,6 +9,7 @@
 #
 
 set -euo pipefail
+# air-managed-hook: pre-push
 
 ROOT=$(git rev-parse --show-toplevel)
 ZERO="0000000000000000000000000000000000000000"

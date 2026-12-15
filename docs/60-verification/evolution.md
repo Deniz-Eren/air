@@ -50,4 +50,7 @@ conflict detection and output validation for {need}`SWR_EVOLUTION_0003`.
 Git repositories with SSH signatures and `tools/air/verify_approvals.py`. It
 verifies conditional signatures, signer email matches, symbol and line-range
 hash invalidation, and `fix` removal for {need}`SWR_EVOLUTION_0003`.
+`InstallTargetHooksTests` in `tests/evolution/test_install_target_hooks.py`
+verifies `core.hooksPath` checks, symbolic link safety, local hook protection,
+`--detect`, and `--print-snippet`.
 ```

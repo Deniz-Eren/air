@@ -9,6 +9,7 @@
 #
 
 set -euo pipefail
+# air-managed-hook: pre-commit
 
 ROOT=$(git rev-parse --show-toplevel)
 exec "@@AIR_PYTHON@@" "@@AIR_CHECK_APPROVALS@@" pre-commit --repo "$ROOT"

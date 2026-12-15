@@ -98,6 +98,12 @@ Changelog](https://keepachangelog.com).
 
 ### Changed
 
+- Updated `tools/air/install_target_hooks.py`, `assets/templates/hooks/`,
+  `SKILL.md`, `references/workflows.md`, and `references/yaml-schema.md` to
+  examine `core.hooksPath`, symbolic links, and installed hooks before file
+  changes (`--detect`). The script prevents automatic replacement and does not
+  write through symbolic links. It prints portable shell snippets with
+  `--print-snippet` (with no absolute paths below `$HOME`).
 - Replaced single-reviewer `decided_by`, `free_text`, and `review.approval`
   fields with multi-reviewer `{ name, email }` `approvals[]`, `comments[]`, and
   `review.approvals[]` lists (`ADR_0009`, `SWR_SCHEMA_0004`).
