@@ -21,6 +21,11 @@ Changelog](https://keepachangelog.com).
 
 ### Added
 
+- Added `scripts/air-python` (mode `0755`) to select `${AIR_PYTHON:-}`, then
+  `$SKILL/.venv/bin/python3`, and then `python3` on `PATH`. Updated `SKILL.md`,
+  reference documents, `assets/templates/hooks/`, and
+  `tools/air/install_target_hooks.py` to start `scripts/air-python`, and added
+  automated tests in `tests/core/test_air_python.py` (`VER_CORE_0006`).
 - Added open tasks (`TSK_0008` to `TSK_0019`) in `docs/records/TASKS.md` for
   safe hook checks, standalone `.venv` operation, and standard YAML output.
   These tasks also include HTML banner repairs, target file output, and Sphinx

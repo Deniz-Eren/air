@@ -282,13 +282,16 @@ class InstallTargetHooksTests(unittest.TestCase):
             self.assertIn("recommendation: install", out.getvalue())
             self.assertFalse(hooks_dir.exists())
 
-            # Clean install creates all three executable hooks.
+            # Clean install creates all three executable hooks via air-python.
             ok, msgs = install_hooks(repo)
             self.assertTrue(ok, msgs)
             for name in HOOK_NAMES:
                 dest = hooks_dir / name
                 self.assertTrue(dest.is_file() and not dest.is_symlink())
                 self.assertTrue(os.access(dest, os.X_OK))
+                self.assertIn(
+                    "scripts/air-python", dest.read_text(encoding="utf-8")
+                )
 
             # Second install is idempotent and does not rewrite files.
             inodes_before = {
@@ -442,23 +445,21 @@ class InstallTargetHooksTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             render_snippets(("invalid-hook",))
 
-        # 4) Synthetic HOME paths rewrite cleanly to $HOME/...
+        # 4) Synthetic HOME paths rewrite cleanly to $HOME/... and invoke
+        #    scripts/air-python rather than a hardcoded interpreter path.
         with tempfile.TemporaryDirectory() as tmp:
             fake_home = Path(tmp) / "home" / "alice"
             fake_skill = fake_home / ".agents" / "skills" / "air"
-            fake_py = fake_skill / ".venv" / "bin" / "python3"
             with mock.patch.dict(os.environ, {"HOME": str(fake_home)}):
                 rendered = render_snippets(
                     ("pre-commit",),
                     repo_root=fake_skill,
-                    python_exe=str(fake_py),
                 )
             self.assertNotIn(str(fake_home), rendered)
             self.assertNotIn(str(fake_home.resolve()), rendered)
             self.assertIn("$HOME/.agents/skills/air", rendered)
-            self.assertIn(
-                "$HOME/.agents/skills/air/.venv/bin/python3", rendered
-            )
+            self.assertIn('"$AIR_SKILL_DIR/scripts/air-python"', rendered)
+            self.assertNotIn("AIR_PYTHON=", rendered)
 
         # 5) End-to-end execution of manually integrated pre-commit snippet
         #    WITHOUT `set -e` (must still fail on invalid AIR YAML even when a

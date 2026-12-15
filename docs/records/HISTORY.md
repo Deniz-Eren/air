@@ -20,6 +20,27 @@ Keep entries newest first without changes to their initial IDs or links.
 :columns: id; title; status; traces as "Traces to"; traces_back as "Traced by"
 ```
 
+### TSK_0009 — Add a standalone Python script for the AIR virtual environment
+
+```{task} Add a standalone Python script for the AIR virtual environment
+---
+id: TSK_0009
+status: done
+traces: >-
+  SYS_CORE_0001, SWR_CORE_0001, SWR_SCHEMA_0001, ADR_0009
+---
+
+Completed 2026-12-15. Added `scripts/air-python` (mode `0755`) to select
+`${AIR_PYTHON:-}`, then `$SKILL/.venv/bin/python3`, and then `python3` on
+`PATH`. Updated `SKILL.md`, `references/workflows.md`,
+`references/yaml-schema.md`, `references/known-limitations.md`,
+`references/evolution-and-regeneration.md`,
+`references/refactoring-handover.md`, `assets/examples/lifecycle/README.md`,
+hook templates in `assets/templates/hooks/`, and
+`tools/air/install_target_hooks.py` to start `scripts/air-python`. Added
+`VER_CORE_0006` and `tests/core/test_air_python.py`.
+```
+
 ### TSK_0008 — Prevent loss of target hook files with checks and snippets
 
 ```{task} Prevent loss of target hook files with checks and snippets

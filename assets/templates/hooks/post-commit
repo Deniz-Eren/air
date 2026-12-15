@@ -12,4 +12,5 @@ set -euo pipefail
 # air-managed-hook: post-commit
 
 ROOT=$(git rev-parse --show-toplevel)
-exec "@@AIR_PYTHON@@" "@@AIR_CHECK_APPROVALS@@" post-commit --repo "$ROOT"
+exec "@@AIR_SKILL_DIR@@/scripts/air-python" "@@AIR_CHECK_APPROVALS@@" \
+  post-commit --repo "$ROOT"

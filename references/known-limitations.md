@@ -50,12 +50,16 @@ item.
 
 ## 5. Cryptographic Approval Signatures and Hook Environment
 
-- **Limitation:** `tools/air/install_target_hooks.py` embeds the active Python
-  interpreter path. Signature verification on approval commits (`git commit -S`)
-  requires Git with SSH (`gpg.ssh.allowedSignersFile`) or GPG keys configured.
-- **Mitigation:** Run `install_target_hooks.py` from the project virtual
-  environment (or system Python with AIR packages). Run
-  `tools/air/verify_approvals.py` in CI with the same signer trust store.
+- **Limitation:** Target Git hooks from `tools/air/install_target_hooks.py`
+  start `scripts/air-python`. That script must find Python 3.11+ with AIR
+  packages (`${AIR_PYTHON:-}`, then `$SKILL/.venv/bin/python3`, and then
+  `python3` on `PATH`). Signature verification on approval commits (`git commit
+  -S`) requires Git with SSH (`gpg.ssh.allowedSignersFile`) or GPG keys
+  configured.
+- **Mitigation:** Install `requirements.txt` into `$SKILL/.venv` (or set
+  `AIR_PYTHON`) so `scripts/air-python` selects an environment with AIR
+  packages. Run `tools/air/verify_approvals.py` in CI with the same signer trust
+  store.
 
 ## 6. Target Approval Hooks During Active Refactoring
 
@@ -82,8 +86,9 @@ item.
 - **Limitation:** `scripts/validate_review.py` requires Python 3.11+, `PyYAML`,
   and either `jsonschema-rs` or `jsonschema`. If neither JSON Schema package is
   present, validation stops with an error and does not skip checks.
-- **Mitigation:** Install `requirements.txt` in a Python virtual environment
-  before you run AIR validation, evolution, or handover commands.
+- **Mitigation:** Install `requirements.txt` in `$SKILL/.venv` (or set
+  `AIR_PYTHON`) and start AIR validation, evolution, and handover commands with
+  `scripts/air-python`.
 
 ## 9. Human Accountability for Architectural Judgment
 

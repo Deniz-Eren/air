@@ -84,7 +84,7 @@ During a freeze:
 Freeze and export a handover package from the HTML app or through the CLI:
 
 ```bash
-python3 "$SKILL/tools/air/evolve_review.py" freeze \
+"$SKILL/scripts/air-python" "$SKILL/tools/air/evolve_review.py" freeze \
   "<target>/docs/70-validation/air/air-review-v1.0.yaml" \
   -o "<target>/docs/70-validation/air/air-review-v1.0-frozen.yaml" \
   --manifest \
@@ -94,7 +94,7 @@ python3 "$SKILL/tools/air/evolve_review.py" freeze \
 To build or re-export a handover package from an already frozen YAML file:
 
 ```bash
-python3 "$SKILL/tools/air/evolve_review.py" handover \
+"$SKILL/scripts/air-python" "$SKILL/tools/air/evolve_review.py" handover \
   "<target>/docs/70-validation/air/air-review-v1.0-frozen.yaml" \
   -o "<target>/docs/70-validation/air"
 ```
@@ -110,7 +110,7 @@ When multiple reviewers submit separate YAML files in
 `<target>/docs/70-validation/air/`, merge them before you freeze or regenerate:
 
 ```bash
-python3 "$SKILL/tools/air/merge_reviews.py" \
+"$SKILL/scripts/air-python" "$SKILL/tools/air/merge_reviews.py" \
   "<target>/docs/70-validation/air/alice.yaml" \
   "<target>/docs/70-validation/air/bob.yaml" \
   -o "<target>/docs/70-validation/air/air-review-v1.0.yaml"
@@ -127,7 +127,8 @@ source code or an approved YAML item changes later, `verify_approvals.py`
 detects the stale hash and blocks the commit until you run:
 
 ```bash
-python3 "$SKILL/tools/air/verify_approvals.py" fix --repo "<target>"
+"$SKILL/scripts/air-python" "$SKILL/tools/air/verify_approvals.py" \
+  fix --repo "<target>"
 ```
 
 ## 6. Safe Answer-Preserving Regeneration
@@ -153,7 +154,7 @@ replacement. Obey these rules on every cycle:
    `--previous`, and updates `<target>/build/air/`:
 
    ```bash
-   python3 "$SKILL/tools/air/evolve_review.py" regenerate \
+   "$SKILL/scripts/air-python" "$SKILL/tools/air/evolve_review.py" regenerate \
      "<target>/docs/70-validation/air/air-review-v1.0-frozen.yaml" \
      "<patch.yaml>" \
      -o "<target>/docs/70-validation/air/air-review-v1.1.yaml" \
@@ -187,7 +188,7 @@ Every new `version_history[]` entry holds a `change_report` with 10 fields:
 You can calculate a standalone change report between 2 review files:
 
 ```bash
-python3 "$SKILL/tools/air/evolve_review.py" diff \
+"$SKILL/scripts/air-python" "$SKILL/tools/air/evolve_review.py" diff \
   "<target>/docs/70-validation/air/air-review-v1.0.yaml" \
   "<target>/docs/70-validation/air/air-review-v1.1.yaml"
 ```
@@ -195,7 +196,7 @@ python3 "$SKILL/tools/air/evolve_review.py" diff \
 Always verify answer preservation independently with:
 
 ```bash
-python3 "$SKILL/scripts/validate_review.py" \
+"$SKILL/scripts/air-python" "$SKILL/scripts/validate_review.py" \
   "<target>/docs/70-validation/air/air-review-v1.1.yaml" \
   --previous "<target>/docs/70-validation/air/air-review-v1.0-frozen.yaml"
 ```

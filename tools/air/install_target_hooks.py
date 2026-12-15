@@ -26,7 +26,8 @@ HOOK_TEMPLATES_DIR = REPO_ROOT / "assets" / "templates" / "hooks"
 HOOK_NAMES = ("pre-commit", "post-commit", "pre-push")
 MANAGED_MARKER_PREFIX = "# air-managed-hook: "
 MANUAL_SNIPPET_CMD = (
-    'python3 "$SKILL/tools/air/install_target_hooks.py" --print-snippet'
+    '"$SKILL/scripts/air-python" '
+    '"$SKILL/tools/air/install_target_hooks.py" --print-snippet'
 )
 
 
@@ -120,20 +121,20 @@ def render_hook_content(
     name: str,
     *,
     check_script: Path | None = None,
-    python_exe: str | None = None,
+    skill_dir: Path | None = None,
 ) -> str:
     """Render one standalone AIR Git hook template."""
+    root = (skill_dir if skill_dir is not None else REPO_ROOT).resolve()
     script = (
         check_script
         if check_script is not None
-        else (REPO_ROOT / "tools" / "air" / "verify_approvals.py").resolve()
+        else (root / "tools" / "air" / "verify_approvals.py").resolve()
     )
-    py_exe = python_exe if python_exe is not None else sys.executable
     tpl = HOOK_TEMPLATES_DIR / name
     return (
         tpl.read_text(encoding="utf-8")
+        .replace("@@AIR_SKILL_DIR@@", str(root))
         .replace("@@AIR_CHECK_APPROVALS@@", str(script))
-        .replace("@@AIR_PYTHON@@", py_exe)
     )
 
 
@@ -378,46 +379,35 @@ def render_snippets(
     hooks: tuple[str, ...] = HOOK_NAMES,
     *,
     repo_root: Path | None = None,
-    python_exe: str | None = None,
 ) -> str:
     """Render portable shell snippets with no absolute paths below $HOME."""
     skill_root = repo_root if repo_root is not None else REPO_ROOT
-    py_path = Path(python_exe if python_exe is not None else sys.executable)
     portable_skill = _portable_home_path(skill_root)
-    portable_python = _portable_home_path(py_path)
 
     blocks: list[str] = []
     for name in hooks:
         if name == "pre-commit":
-            invoke_cmd = (
-                '"$AIR_PYTHON" '
-                '"$AIR_SKILL_DIR/tools/air/verify_approvals.py" \\'
-            )
             blocks.append(
                 "\n".join(
                     [
                         "# --- AIR pre-commit snippet ---",
                         f'AIR_SKILL_DIR="${{AIR_SKILL_DIR:-{portable_skill}}}"',
-                        f'AIR_PYTHON="${{AIR_PYTHON:-{portable_python}}}"',
                         "AIR_ROOT=$(git rev-parse --show-toplevel) || exit $?",
-                        invoke_cmd,
+                        '"$AIR_SKILL_DIR/scripts/air-python" \\',
+                        '  "$AIR_SKILL_DIR/tools/air/verify_approvals.py" \\',
                         '  pre-commit --repo "$AIR_ROOT" || exit $?',
                     ]
                 )
             )
         elif name == "post-commit":
-            invoke_cmd = (
-                '"$AIR_PYTHON" '
-                '"$AIR_SKILL_DIR/tools/air/verify_approvals.py" \\'
-            )
             blocks.append(
                 "\n".join(
                     [
                         "# --- AIR post-commit snippet ---",
                         f'AIR_SKILL_DIR="${{AIR_SKILL_DIR:-{portable_skill}}}"',
-                        f'AIR_PYTHON="${{AIR_PYTHON:-{portable_python}}}"',
                         "AIR_ROOT=$(git rev-parse --show-toplevel) || exit $?",
-                        invoke_cmd,
+                        '"$AIR_SKILL_DIR/scripts/air-python" \\',
+                        '  "$AIR_SKILL_DIR/tools/air/verify_approvals.py" \\',
                         '  post-commit --repo "$AIR_ROOT" || exit $?',
                     ]
                 )
@@ -425,10 +415,6 @@ def render_snippets(
         elif name == "pre-push":
             read_loop = (
                 "while read -r _air_lref _air_lsha _air_rref _air_rsha; do"
-            )
-            invoke_cmd = (
-                '  "$AIR_PYTHON" '
-                '"$AIR_SKILL_DIR/tools/air/verify_approvals.py" \\'
             )
             verify_cmd = (
                 '    verify-range "$_air_range" --repo "$AIR_ROOT" || exit $?'
@@ -440,7 +426,6 @@ def render_snippets(
                         "# If your existing pre-push hook already reads stdin,",
                         "# call verify-range inside that existing read loop.",
                         f'AIR_SKILL_DIR="${{AIR_SKILL_DIR:-{portable_skill}}}"',
-                        f'AIR_PYTHON="${{AIR_PYTHON:-{portable_python}}}"',
                         "AIR_ROOT=$(git rev-parse --show-toplevel) || exit $?",
                         'AIR_ZERO="0000000000000000000000000000000000000000"',
                         read_loop,
@@ -452,7 +437,8 @@ def render_snippets(
                         "  else",
                         '    _air_range="${_air_rsha}..${_air_lsha}"',
                         "  fi",
-                        invoke_cmd,
+                        '  "$AIR_SKILL_DIR/scripts/air-python" \\',
+                        '    "$AIR_SKILL_DIR/tools/air/verify_approvals.py" \\',
                         verify_cmd,
                         "done",
                     ]

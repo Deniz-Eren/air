@@ -21,25 +21,6 @@ normative model through `:traces:`.
 :columns: id; title; status; traces as "Traces to"; traces_back as "Traced by"
 ```
 
-### TSK_0009 — Add a standalone Python script for the AIR virtual environment
-
-```{task} Add a standalone Python script for the AIR virtual environment
----
-id: TSK_0009
-status: open
-traces: >-
-  SYS_CORE_0001, SWR_CORE_0001, SWR_SCHEMA_0001, ADR_0009
----
-
-Add a `scripts/air-python` script (mode `0755`) that selects `${AIR_PYTHON:-}`,
-then `$SKILL/.venv/bin/python3`, and then `python3` on `PATH`. Update
-`SKILL.md`, `references/workflows.md`, `references/yaml-schema.md`,
-`references/known-limitations.md`, and hook templates in
-`assets/templates/hooks/` to start `scripts/air-python`. Add automatic tests to
-make sure the script selects `AIR_PYTHON`, `.venv`, and system `python3`
-correctly.
-```
-
 ### TSK_0010 — Prevent Sphinx, source-text, and STE errors in targets
 
 ```{task} Prevent Sphinx, source-text, and STE errors in targets

@@ -2,7 +2,9 @@
 
 Execute AIR in eight ordered phases. All phases operate with one capable coding
 agent. Optional specialist subagents can help during Phase 1 and Phase 5 when
-the host platform supports them.
+the host platform supports them. Start all Python CLI tools for AIR with
+`"$SKILL/scripts/air-python"`. That script selects `${AIR_PYTHON:-}`, then
+`$SKILL/.venv/bin/python3`, and then `python3` on `PATH`.
 
 ## Phase 1: Project Reconnaissance (Read-Only)
 
@@ -65,7 +67,7 @@ For each significant design area discovered in Phase 1:
 4. Validate the YAML strictly:
 
    ```bash
-   python3 "$SKILL/scripts/validate_review.py" \
+   "$SKILL/scripts/air-python" "$SKILL/scripts/validate_review.py" \
      "<target>/docs/70-validation/air/air-review-v1.0.yaml"
    ```
 
@@ -73,14 +75,16 @@ For each significant design area discovered in Phase 1:
    read-only mode (`--detect`):
 
    ```bash
-   python3 "$SKILL/tools/air/install_target_hooks.py" "<target>" --detect
+   "$SKILL/scripts/air-python" \
+     "$SKILL/tools/air/install_target_hooks.py" "<target>" --detect
    ```
 
    If `--detect` reports no `core.hooksPath`, no symbolic links, and no
    installed non-AIR hooks, install the target approval hooks:
 
    ```bash
-   python3 "$SKILL/tools/air/install_target_hooks.py" "<target>"
+   "$SKILL/scripts/air-python" \
+     "$SKILL/tools/air/install_target_hooks.py" "<target>"
    ```
 
    If `<target>` has `core.hooksPath`, symbolic links, or non-AIR Git hooks, do
@@ -88,14 +92,15 @@ For each significant design area discovered in Phase 1:
    absolute paths below `$HOME`) and recommend manual snippet integration:
 
    ```bash
-   python3 "$SKILL/tools/air/install_target_hooks.py" --print-snippet
+   "$SKILL/scripts/air-python" \
+     "$SKILL/tools/air/install_target_hooks.py" --print-snippet
    ```
 
 6. Generate the offline HTML application for reviews into `<target>/build/air/`
    from the validated YAML:
 
    ```bash
-   python3 "$SKILL/tools/air/generate_app.py" \
+   "$SKILL/scripts/air-python" "$SKILL/tools/air/generate_app.py" \
      "<target>/docs/70-validation/air/air-review-v1.0.yaml" \
      --repo "<target>" --ensure-validation-dir
    ```
@@ -116,7 +121,7 @@ For each significant design area discovered in Phase 1:
    every reviewer approval and comment:
 
    ```bash
-   python3 "$SKILL/tools/air/merge_reviews.py" \
+   "$SKILL/scripts/air-python" "$SKILL/tools/air/merge_reviews.py" \
      "<target>/docs/70-validation/air/alice.yaml" \
      "<target>/docs/70-validation/air/bob.yaml" \
      -o "<target>/docs/70-validation/air/air-review-v1.0.yaml"
@@ -145,7 +150,7 @@ expansion, freeze, handover, and regeneration specification.
    handover manifest into `<target>/docs/70-validation/air/`, or runs:
 
    ```bash
-   python3 "$SKILL/tools/air/evolve_review.py" freeze \
+   "$SKILL/scripts/air-python" "$SKILL/tools/air/evolve_review.py" freeze \
      "<target>/docs/70-validation/air/air-review-v1.0.yaml" \
      -o "<target>/docs/70-validation/air/air-review-v1.0-frozen.yaml" \
      --manifest \
@@ -165,7 +170,7 @@ expansion, freeze, handover, and regeneration specification.
    `--previous`, and updates `<target>/build/air/`:
 
    ```bash
-   python3 "$SKILL/tools/air/evolve_review.py" regenerate \
+   "$SKILL/scripts/air-python" "$SKILL/tools/air/evolve_review.py" regenerate \
      "<target>/docs/70-validation/air/air-review-v1.0-frozen.yaml" \
      "<patch.yaml>" \
      -o "<target>/docs/70-validation/air/air-review-v1.1.yaml" \
@@ -185,7 +190,7 @@ Phase 8 contract and CLI procedures.
    items stay valid:
 
    ```bash
-   python3 "$SKILL/tools/air/handover_review.py" check \
+   "$SKILL/scripts/air-python" "$SKILL/tools/air/handover_review.py" check \
      "<target>/docs/70-validation/air/air-review-v1.1.yaml" \
      --strict-completion --repo "<target>"
    ```
@@ -200,7 +205,7 @@ Phase 8 contract and CLI procedures.
    and item fingerprints, and `content_sha256` with `approve`:
 
    ```bash
-   python3 "$SKILL/tools/air/handover_review.py" approve \
+   "$SKILL/scripts/air-python" "$SKILL/tools/air/handover_review.py" approve \
      "<target>/docs/70-validation/air/air-review-v1.1.yaml" \
      -o "<target>/docs/70-validation/air/air-review-v1.1-approved.yaml" \
      --repo "<target>" --stamp-hashes
@@ -215,7 +220,7 @@ Phase 8 contract and CLI procedures.
 6. Write the 14-section final AIR report with `handover_review.py report`:
 
    ```bash
-   python3 "$SKILL/tools/air/handover_review.py" report \
+   "$SKILL/scripts/air-python" "$SKILL/tools/air/handover_review.py" report \
      "<target>/docs/70-validation/air/air-review-v1.1-approved.yaml" \
      -o "<target>/docs/70-validation/air/air-review-v1.1-report.md"
    ```
@@ -230,7 +235,8 @@ Phase 8 contract and CLI procedures.
    refactoring plan, and get human approval before work starts:
 
    ```bash
-   python3 "$SKILL/tools/air/handover_review.py" preflight \
+   "$SKILL/scripts/air-python" "$SKILL/tools/air/handover_review.py" \
+     preflight \
      "<target>/docs/70-validation/air/air-review-v1.1-approved.yaml" \
      --repo "<target>" \
      -o "<target>/docs/70-validation/air/air-refactoring-plan.md"
@@ -255,7 +261,7 @@ Phase 8 contract and CLI procedures.
    checks validate only canonical review YAML files in that folder:
 
    ```bash
-   python3 "$SKILL/tools/air/handover_review.py" verify \
+   "$SKILL/scripts/air-python" "$SKILL/tools/air/handover_review.py" verify \
      "<target>/docs/70-validation/air/air-review-v1.1-approved.yaml" \
      --baseline \
      "<target>/docs/70-validation/air/air-review-v1.1-approved.yaml" \

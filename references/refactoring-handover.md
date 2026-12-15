@@ -10,7 +10,7 @@ Before you hand an AIR specification to a separate refactoring workflow, run the
 completion checks in `tools/air/handover_review.py`:
 
 ```bash
-python3 "$SKILL/tools/air/handover_review.py" check \
+"$SKILL/scripts/air-python" "$SKILL/tools/air/handover_review.py" check \
   "<target>/docs/70-validation/air/air-review-v1.1.yaml" \
   --strict-completion --repo "<target>"
 ```
@@ -44,7 +44,7 @@ Run `approve` to record `review.status: approved`, `review.approvals[]`,
 fingerprints, and `review.integrity.content_sha256`:
 
 ```bash
-python3 "$SKILL/tools/air/handover_review.py" approve \
+"$SKILL/scripts/air-python" "$SKILL/tools/air/handover_review.py" approve \
   "<target>/docs/70-validation/air/air-review-v1.1.yaml" \
   -o "<target>/docs/70-validation/air/air-review-v1.1-approved.yaml" \
   --repo "<target>" --stamp-hashes
@@ -59,7 +59,7 @@ Generate the 14-section Final AIR Review Report with `report` (Markdown by
 default, or `--json`):
 
 ```bash
-python3 "$SKILL/tools/air/handover_review.py" report \
+"$SKILL/scripts/air-python" "$SKILL/tools/air/handover_review.py" report \
   "<target>/docs/70-validation/air/air-review-v1.1-approved.yaml" \
   -o "<target>/docs/70-validation/air/air-review-v1.1-report.md"
 ```
@@ -107,7 +107,7 @@ Run `preflight` to run the automated gate and generate the dependency-ordered
 plan outline:
 
 ```bash
-python3 "$SKILL/tools/air/handover_review.py" preflight \
+"$SKILL/scripts/air-python" "$SKILL/tools/air/handover_review.py" preflight \
   "<target>/docs/70-validation/air/air-review-v1.1-approved.yaml" \
   --repo "<target>" \
   -o "<target>/docs/70-validation/air/air-refactoring-plan.md"
@@ -197,7 +197,7 @@ example in `build/air/`) because the target `pre-commit` hook validates every
 review YAML file in `docs/70-validation/air/`:
 
 ```bash
-python3 "$SKILL/tools/air/handover_review.py" verify \
+"$SKILL/scripts/air-python" "$SKILL/tools/air/handover_review.py" verify \
   "<target>/docs/70-validation/air/air-review-v1.1-approved.yaml" \
   --baseline "<target>/docs/70-validation/air/air-review-v1.1-approved.yaml" \
   --records "<target>/build/air/conformance-records.yaml" \

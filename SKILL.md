@@ -34,7 +34,10 @@ specification that guides later refactoring and conformance checks.
 > repositories.
 
 In commands below, `$SKILL` is the directory that holds this `SKILL.md`, and
-`<target>` is the root of the repository under review.
+`<target>` is the root of the repository under review. Start Python CLI tools
+for AIR with `"$SKILL/scripts/air-python"`. That script selects
+`${AIR_PYTHON:-}`, then `$SKILL/.venv/bin/python3`, and then `python3` on
+`PATH`.
 
 ## Core Principles
 
@@ -100,21 +103,23 @@ assume the current stack or architecture must stay unchanged.
    [air-review.schema.json](assets/schemas/air-review.schema.json):
 
    ```bash
-   python3 "$SKILL/scripts/validate_review.py" \
+   "$SKILL/scripts/air-python" "$SKILL/scripts/validate_review.py" \
      "<target>/docs/70-validation/air/air-review-v1.0.yaml"
    ```
 
 4. When `<target>` uses Git, examine its Git hooks first in read-only mode:
 
    ```bash
-   python3 "$SKILL/tools/air/install_target_hooks.py" "<target>" --detect
+   "$SKILL/scripts/air-python" \
+     "$SKILL/tools/air/install_target_hooks.py" "<target>" --detect
    ```
 
    If `<target>` has no `core.hooksPath`, no symbolic links, and no non-AIR
    hooks, install the target approval hooks:
 
    ```bash
-   python3 "$SKILL/tools/air/install_target_hooks.py" "<target>"
+   "$SKILL/scripts/air-python" \
+     "$SKILL/tools/air/install_target_hooks.py" "<target>"
    ```
 
    If `<target>` has `core.hooksPath`, symbolic links, or non-AIR Git hooks, do
@@ -122,14 +127,15 @@ assume the current stack or architecture must stay unchanged.
    `$HOME`) and recommend manual snippet integration:
 
    ```bash
-   python3 "$SKILL/tools/air/install_target_hooks.py" --print-snippet
+   "$SKILL/scripts/air-python" \
+     "$SKILL/tools/air/install_target_hooks.py" --print-snippet
    ```
 
 5. Generate the offline HTML application for reviews into `<target>/build/air/`
    from the templates in [assets/templates/app/](assets/templates/app/):
 
    ```bash
-   python3 "$SKILL/tools/air/generate_app.py" \
+   "$SKILL/scripts/air-python" "$SKILL/tools/air/generate_app.py" \
      "<target>/docs/70-validation/air/air-review-v1.0.yaml" \
      --repo "<target>" --ensure-validation-dir
    ```
@@ -147,7 +153,7 @@ Mermaid diagrams, selects dispositions, adds per-reviewer `comments` and
 files and combine them with:
 
 ```bash
-python3 "$SKILL/tools/air/merge_reviews.py" \
+"$SKILL/scripts/air-python" "$SKILL/tools/air/merge_reviews.py" \
   "<target>/docs/70-validation/air/alice.yaml" \
   "<target>/docs/70-validation/air/bob.yaml" \
   -o "<target>/docs/70-validation/air/air-review-v1.0.yaml"

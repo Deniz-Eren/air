@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+##
+# @file     air-python
+# @brief    Select the Python interpreter for AIR CLI tools and Git hooks
+#
+# @copyright
+# Copyright (c) 2026 Deniz Eren <deniz.eren@outlook.com>
+# SPDX-License-Identifier: MIT
+#
+
+set -euo pipefail
+
+dir_of() {
+  local p="$1"
+  case "$p" in
+    */*)
+      p="${p%/*}"
+      printf '%s\n' "${p:-/}"
+      ;;
+    *)
+      printf '.\n'
+      ;;
+  esac
+}
+
+resolve_skill_dir() {
+  local src="${BASH_SOURCE[0]}"
+  local dir=""
+  while [ -L "$src" ]; do
+    dir=$(CDPATH="" cd -P -- "$(dir_of "$src")" && pwd)
+    src=$(readlink "$src")
+    case "$src" in
+      /*) ;;
+      *) src="$dir/$src" ;;
+    esac
+  done
+  CDPATH="" cd -P -- "$(dir_of "$src")/.." && pwd
+}
+
+exec_if_executable() {
+  local candidate="$1"
+  shift
+  if [ -f "$candidate" ] && [ -x "$candidate" ]; then
+    exec "$candidate" ${1+"$@"}
+  fi
+  return 1
+}
+
+# 1. Explicit AIR_PYTHON environment override.
+if [ -n "${AIR_PYTHON:-}" ]; then
+  case "$AIR_PYTHON" in
+    */*)
+      exec_if_executable "$AIR_PYTHON" ${1+"$@"} || {
+        printf 'air-python: error: AIR_PYTHON is not executable: %s\n' \
+          "$AIR_PYTHON" >&2
+        exit 127
+      }
+      ;;
+    *)
+      resolved=$(type -P -- "$AIR_PYTHON" 2>/dev/null || true)
+      if [ -n "$resolved" ]; then
+        exec_if_executable "$resolved" ${1+"$@"} || true
+      fi
+      printf 'air-python: error: AIR_PYTHON command not found: %s\n' \
+        "$AIR_PYTHON" >&2
+      exit 127
+      ;;
+  esac
+fi
+
+# 2. Skill-local virtual environment ($SKILL/.venv/bin/python3).
+SKILL_DIR=$(resolve_skill_dir)
+VENV_PYTHON="$SKILL_DIR/.venv/bin/python3"
+if [ -f "$VENV_PYTHON" ] && [ -x "$VENV_PYTHON" ]; then
+  exec "$VENV_PYTHON" ${1+"$@"}
+fi
+
+# 3. System python3 on PATH.
+SYS_PYTHON=$(type -P python3 2>/dev/null || true)
+if [ -n "$SYS_PYTHON" ] && [ -f "$SYS_PYTHON" ] && [ -x "$SYS_PYTHON" ]; then
+  exec "$SYS_PYTHON" ${1+"$@"}
+fi
+
+printf 'air-python: error: no Python 3 interpreter found ' >&2
+printf '(checked AIR_PYTHON, %s, and PATH)\n' "$VENV_PYTHON" >&2
+exit 127

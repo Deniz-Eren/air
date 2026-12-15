@@ -52,5 +52,5 @@ verifies conditional signatures, signer email matches, symbol and line-range
 hash invalidation, and `fix` removal for {need}`SWR_EVOLUTION_0003`.
 `InstallTargetHooksTests` in `tests/evolution/test_install_target_hooks.py`
 verifies `core.hooksPath` checks, symbolic link safety, local hook protection,
-`--detect`, and `--print-snippet`.
+hooks that start `scripts/air-python`, `--detect`, and `--print-snippet`.
 ```

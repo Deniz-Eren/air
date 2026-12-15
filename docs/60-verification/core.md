@@ -58,3 +58,16 @@ reference layout satisfy {need}`SYS_CORE_0001` and {need}`SWR_CORE_0001`.
 `questionnaire-starter.yaml` category segregation for {need}`SYS_CORE_0001`,
 {need}`SWR_CORE_0001`, {need}`SWR_CORE_0004`, and {need}`SWR_SCHEMA_0003`.
 ```
+
+```{ver} Verify the standalone Python script for AIR
+:id: VER_CORE_0006
+:status: active
+:tags: unit
+:verifies: SYS_CORE_0001, SWR_CORE_0001, SWR_SCHEMA_0001
+
+`AirPythonTests` in `tests/core/test_air_python.py` examines
+`scripts/air-python` selection (`AIR_PYTHON`, `$SKILL/.venv/bin/python3`, and
+`python3` on `PATH`), file mode `0755`, and error paths. It also makes sure that
+documentation and hook templates start `scripts/air-python` for
+{need}`SYS_CORE_0001`, {need}`SWR_CORE_0001`, and {need}`SWR_SCHEMA_0001`.
+```

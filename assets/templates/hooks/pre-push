@@ -23,6 +23,6 @@ while read -r _local_ref local_sha _remote_ref remote_sha; do
   else
     range="${remote_sha}..${local_sha}"
   fi
-  "@@AIR_PYTHON@@" "@@AIR_CHECK_APPROVALS@@" \
+  "@@AIR_SKILL_DIR@@/scripts/air-python" "@@AIR_CHECK_APPROVALS@@" \
     verify-range "$range" --repo "$ROOT"
 done

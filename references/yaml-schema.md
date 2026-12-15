@@ -168,7 +168,8 @@ Target repositories can keep multiple AIR YAML files in
 `tools/air/merge_reviews.py`:
 
 ```bash
-python3 tools/air/merge_reviews.py alice.yaml bob.yaml -o merged.yaml
+"$SKILL/scripts/air-python" "$SKILL/tools/air/merge_reviews.py" \
+  alice.yaml bob.yaml -o merged.yaml
 ```
 
 `tools/air/merge_reviews.py` keeps every per-user entry in `approvals[]` and
@@ -199,23 +200,28 @@ snippets with `--print-snippet` and add them manually:
 
 ## Validation Procedure
 
-Validate a review YAML file with `scripts/validate_review.py`:
+Validate a review YAML file with `scripts/validate_review.py` through
+`scripts/air-python`. That script selects `${AIR_PYTHON:-}`, then
+`$SKILL/.venv/bin/python3`, and then `python3` on `PATH`:
 
 ```bash
-python3 scripts/validate_review.py path/to/air-review.yaml
+"$SKILL/scripts/air-python" "$SKILL/scripts/validate_review.py" \
+  path/to/air-review.yaml
 ```
 
 Compute the canonical `content_sha256` digest before you seal a frozen or
 approved review:
 
 ```bash
-python3 scripts/validate_review.py path/to/air-review.yaml --print-sha256
+"$SKILL/scripts/air-python" "$SKILL/scripts/validate_review.py" \
+  path/to/air-review.yaml --print-sha256
 ```
 
 Validate regeneration preservation against an earlier review version:
 
 ```bash
-python3 scripts/validate_review.py v1.1.yaml --previous v1.0.yaml
+"$SKILL/scripts/air-python" "$SKILL/scripts/validate_review.py" \
+  v1.1.yaml --previous v1.0.yaml
 ```
 
 Additional validator options:

@@ -55,25 +55,28 @@ Run these commands from the root of the `air` repository:
 LIFE=assets/examples/lifecycle
 
 # Validate every lifecycle YAML and v1.0 -> v1.1 answer preservation
-python3 scripts/validate_review.py "$LIFE/v1.0-initial.yaml"
-python3 scripts/validate_review.py "$LIFE/v1.0-frozen.yaml"
-python3 scripts/validate_review.py "$LIFE/v1.1-regenerated.yaml" \
+scripts/air-python scripts/validate_review.py "$LIFE/v1.0-initial.yaml"
+scripts/air-python scripts/validate_review.py "$LIFE/v1.0-frozen.yaml"
+scripts/air-python scripts/validate_review.py "$LIFE/v1.1-regenerated.yaml" \
   --previous "$LIFE/v1.0-frozen.yaml"
-python3 scripts/validate_review.py "$LIFE/v1.1-approved.yaml" \
+scripts/air-python scripts/validate_review.py "$LIFE/v1.1-approved.yaml" \
   --strict-completion
-python3 scripts/validate_review.py "$LIFE/v1.1-verified.yaml" \
+scripts/air-python scripts/validate_review.py "$LIFE/v1.1-verified.yaml" \
   --strict-completion
 
 # Generate the offline HTML review app into build/air-sample/
-python3 tools/air/generate_app.py "$LIFE/v1.1-regenerated.yaml" \
+scripts/air-python tools/air/generate_app.py "$LIFE/v1.1-regenerated.yaml" \
   --output build/air-sample
 
 # Run Phase 6 final report, Phase 7 preflight plan, and Phase 8 conformance
-python3 tools/air/handover_review.py check "$LIFE/v1.1-approved.yaml" \
-  --strict-completion
-python3 tools/air/handover_review.py report "$LIFE/v1.1-approved.yaml"
-python3 tools/air/handover_review.py preflight "$LIFE/v1.1-approved.yaml"
-python3 tools/air/handover_review.py verify "$LIFE/v1.1-approved.yaml" \
+scripts/air-python tools/air/handover_review.py check \
+  "$LIFE/v1.1-approved.yaml" --strict-completion
+scripts/air-python tools/air/handover_review.py report \
+  "$LIFE/v1.1-approved.yaml"
+scripts/air-python tools/air/handover_review.py preflight \
+  "$LIFE/v1.1-approved.yaml"
+scripts/air-python tools/air/handover_review.py verify \
+  "$LIFE/v1.1-approved.yaml" \
   --baseline "$LIFE/v1.1-approved.yaml" \
   --records "$LIFE/v1.1-conformance-records.yaml"
 ```
