@@ -113,6 +113,29 @@ For each significant design area discovered in Phase 1:
 
 ### Sphinx (`docs-traceability-setup`) and STE Integration
 
+All Python CLI tools for AIR (`tools/air/yaml_format.py`) and the offline HTML
+application (`assets/templates/app/yaml-codec.js`) export one standard YAML
+layout. That layout uses 2-space indentation, double-quoted single-line strings,
+literal `|` block scalars for multi-line text, and lines that do not wrap at 80
+columns. Standard `diff` tools then show only human decision, comment, and
+approval changes. Do not include YAML files for AIR reviews in 80-column
+line-length or greedy prose-packing checks (`check_text.py`). Keep those YAML
+files out of checks in `.editorconfig` and `.docs-traceability-setup.yml`:
+
+```ini
+# In <target>/.editorconfig
+[docs/70-validation/air/**.{yaml,yml}]
+indent_size = 2
+max_line_length = off
+```
+
+```yaml
+# In <target>/.docs-traceability-setup.yml
+model:
+  code_tag_exclude:
+    - "docs/70-validation/air"
+```
+
 Target projects that build docs with Sphinx (`-W`, default in
 `docs-traceability-setup`) fail with `toc.not_included` if
 `docs/70-validation/air/index.md` or generated reports are not in `toctree` and

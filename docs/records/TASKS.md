@@ -21,28 +21,6 @@ normative model through `:traces:`.
 :columns: id; title; status; traces as "Traces to"; traces_back as "Traced by"
 ```
 
-### TSK_0017 — Make YAML output the same in CLI tools and the HTML application
-
-```{task} Make YAML output the same in CLI tools and the HTML application
----
-id: TSK_0017
-status: open
-traces: >-
-  SYS_SCHEMA_0001, SWR_SCHEMA_0001, SYS_APP_0001, SWR_APP_0001, ICD_APP_0001
----
-
-Add one standard layout for YAML output in Python CLI tools and
-`assets/templates/app/yaml-codec.js`. All CLI tools and the HTML application
-must export the same YAML layout. Standard `diff` tools then show only human
-decision, comment, and approval changes.
-
-Do not include YAML files for AIR reviews in checks for 80-column line length or
-prose packing. Record this rule in `.editorconfig`,
-`.docs-traceability-setup.yml`, `SKILL.md`, `references/workflows.md`, and
-`references/known-limitations.md`. Add automatic tests to make sure Python CLI
-output and `yaml-codec.js` output are the same.
-```
-
 ### TSK_0018 — Repair `[hidden]` banner CSS and make `#freeze-banner` small
 
 ```{task} Repair `[hidden]` banner CSS and make `#freeze-banner` small

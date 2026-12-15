@@ -124,7 +124,13 @@ is `true`, no `pending` or `in_progress` expansion requests can stay open.
 Every object in `air-review.schema.json` uses `additionalProperties: false` so
 every target project emits the same field names and types. Project-specific
 custom data belongs only inside the optional `extensions` object on the root,
-`project`, `domains[]`, or `decisions[]`.
+`project`, `domains[]`, or `decisions[]`. All Python CLI tools
+(`tools/air/yaml_format.py`) and the HTML application
+(`assets/templates/app/yaml-codec.js`) export one standard YAML layout. That
+layout uses 2-space indentation, double-quoted single-line strings, and literal
+`|` block scalars. It does not wrap lines at 80 columns so `diff` shows only
+human changes. Do not include YAML files for AIR reviews in 80-column
+line-length or prose-packing checks.
 
 ## Approval Traceability and Multi-Reviewer Identity
 

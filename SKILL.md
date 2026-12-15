@@ -70,9 +70,19 @@ Every target project reviewed with `air` uses two separated locations:
 - **Disposable HTML application for reviews (`<target>/build/air/`):** Generate
   all HTML, CSS, JavaScript, and bundled browser assets into
   `<target>/build/air/`. Direct all YAML output from the HTML app back into
-  `<target>/docs/70-validation/air/`.
+  `<target>/docs/70-validation/air/`. All Python CLI tools
+  (`tools/air/yaml_format.py`) and the HTML application
+  (`assets/templates/app/yaml-codec.js`) export one standard YAML layout and do
+  not wrap lines at 80 columns. Standard `diff` tools then show only human
+  decision, comment, and approval changes.
 
 ### Sphinx (`docs-traceability-setup`) and STE Integration
+
+Do not include YAML files for AIR reviews in 80-column line-length or
+prose-packing checks (`check_text.py`). Set `max_line_length = off` for
+`docs/70-validation/air/**.{yaml,yml}` in `.editorconfig`, and add
+`docs/70-validation/air` to `model.code_tag_exclude` in
+`.docs-traceability-setup.yml` (when present).
 
 When `<target>` builds documentation with Sphinx (`docs-traceability-setup`) or
 runs source-text and STE checks (`check_text.py`, `ste_check.py`), select one of

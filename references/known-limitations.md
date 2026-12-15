@@ -27,7 +27,7 @@ item.
   type is necessary, load a vendored `mermaid` script onto `globalThis.mermaid`.
   `mermaid-offline.js` then delegates SVG output to it automatically.
 
-## 3. Browser YAML Codec Subset
+## 3. Browser YAML Codec Subset and Canonical YAML Layout
 
 - **Limitation:** The zero-dependency browser YAML codec
   (`assets/templates/app/yaml-codec.js`) supports the YAML subset used by the
@@ -35,8 +35,10 @@ item.
   unquoted scalars, and flow collections). It does not support YAML anchors,
   aliases, merge keys (`<<`), custom tags, or multi-document streams.
 - **Mitigation:** Keep AIR review files within the canonical JSON-compatible
-  YAML subset. Validate every exported file with `scripts/validate_review.py`
-  (which parses with PyYAML).
+  YAML subset. Python CLI tools (`tools/air/yaml_format.py`) and
+  `assets/templates/app/yaml-codec.js` write one standard YAML layout and do not
+  wrap lines at 80 columns so `diff` shows only human changes. Validate every
+  exported file with `scripts/validate_review.py` (which parses with PyYAML).
 
 ## 4. Source-Code Symbol Fingerprints Across Languages
 
@@ -103,14 +105,20 @@ item.
 ## 10. Sphinx, Source-Text, and STE Checks in Target Repositories
 
 - **Limitation:** Target repositories that run Sphinx with `-W`
-  (`docs-traceability-setup`), 80-column source-text checks (`check_text.py`),
-  or STE checks (`ste_check.py`) can fail on `docs/70-validation/air/index.md`
-  or generated Markdown reports. Files not in a `toctree` cause Sphinx
-  `toc.not_included` errors. Generated reports copy verbatim project text and
-  human comments from YAML, which can fail STE scans.
-- **Mitigation:** Add `docs/70-validation/air/index.md` to the target `toctree`,
-  and pass `--orphan` to `tools/air/handover_review.py` (`report`, `preflight`,
-  and `verify`) for MyST `orphan: true` frontmatter and 80-column line length.
-  Alternatively, keep `70-validation/air` out of Sphinx (`exclude_patterns` in
-  `conf.py`) and out of STE and source-text checks (`.agent-scaffolding.yml`
-  `exclude_paths`, `.editorconfig`, or `ste_check.py` scan paths).
+  (`docs-traceability-setup`) or source-text checks (`check_text.py`,
+  `ste_check.py`) can fail on AIR files in `docs/70-validation/air/`. Files not
+  in a `toctree` cause Sphinx `toc.not_included` errors. Canonical AIR YAML
+  files do not wrap lines at 80 columns so Python CLI tools and the HTML
+  application write the same layout. Generated reports copy verbatim project
+  text and human comments from YAML, which can fail STE scans.
+- **Mitigation:** Always keep YAML files for AIR reviews out of 80-column
+  line-length and prose-packing checks. Set `max_line_length = off` for
+  `docs/70-validation/air/**.{yaml,yml}` in `.editorconfig`, and add
+  `docs/70-validation/air` to `model.code_tag_exclude` in
+  `.docs-traceability-setup.yml`. Add `docs/70-validation/air/index.md` to the
+  target `toctree`, and pass `--orphan` to `tools/air/handover_review.py`
+  (`report`, `preflight`, and `verify`) for MyST `orphan: true` frontmatter and
+  80-column line length. Alternatively, keep `70-validation/air` out of Sphinx
+  (`exclude_patterns` in `conf.py`) and out of STE and source-text checks
+  (`.agent-scaffolding.yml` `exclude_paths`, `.editorconfig`, or `ste_check.py`
+  scan paths).

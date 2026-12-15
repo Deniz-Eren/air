@@ -37,3 +37,18 @@ Design analysis confirms that `docs/70-validation/air/index.md` exists in `air`,
 `assets/templates/validation-air-index.md` exists for target projects, and the
 schema reference mandates `docs/70-validation/air/` for {need}`SWR_SCHEMA_0003`.
 ```
+
+```{ver} Verify equal YAML output in Python CLI tools and HTML application
+:id: VER_SCHEMA_0004
+:status: active
+:tags: integration
+:verifies: SYS_SCHEMA_0001, SWR_SCHEMA_0001, SYS_APP_0001, SWR_APP_0001
+
+`YamlFormatParityTests` in `tests/schema/test_yaml_format.py` examines
+`tools/air/yaml_format.py`, all Python CLI tools for AIR, and
+`assets/templates/app/yaml-codec.js`. It confirms byte-for-byte equal YAML
+output that does not wrap lines at 80 columns and keeps `diff` output to human
+changes only. It also verifies `.editorconfig`, `.docs-traceability-setup.yml`,
+and skill documents for {need}`SYS_SCHEMA_0001`, {need}`SWR_SCHEMA_0001`,
+{need}`SYS_APP_0001`, and {need}`SWR_APP_0001`.
+```

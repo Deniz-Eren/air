@@ -41,6 +41,7 @@ from validate_review import (
     compute_content_sha256,
     validate_review_data,
 )
+from yaml_format import dump_yaml, write_yaml
 
 VERSION_RE = re.compile(r"^[0-9]+\.[0-9]+(\.[0-9]+)?$")
 ALLOWED_PATCH_KEYS = frozenset(
@@ -149,11 +150,7 @@ def _load_yaml_mapping(path: Path, label: str) -> dict[str, Any]:
 
 
 def _write_yaml(path: Path, data: dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        yaml.safe_dump(data, sort_keys=False, allow_unicode=True),
-        encoding="utf-8",
-    )
+    write_yaml(path, data)
 
 
 def _active_expansions(data: dict[str, Any]) -> list[dict[str, Any]]:
@@ -351,9 +348,7 @@ def export_handover_package(
     out_dir.mkdir(parents=True, exist_ok=True)
     frozen_dest = out_dir / yaml_name
     if frozen_yaml.resolve() != frozen_dest:
-        frozen_dest.write_text(
-            frozen_yaml.read_text(encoding="utf-8"), encoding="utf-8"
-        )
+        _write_yaml(frozen_dest, data)
 
     ext = "json" if manifest_format == "json" else "yaml"
     manifest_dest = out_dir / f"air-review-v{ver}-handover-manifest.{ext}"
@@ -1347,9 +1342,7 @@ def _cmd_diff(args: argparse.Namespace) -> int:
     if args.as_json:
         print(json.dumps(report, indent=2))
     else:
-        print(
-            yaml.safe_dump(report, sort_keys=False, allow_unicode=True), end=""
-        )
+        print(dump_yaml(report), end="")
     return 0
 
 

@@ -47,6 +47,7 @@ from validate_review import (
     validate_review_data,
 )
 from verify_approvals import find_stale_approvals_in_doc
+from yaml_format import write_yaml
 
 VALID_CONFORMANCE_STATUSES = frozenset(
     {"implemented", "partially_implemented", "not_implemented", "deviated"}
@@ -178,11 +179,7 @@ def _load_conformance_records_file(path: Path) -> list[dict[str, Any]]:
 
 
 def _write_yaml(path: Path, data: dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        yaml.safe_dump(data, sort_keys=False, allow_unicode=True),
-        encoding="utf-8",
-    )
+    write_yaml(path, data)
 
 
 def _write_text(path: Path, text: str) -> None:

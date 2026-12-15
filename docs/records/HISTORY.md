@@ -20,6 +20,28 @@ Keep entries newest first without changes to their initial IDs or links.
 :columns: id; title; status; traces as "Traces to"; traces_back as "Traced by"
 ```
 
+### TSK_0017 — Make YAML output the same in CLI tools and the HTML application
+
+```{task} Make YAML output the same in CLI tools and the HTML application
+---
+id: TSK_0017
+status: done
+traces: >-
+  SYS_SCHEMA_0001, SWR_SCHEMA_0001, SYS_APP_0001, SWR_APP_0001, ICD_APP_0001
+---
+
+Completed 2026-12-15. Added `tools/air/yaml_format.py` (`dump_yaml`,
+`write_yaml`) and aligned `assets/templates/app/yaml-codec.js`. All Python CLI
+tools (`evolve_review.py`, `handover_review.py`, `merge_reviews.py`, and
+`verify_approvals.py`) and the HTML application now export equal YAML that does
+not wrap lines at 80 columns. Kept YAML files for AIR reviews out of 80-column
+line-length and prose-packing checks in `.editorconfig` and
+`.docs-traceability-setup.yml`. Recorded the rule in `SKILL.md`,
+`references/workflows.md`, `references/known-limitations.md`, and
+`references/yaml-schema.md`. Added `VER_SCHEMA_0004` and automated YAML equality
+and `diff` tests in `tests/schema/test_yaml_format.py`.
+```
+
 ### TSK_0010 — Prevent Sphinx, source-text, and STE errors in targets
 
 ```{task} Prevent Sphinx, source-text, and STE errors in targets

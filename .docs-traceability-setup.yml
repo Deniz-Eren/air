@@ -33,7 +33,12 @@ model:
     - "test_*"
     - "*_test.*"
     - "check_*"
-  code_tag_exclude: []
+  # Exclude AIR review YAML files from tag scans, 80-column line-length checks,
+  # and prose-packing checks (see .editorconfig).
+  code_tag_exclude:
+    - "assets/examples"
+    - "assets/templates/questionnaire-starter.yaml"
+    - "docs/70-validation/air"
 
 build:
   cmake_mode: subdirectory

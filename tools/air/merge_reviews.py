@@ -40,6 +40,7 @@ from validate_review import (
     compute_content_sha256,
     validate_review_data,
 )
+from yaml_format import write_yaml
 
 
 def _unique_id(base_id: str, used: set[str]) -> str:
@@ -714,11 +715,7 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"CONFLICT: {msg}")
         return 1
 
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(
-        yaml.safe_dump(merged, sort_keys=False, allow_unicode=True),
-        encoding="utf-8",
-    )
+    write_yaml(args.output, merged)
     if args.json:
         print(
             json.dumps(

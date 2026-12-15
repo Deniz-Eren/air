@@ -21,6 +21,14 @@ Changelog](https://keepachangelog.com).
 
 ### Added
 
+- Added `tools/air/yaml_format.py` and aligned
+  `assets/templates/app/yaml-codec.js` so all Python CLI tools and the HTML
+  application write one standard YAML layout. The layout does not wrap lines at
+  80 columns. Kept YAML files for AIR reviews out of line-length and
+  prose-packing checks in `.editorconfig` and `.docs-traceability-setup.yml`.
+  Recorded the rule in `SKILL.md` and reference documents, and added YAML
+  equality and `diff` tests in `tests/schema/test_yaml_format.py`
+  (`VER_SCHEMA_0004`).
 - Added `scripts/air-python` (mode `0755`) to select `${AIR_PYTHON:-}`, then
   `$SKILL/.venv/bin/python3`, and then `python3` on `PATH`. Updated `SKILL.md`,
   reference documents, `assets/templates/hooks/`, and

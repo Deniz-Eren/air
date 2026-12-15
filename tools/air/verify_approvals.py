@@ -45,6 +45,7 @@ from validate_review import (
     compute_content_sha256,
     validate_review_data,
 )
+from yaml_format import write_yaml
 
 DEFAULT_AIR_DIR = "docs/70-validation/air"
 EMAIL_ANGLE_RE = re.compile(r"<([^<>\s]+@[^<>\s]+)>")
@@ -1243,10 +1244,7 @@ def _cmd_fix(
                 integrity["content_sha256"] = compute_content_sha256(data)
             modified = True
         if modified:
-            full_path.write_text(
-                yaml.safe_dump(data, sort_keys=False, allow_unicode=True),
-                encoding="utf-8",
-            )
+            write_yaml(full_path, data)
             print(f"UPDATED: {rel}")
 
     print(f"INVALIDATED: {total_invalidated} stale approval(s)")

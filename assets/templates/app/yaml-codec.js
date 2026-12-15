@@ -25,8 +25,18 @@
   const SIMPLE_KEY_RE = /^[A-Za-z_][A-Za-z0-9_-]*$/;
   const YAML_KEYWORD_RE = /^(?:true|false|null|yes|no|on|off|y|n)$/i;
   const INT_RE = /^-?(?:0|[1-9][0-9]*)$/;
-  const FLOAT_RE = /^-?(?:0|[1-9][0-9]*)\.[0-9]+(?:[eE][+-]?[0-9]+)?$/;
-  const CTRL_RE = /[\x00-\x08\x0b-\x1f\x7f]/;
+  const FLOAT_RE =
+    /^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+(?:[eE][+-]?[0-9]+)?|[eE][+-]?[0-9]+)$/;
+  const CTRL_RE = /[\x00-\x08\x0b-\x1f\x7f\x85\u2028\u2029]/;
+  const TRAILING_WS_RE = /[ \t]+$/;
+
+  function quoteString(text) {
+    return JSON.stringify(text)
+      .replace(/\x7f/g, "\\u007f")
+      .replace(/\x85/g, "\\u0085")
+      .replace(/\u2028/g, "\\u2028")
+      .replace(/\u2029/g, "\\u2029");
+  }
 
   function stripInlineComment(line) {
     let inSingle = false;
@@ -748,9 +758,10 @@
   }
 
   function formatKey(key) {
-    return SIMPLE_KEY_RE.test(key) && !YAML_KEYWORD_RE.test(key)
-      ? key
-      : JSON.stringify(key);
+    const keyStr = String(key);
+    return SIMPLE_KEY_RE.test(keyStr) && !YAML_KEYWORD_RE.test(keyStr)
+      ? keyStr
+      : quoteString(keyStr);
   }
 
   function isPlainObject(val) {
@@ -765,15 +776,26 @@
       return val ? "true" : "false";
     }
     if (typeof val === "number") {
-      return Number.isFinite(val) ? String(val) : "null";
+      if (!Number.isFinite(val)) {
+        return "null";
+      }
+      if (val === 0) {
+        return "0";
+      }
+      const raw = String(val);
+      if (raw.includes("e") && !raw.includes(".")) {
+        const idx = raw.indexOf("e");
+        return raw.slice(0, idx) + ".0" + raw.slice(idx);
+      }
+      return raw;
     }
     const str = String(val);
     if (str.includes("\n") && !CTRL_RE.test(str)) {
       const splitLines = str.split("\n");
       const firstNonEmpty = splitLines.find((l) => l.length > 0) || "";
-      const hasWsOnlyLine = splitLines.some((l) => /^[ \t]+$/.test(l));
-      if (!firstNonEmpty || firstNonEmpty.startsWith("\t") || hasWsOnlyLine) {
-        return JSON.stringify(str);
+      const hasTrailingWs = splitLines.some((l) => TRAILING_WS_RE.test(l));
+      if (!firstNonEmpty || firstNonEmpty.startsWith("\t") || hasTrailingWs) {
+        return quoteString(str);
       }
       const needsExplicitIndent = firstNonEmpty.startsWith(" ");
       let chomp = "-";
@@ -793,7 +815,7 @@
         .join("\n");
       return header + "\n" + body;
     }
-    return JSON.stringify(str);
+    return quoteString(str);
   }
 
   function dumpNode(val, indent) {
