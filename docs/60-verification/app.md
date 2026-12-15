@@ -53,11 +53,12 @@ It also confirms offline views for `code_walkthroughs` for {need}`SWR_APP_0004`.
 :tags: unit
 :verifies: SYS_APP_0001, SWR_APP_0001, SWR_APP_0002, SWR_APP_0003
 
-`HtmlAppGeneratorTests` in `tests/app/test_html_app.py` checks
-`tools/air/generate_app.py`. It verifies YAML checks, Git reviewer pre-fill,
-offline output in `build/air/`, and `docs/70-validation/air/` output paths for
-{need}`SYS_APP_0001`, {need}`SWR_APP_0001`, {need}`SWR_APP_0002`, and
-{need}`SWR_APP_0003`.
+`HtmlAppGeneratorTests` in `tests/app/test_html_app.py` tests
+`tools/air/generate_app.py` and `assets/templates/app/`. It examines YAML
+checks, Git reviewer pre-fill, offline output in `build/air/`, and
+`docs/70-validation/air/` output paths. It also examines `[hidden]` CSS rules
+and small `#freeze-banner` CSS rules for {need}`SYS_APP_0001`,
+{need}`SWR_APP_0001`, {need}`SWR_APP_0002`, and {need}`SWR_APP_0003`.
 ```
 
 ```{ver} Verify client YAML codec, drill-down, freeze, and Mermaid
@@ -67,10 +68,11 @@ offline output in `build/air/`, and `docs/70-validation/air/` output paths for
 :verifies: SWR_APP_0001, SWR_APP_0003, SWR_APP_0004, SWR_APP_0005
 
 `ClientJsRuntimeTests` in `tests/app/test_html_app.py` runs `yaml-codec.js`,
-`mermaid-offline.js`, and `state.js` in Node.js. It verifies YAML round-trip
-validity, SHA-256 parity, preselection rules, category segregation, and
-multi-reviewer records. It also verifies `drill_down_code` requests,
-`code_walkthroughs` approvals, freeze edit locks, and offline SVG output for
+`mermaid-offline.js`, `state.js`, and `app.js` in Node.js. It examines YAML
+round-trip validity, SHA-256 parity, preselection rules, category segregation,
+and multi-reviewer records. It tests `drill_down_code` requests,
+`code_walkthroughs` approvals, freeze edit locks, and offline SVG output. It
+also examines banner DOM display in active and frozen conditions for
 {need}`SWR_APP_0001`, {need}`SWR_APP_0003`, {need}`SWR_APP_0004`, and
 {need}`SWR_APP_0005`.
 ```

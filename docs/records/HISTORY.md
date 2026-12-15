@@ -20,6 +20,25 @@ Keep entries newest first without changes to their initial IDs or links.
 :columns: id; title; status; traces as "Traces to"; traces_back as "Traced by"
 ```
 
+### TSK_0018 — Repair `[hidden]` banner CSS and make `#freeze-banner` small
+
+```{task} Repair `[hidden]` banner CSS and make `#freeze-banner` small
+---
+id: TSK_0018
+status: done
+traces: >-
+  SYS_APP_0001, SWR_APP_0001, SWR_APP_0003
+---
+
+Completed 2026-12-16. Updated `assets/templates/app/styles.css` to apply
+`display: none !important` to all `[hidden]` elements so it overrides `display:
+flex` on `.banner`. Removed the `.modal-backdrop[hidden]` rule. Made
+`#freeze-banner` small in `assets/templates/app/styles.css` and put its text in
+one `<span>` in `assets/templates/app/index.html`. Added automatic CSS and DOM
+tests in `tests/app/test_html_app.py` (`VER_APP_0005`, `VER_APP_0006`) to
+examine banner display in active and frozen conditions.
+```
+
 ### TSK_0017 — Make YAML output the same in CLI tools and the HTML application
 
 ```{task} Make YAML output the same in CLI tools and the HTML application

@@ -24,6 +24,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from html.parser import HTMLParser
 from pathlib import Path
 
 import yaml
@@ -190,6 +191,202 @@ def _isolated_git_env(*, no_global: bool = False):
     finally:
         os.environ.clear()
         os.environ.update(saved)
+
+
+def _parse_html_elements(html_text: str) -> dict[str, dict]:
+    """Parse HTML elements with id attributes and direct children metadata."""
+
+    class _Collector(HTMLParser):
+        def __init__(self) -> None:
+            super().__init__()
+            self.by_id: dict[str, dict] = {}
+            self.stack: list[dict] = []
+
+        def handle_starttag(
+            self, tag: str, attrs: list[tuple[str, str | None]]
+        ) -> None:
+            attr_map = {k: v for k, v in attrs}
+            classes = [c for c in (attr_map.get("class") or "").split() if c]
+            node = {
+                "tag": tag.lower(),
+                "id": attr_map.get("id") or "",
+                "classes": classes,
+                "hidden": "hidden" in attr_map,
+                "child_tags": [],
+                "direct_text": [],
+            }
+            if self.stack:
+                self.stack[-1]["child_tags"].append(tag.lower())
+            if node["id"]:
+                self.by_id[node["id"]] = node
+            if tag.lower() not in {
+                "area",
+                "base",
+                "br",
+                "col",
+                "embed",
+                "hr",
+                "img",
+                "input",
+                "link",
+                "meta",
+                "param",
+                "source",
+                "track",
+                "wbr",
+            }:
+                self.stack.append(node)
+
+        def handle_endtag(self, tag: str) -> None:
+            for idx in range(len(self.stack) - 1, -1, -1):
+                if self.stack[idx]["tag"] == tag.lower():
+                    del self.stack[idx:]
+                    break
+
+        def handle_data(self, data: str) -> None:
+            if self.stack and data.strip():
+                self.stack[-1]["direct_text"].append(data.strip())
+
+    parser = _Collector()
+    parser.feed(html_text)
+    return parser.by_id
+
+
+def _parse_top_level_css_rules(css_text: str) -> list[dict]:
+    """Parse top-level CSS rules (excluding @media) for cascade resolution."""
+    cleaned = re.sub(r"/\*.*?\*/", "", css_text, flags=re.DOTALL)
+    rules: list[dict] = []
+    idx = 0
+    order = 0
+    length = len(cleaned)
+    while idx < length:
+        while idx < length and cleaned[idx].isspace():
+            idx += 1
+        if idx >= length:
+            break
+        brace = cleaned.find("{", idx)
+        if brace == -1:
+            break
+        header = cleaned[idx:brace].strip()
+        depth = 1
+        pos = brace + 1
+        while pos < length and depth > 0:
+            if cleaned[pos] == "{":
+                depth += 1
+            elif cleaned[pos] == "}":
+                depth -= 1
+            pos += 1
+        body = cleaned[brace + 1 : pos - 1]
+        idx = pos
+        if header.startswith("@"):
+            continue
+        decls: list[tuple[str, str, bool]] = []
+        for raw_decl in body.split(";"):
+            raw_decl = raw_decl.strip()
+            if ":" not in raw_decl:
+                continue
+            prop, val = raw_decl.split(":", 1)
+            prop = prop.strip().lower()
+            val = val.strip()
+            important = bool(re.search(r"!important\s*$", val, re.IGNORECASE))
+            if important:
+                val = re.sub(
+                    r"\s*!important\s*$", "", val, flags=re.IGNORECASE
+                ).strip()
+            decls.append((prop, val, important))
+        for sel in header.split(","):
+            sel = sel.strip()
+            if sel:
+                rules.append({"selector": sel, "decls": decls, "order": order})
+                order += 1
+    return rules
+
+
+def _match_simple_selector(
+    selector: str,
+    *,
+    tag: str,
+    elem_id: str,
+    classes: list[str],
+    hidden: bool,
+) -> tuple[int, int, int] | None:
+    """Match a simple compound selector and return CSS specificity."""
+    if any(ch in selector for ch in (" ", ">", "+", "~", ":")):
+        return None
+    if selector == "*":
+        return (0, 0, 0)
+    tokens = re.findall(
+        r"#[a-zA-Z0-9_-]+|\.[a-zA-Z0-9_-]+|\[[^\]]+\]|[a-zA-Z][a-zA-Z0-9_-]*",
+        selector,
+    )
+    if "".join(tokens) != selector:
+        return None
+    ids = 0
+    cls_attr = 0
+    tags = 0
+    for tok in tokens:
+        if tok.startswith("#"):
+            if tok[1:] != elem_id:
+                return None
+            ids += 1
+        elif tok.startswith("."):
+            if tok[1:] not in classes:
+                return None
+            cls_attr += 1
+        elif tok.startswith("["):
+            inner = tok[1:-1].strip()
+            if inner == "hidden":
+                if not hidden:
+                    return None
+                cls_attr += 1
+            else:
+                return None
+        else:
+            if tok.lower() != tag.lower():
+                return None
+            tags += 1
+    return (ids, cls_attr, tags)
+
+
+def _resolve_css_properties(
+    rules: list[dict],
+    *,
+    tag: str,
+    elem_id: str = "",
+    classes: list[str] | None = None,
+    hidden: bool = False,
+) -> dict[str, str]:
+    """Compute cascaded CSS properties for a single element."""
+    cls_list = classes or []
+    winners: dict[str, tuple[tuple[int, int, int, int, int], str]] = {}
+    for rule in rules:
+        spec = _match_simple_selector(
+            rule["selector"],
+            tag=tag,
+            elem_id=elem_id,
+            classes=cls_list,
+            hidden=hidden,
+        )
+        if spec is None:
+            continue
+        for prop, val, important in rule["decls"]:
+            rank = (1 if important else 0, *spec, rule["order"])
+            prev = winners.get(prop)
+            if prev is None or rank >= prev[0]:
+                winners[prop] = (rank, val)
+    return {k: v for k, (_, v) in winners.items()}
+
+
+def _vertical_padding_px(padding_val: str) -> float:
+    """Return top + bottom padding in pixels from a CSS shorthand value."""
+    parts = [float(p[:-2]) for p in padding_val.split() if p.endswith("px")]
+    if len(parts) == 1:
+        return parts[0] * 2.0
+    if len(parts) == 2:
+        return parts[0] * 2.0
+    if len(parts) in (3, 4):
+        return parts[0] + parts[2]
+    raise AssertionError(f"Unexpected padding value: {padding_val!r}")
 
 
 class HtmlAppGeneratorTests(unittest.TestCase):
@@ -448,6 +645,96 @@ class HtmlAppGeneratorTests(unittest.TestCase):
             set(),
             f"Undefined pill classes in app.js: {used_pills - defined_pills}",
         )
+
+    def test_hidden_banner_css_cascade_and_compact_freeze_banner(self) -> None:
+        html_text = (APP_TPL_DIR / "index.html").read_text(encoding="utf-8")
+        css_text = (APP_TPL_DIR / "styles.css").read_text(encoding="utf-8")
+        elements = _parse_html_elements(html_text)
+        rules = _parse_top_level_css_rules(css_text)
+
+        # Verify banner markup starts hidden and has expected banner classes.
+        freeze_el = elements["freeze-banner"]
+        recovery_el = elements["recovery-banner"]
+        self.assertTrue(freeze_el["hidden"])
+        self.assertTrue(recovery_el["hidden"])
+        self.assertIn("banner", freeze_el["classes"])
+        self.assertIn("banner-frozen", freeze_el["classes"])
+        self.assertIn("banner", recovery_el["classes"])
+        self.assertIn("banner-info", recovery_el["classes"])
+
+        # Generic [hidden] rule must hide any element, not only .banner.
+        generic_hidden = _resolve_css_properties(rules, tag="div", hidden=True)
+        self.assertEqual(generic_hidden.get("display"), "none")
+
+        # [hidden] must override display: flex on .banner and .modal-backdrop.
+        for el_id in ("freeze-banner", "recovery-banner", "modal-backdrop"):
+            el = elements[el_id]
+            hidden_props = _resolve_css_properties(
+                rules,
+                tag=el["tag"],
+                elem_id=el["id"],
+                classes=el["classes"],
+                hidden=True,
+            )
+            shown_props = _resolve_css_properties(
+                rules,
+                tag=el["tag"],
+                elem_id=el["id"],
+                classes=el["classes"],
+                hidden=False,
+            )
+            self.assertEqual(
+                hidden_props.get("display"),
+                "none",
+                f"#{el_id}[hidden] must resolve to display: none",
+            )
+            self.assertEqual(
+                shown_props.get("display"),
+                "flex",
+                f"#{el_id} without hidden must resolve to display: flex",
+            )
+
+        toast_el = elements["toast"]
+        self.assertTrue(toast_el["hidden"])
+        toast_hidden = _resolve_css_properties(
+            rules,
+            tag=toast_el["tag"],
+            elem_id=toast_el["id"],
+            classes=toast_el["classes"],
+            hidden=True,
+        )
+        self.assertEqual(toast_hidden.get("display"), "none")
+
+        # #freeze-banner must be smaller than a standard .banner when shown.
+        body_props = _resolve_css_properties(rules, tag="body")
+        banner_props = _resolve_css_properties(
+            rules, tag="div", classes=["banner"], hidden=False
+        )
+        freeze_props = _resolve_css_properties(
+            rules,
+            tag=freeze_el["tag"],
+            elem_id=freeze_el["id"],
+            classes=freeze_el["classes"],
+            hidden=False,
+        )
+        self.assertLess(
+            _vertical_padding_px(freeze_props["padding"]),
+            _vertical_padding_px(banner_props["padding"]),
+        )
+        self.assertLessEqual(_vertical_padding_px(freeze_props["padding"]), 12)
+        self.assertLess(
+            float(freeze_props["font-size"].removesuffix("px")),
+            float(banner_props["font-size"].removesuffix("px")),
+        )
+        self.assertLess(
+            float(freeze_props["line-height"]),
+            float(body_props["line-height"]),
+        )
+        self.assertLessEqual(float(freeze_props["line-height"]), 1.35)
+        self.assertEqual(freeze_props.get("justify-content"), "flex-start")
+        # Inline content wrapped in a single element avoids flex-item splits.
+        self.assertEqual(freeze_el["child_tags"], ["span"])
+        self.assertEqual(freeze_el["direct_text"], [])
 
 
 class ClientJsRuntimeTests(unittest.TestCase):
@@ -1900,6 +2187,436 @@ class ClientJsRuntimeTests(unittest.TestCase):
         self.assertIn(
             "Forward this feedback",
             scaf2["human_decision"]["comments"][-1]["text"],
+        )
+
+    def test_dom_banner_visibility_in_active_and_frozen_states(self) -> None:
+        active_yaml = SAMPLE_YAML.read_text(encoding="utf-8")
+        frozen_model = copy.deepcopy(yaml.safe_load(active_yaml))
+        frozen_model["review"]["status"] = "frozen"
+        frozen_model["review_evolution"]["frozen_at"] = "2026-12-16T08:00:00Z"
+        frozen_yaml = yaml.safe_dump(frozen_model, sort_keys=False)
+
+        res = _run_node(
+            """
+            const fs = require("fs");
+            const vm = require("vm");
+            const AirYaml = require("./assets/templates/app/yaml-codec.js");
+            const AirMermaid = require(
+              "./assets/templates/app/mermaid-offline.js"
+            );
+            const AirState = require("./assets/templates/app/state.js");
+            const indexHtml = fs.readFileSync(
+              "./assets/templates/app/index.html",
+              "utf8"
+            );
+            const stylesCss = fs.readFileSync(
+              "./assets/templates/app/styles.css",
+              "utf8"
+            );
+            const appJs = fs.readFileSync(
+              "./assets/templates/app/app.js",
+              "utf8"
+            );
+            const input = JSON.parse(fs.readFileSync(0, "utf8"));
+
+            function parseCssRules(css) {
+              const clean = css.replace(/\\/\\*[\\s\\S]*?\\*\\//g, "");
+              const rules = [];
+              let i = 0;
+              let order = 0;
+              while (i < clean.length) {
+                while (i < clean.length && /\\s/.test(clean[i])) i++;
+                if (i >= clean.length) break;
+                const open = clean.indexOf("{", i);
+                if (open === -1) break;
+                const hdr = clean.slice(i, open).trim();
+                let depth = 1;
+                let pos = open + 1;
+                while (pos < clean.length && depth > 0) {
+                  if (clean[pos] === "{") depth++;
+                  else if (clean[pos] === "}") depth--;
+                  pos++;
+                }
+                const body = clean.slice(open + 1, pos - 1);
+                i = pos;
+                if (hdr.startsWith("@")) continue;
+                const decls = [];
+                for (const raw of body.split(";")) {
+                  const idx = raw.indexOf(":");
+                  if (idx === -1) continue;
+                  const prop = raw.slice(0, idx).trim().toLowerCase();
+                  let val = raw.slice(idx + 1).trim();
+                  const imp = /!important\\s*$/i.test(val);
+                  if (imp) val = val.replace(/\\s*!important\\s*$/i, "").trim();
+                  decls.push([prop, val, imp]);
+                }
+                for (const sel of hdr.split(",")) {
+                  const s = sel.trim();
+                  if (s) rules.push({ selector: s, decls, order: order++ });
+                }
+              }
+              return rules;
+            }
+
+            const cssRules = parseCssRules(stylesCss);
+
+            function matchSimple(sel, el) {
+              if (/[ >+~:]/.test(sel)) return null;
+              if (sel === "*") return [0, 0, 0];
+              const tokRe = new RegExp(
+                "#[a-zA-Z0-9_-]+|\\\\.[a-zA-Z0-9_-]+|" +
+                  "\\\\[[^\\\\]]+\\\\]|[a-zA-Z][a-zA-Z0-9_-]*",
+                "g"
+              );
+              const toks = sel.match(tokRe);
+              if (!toks || toks.join("") !== sel) return null;
+              const cls = (el.className || "").split(/\\s+/).filter(Boolean);
+              let ids = 0, ca = 0, tags = 0;
+              for (const t of toks) {
+                if (t[0] === "#") {
+                  if (t.slice(1) !== el.id) return null;
+                  ids++;
+                } else if (t[0] === ".") {
+                  if (!cls.includes(t.slice(1))) return null;
+                  ca++;
+                } else if (t[0] === "[") {
+                  if (t.slice(1, -1).trim() !== "hidden" || !el.hidden) {
+                    return null;
+                  }
+                  ca++;
+                } else {
+                  if (t.toLowerCase() !== el.tagName.toLowerCase()) return null;
+                  tags++;
+                }
+              }
+              return [ids, ca, tags];
+            }
+
+            function computedDisplay(el) {
+              let best = null;
+              let val = "block";
+              for (const r of cssRules) {
+                const sp = matchSimple(r.selector, el);
+                if (!sp) continue;
+                for (const [prop, v, imp] of r.decls) {
+                  if (prop !== "display") continue;
+                  const rank = [imp ? 1 : 0, sp[0], sp[1], sp[2], r.order];
+                  if (!best || compareRank(rank, best) >= 0) {
+                    best = rank;
+                    val = v;
+                  }
+                }
+              }
+              return val;
+            }
+
+            function compareRank(a, b) {
+              for (let k = 0; k < a.length; k++) {
+                if (a[k] !== b[k]) return a[k] - b[k];
+              }
+              return 0;
+            }
+
+            function parseTags(html) {
+              const out = [];
+              const re = /<([a-zA-Z][a-zA-Z0-9-]*)([^>]*)>/g;
+              let m;
+              while ((m = re.exec(html)) !== null) {
+                const tag = m[1].toLowerCase();
+                const rawAttrs = m[2];
+                const attrs = {};
+                const attrRe = /([a-zA-Z0-9_-]+)(?:="([^"]*)")?/g;
+                let am;
+                while ((am = attrRe.exec(rawAttrs)) !== null) {
+                  attrs[am[1]] = am[2] !== undefined ? am[2] : "";
+                }
+                out.push({ tag, attrs });
+              }
+              return out;
+            }
+
+            function makeElement(tag, attrs, onInnerHtml) {
+              const listeners = {};
+              const dataset = {};
+              for (const [k, v] of Object.entries(attrs || {})) {
+                if (k.startsWith("data-")) {
+                  const camel = k
+                    .slice(5)
+                    .replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+                  dataset[camel] = v;
+                }
+              }
+              const classes = new Set(
+                ((attrs && attrs.class) || "").split(/\\s+/).filter(Boolean)
+              );
+              let innerHtmlVal = "";
+              const el = {
+                tagName: tag.toUpperCase(),
+                id: (attrs && attrs.id) || "",
+                hidden: Boolean(attrs && Object.hasOwn(attrs, "hidden")),
+                textContent: "",
+                value: (attrs && attrs.value) || "",
+                dataset,
+                attrs: Object.assign({}, attrs),
+                get className() {
+                  return Array.from(classes).join(" ");
+                },
+                set className(v) {
+                  classes.clear();
+                  for (const c of String(v || "").split(/\\s+/)) {
+                    if (c) classes.add(c);
+                  }
+                },
+                classList: {
+                  toggle(c, force) {
+                    if (force === undefined) {
+                      if (classes.has(c)) classes.delete(c);
+                      else classes.add(c);
+                    } else if (force) {
+                      classes.add(c);
+                    } else {
+                      classes.delete(c);
+                    }
+                  },
+                  contains(c) {
+                    return classes.has(c);
+                  },
+                },
+                get innerHTML() {
+                  return innerHtmlVal;
+                },
+                set innerHTML(v) {
+                  innerHtmlVal = String(v || "");
+                  if (onInnerHtml) onInnerHtml(el, innerHtmlVal);
+                },
+                setAttribute(k, v) {
+                  el.attrs[k] = String(v);
+                },
+                addEventListener(type, fn) {
+                  if (!listeners[type]) listeners[type] = [];
+                  listeners[type].push(fn);
+                },
+                click() {
+                  for (const fn of listeners.click || []) {
+                    fn({ target: el, preventDefault() {} });
+                  }
+                },
+                querySelectorAll() {
+                  return [];
+                },
+                querySelector() {
+                  return null;
+                },
+              };
+              return el;
+            }
+
+            function bootApp(reviewYaml, initialStorage) {
+              const staticEls = [];
+              const byId = new Map();
+              const dynamicById = new Map();
+
+              function indexDynamic(container, html) {
+                if (container.id !== "main-content") return;
+                dynamicById.clear();
+                for (const item of parseTags(html)) {
+                  if (item.attrs.id) {
+                    dynamicById.set(
+                      item.attrs.id,
+                      makeElement(item.tag, item.attrs)
+                    );
+                  }
+                }
+              }
+
+              for (const item of parseTags(indexHtml)) {
+                const el = makeElement(item.tag, item.attrs, indexDynamic);
+                staticEls.push(el);
+                if (el.id) byId.set(el.id, el);
+              }
+
+              const storage = new Map(Object.entries(initialStorage || {}));
+              const localStorage = {
+                getItem(k) {
+                  return storage.has(k) ? storage.get(k) : null;
+                },
+                setItem(k, v) {
+                  storage.set(k, String(v));
+                },
+                removeItem(k) {
+                  storage.delete(k);
+                },
+              };
+
+              const doc = {
+                readyState: "complete",
+                getElementById(id) {
+                  return dynamicById.get(id) || byId.get(id) || null;
+                },
+                querySelectorAll(sel) {
+                  if (sel === ".nav-item") {
+                    return staticEls.filter((e) =>
+                      e.classList.contains("nav-item")
+                    );
+                  }
+                  if (sel === "[data-cat-filter]") {
+                    return staticEls.filter(
+                      (e) => e.dataset.catFilter !== undefined
+                    );
+                  }
+                  return [];
+                },
+                addEventListener() {},
+              };
+
+              const sandbox = {
+                console,
+                Date,
+                JSON,
+                Math,
+                Number,
+                Object,
+                Array,
+                String,
+                Boolean,
+                Error,
+                encodeURIComponent,
+                decodeURIComponent,
+                document: doc,
+              };
+              sandbox.window = {
+                AirYaml,
+                AirMermaid,
+                AirState,
+                AIR_BOOTSTRAP: {
+                  reviewYaml,
+                  sourceFilename: "air-review-v1.0.yaml",
+                  targetYamlDir: "docs/70-validation/air",
+                  gitReviewer: {
+                    name: "Ada Lovelace",
+                    email: "ada@example.org",
+                  },
+                },
+                localStorage,
+                addEventListener() {},
+                setTimeout() {
+                  return 1;
+                },
+                clearTimeout() {},
+              };
+
+              vm.runInNewContext(appJs, sandbox);
+              return { doc };
+            }
+
+            function snapshot(doc) {
+              const freeze = doc.getElementById("freeze-banner");
+              const rec = doc.getElementById("recovery-banner");
+              return {
+                freezeHidden: freeze.hidden,
+                freezeDisplay: computedDisplay(freeze),
+                recoveryHidden: rec.hidden,
+                recoveryDisplay: computedDisplay(rec),
+              };
+            }
+
+            // 1. Active review without autosaved draft.
+            const sActive = bootApp(input.activeYaml, {});
+            const activeSnap = snapshot(sActive.doc);
+
+            // 2. Active review with autosaved draft, then discard draft.
+            const key = "air_review_autosave::AIR-REV-001::1.0";
+            const sDraft = bootApp(input.activeYaml, {
+              [key]: JSON.stringify({
+                savedAt: "2026-12-16T08:05:00Z",
+                yaml: input.activeYaml,
+              }),
+            });
+            const draftShown = snapshot(sDraft.doc);
+            sDraft.doc.getElementById("btn-discard-draft").click();
+            const draftDiscarded = snapshot(sDraft.doc);
+
+            // 3. Frozen review loaded directly.
+            const sFrozen = bootApp(input.frozenYaml, {});
+            const frozenSnap = snapshot(sFrozen.doc);
+
+            // 4. Interactive freeze -> unfreeze via Evolution view buttons.
+            const evoNav = sActive.doc
+              .querySelectorAll(".nav-item")
+              .find((b) => b.dataset.view === "evolution");
+            evoNav.click();
+            sActive.doc.getElementById("btn-freeze").click();
+            const afterFreeze = snapshot(sActive.doc);
+            sActive.doc.getElementById("btn-unfreeze").click();
+            const afterUnfreeze = snapshot(sActive.doc);
+
+            console.log(
+              JSON.stringify({
+                activeSnap,
+                draftShown,
+                draftDiscarded,
+                frozenSnap,
+                afterFreeze,
+                afterUnfreeze,
+              })
+            );
+            """,
+            {"activeYaml": active_yaml, "frozenYaml": frozen_yaml},
+        )
+
+        self.assertEqual(
+            res["activeSnap"],
+            {
+                "freezeHidden": True,
+                "freezeDisplay": "none",
+                "recoveryHidden": True,
+                "recoveryDisplay": "none",
+            },
+        )
+        self.assertEqual(
+            res["draftShown"],
+            {
+                "freezeHidden": True,
+                "freezeDisplay": "none",
+                "recoveryHidden": False,
+                "recoveryDisplay": "flex",
+            },
+        )
+        self.assertEqual(
+            res["draftDiscarded"],
+            {
+                "freezeHidden": True,
+                "freezeDisplay": "none",
+                "recoveryHidden": True,
+                "recoveryDisplay": "none",
+            },
+        )
+        self.assertEqual(
+            res["frozenSnap"],
+            {
+                "freezeHidden": False,
+                "freezeDisplay": "flex",
+                "recoveryHidden": True,
+                "recoveryDisplay": "none",
+            },
+        )
+        self.assertEqual(
+            res["afterFreeze"],
+            {
+                "freezeHidden": False,
+                "freezeDisplay": "flex",
+                "recoveryHidden": True,
+                "recoveryDisplay": "none",
+            },
+        )
+        self.assertEqual(
+            res["afterUnfreeze"],
+            {
+                "freezeHidden": True,
+                "freezeDisplay": "none",
+                "recoveryHidden": True,
+                "recoveryDisplay": "none",
+            },
         )
 
 

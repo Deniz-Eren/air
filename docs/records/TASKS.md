@@ -21,24 +21,6 @@ normative model through `:traces:`.
 :columns: id; title; status; traces as "Traces to"; traces_back as "Traced by"
 ```
 
-### TSK_0018 — Repair `[hidden]` banner CSS and make `#freeze-banner` small
-
-```{task} Repair `[hidden]` banner CSS and make `#freeze-banner` small
----
-id: TSK_0018
-status: open
-traces: >-
-  SYS_APP_0001, SWR_APP_0001, SWR_APP_0003
----
-
-Update `assets/templates/app/styles.css` to apply `display: none` to all
-`[hidden]` elements. That rule must override `display: flex` on `.banner`. Make
-sure the browser does not show `#freeze-banner` or `#recovery-banner` when
-`hidden` is set. When the review is frozen, make `#freeze-banner` small to use
-less screen area. Add automatic CSS and DOM tests to examine banner display in
-active and frozen conditions.
-```
-
 ### TSK_0019 — Keep selected YAML file to export in the HTML application
 
 ```{task} Keep selected YAML file to export in the HTML application

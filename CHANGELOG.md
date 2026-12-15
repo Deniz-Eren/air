@@ -128,3 +128,12 @@ Changelog](https://keepachangelog.com).
 - Replaced single-reviewer `decided_by`, `free_text`, and `review.approval`
   fields with multi-reviewer `{ name, email }` `approvals[]`, `comments[]`, and
   `review.approvals[]` lists (`ADR_0009`, `SWR_SCHEMA_0004`).
+
+### Fixed
+
+- Updated `assets/templates/app/styles.css` to apply `display: none !important`
+  to all `[hidden]` elements. The browser does not show `#freeze-banner` or
+  `#recovery-banner` when `hidden` is set. Made `#freeze-banner` small in frozen
+  reviews and put its text in one `<span>` in `assets/templates/app/index.html`.
+  Added automatic CSS and DOM banner tests in `tests/app/test_html_app.py`
+  (`VER_APP_0005`, `VER_APP_0006`).
