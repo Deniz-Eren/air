@@ -1,6 +1,6 @@
 ##
 # @file     code_fingerprint.py
-# @brief    Deterministic YAML and source-code symbol/line/file SHA-256 hashing
+# @brief    Deterministic YAML and source-code component/file SHA-256 hashing
 #
 # @copyright
 # Copyright (c) 2026 Deniz Eren <deniz.eren@outlook.com>
@@ -27,6 +27,7 @@ if str(_TOOLS_DIR) not in sys.path:
 
 from c_cpp_treesitter_parser import CppTreeSitterParser, CTreeSitterParser
 from component_parser import (
+    COMPONENT_KINDS,
     DEFAULT_PARSER_REGISTRY,
     AmbiguousComponentError,
     ComponentNotFoundError,
@@ -236,19 +237,40 @@ def compute_review_body_sha256(data: dict[str, Any]) -> str:
     return _sha256_json(payload)
 
 
-def _extract_line_slice(text: str, lines_spec: str) -> str | None:
-    parts = lines_spec.strip().split("-")
-    try:
-        start = int(parts[0])
-        end = int(parts[1]) if len(parts) == 2 else start
-    except ValueError:
-        return None
-    if start < 1 or end < start:
-        return None
-    all_lines = text.replace("\r\n", "\n").splitlines()
-    if start > len(all_lines):
-        return None
-    return "\n".join(all_lines[start - 1 : min(end, len(all_lines))])
+_FULL_FILE_KINDS: frozenset[str] = frozenset({"file", "module"})
+
+
+def _with_item_context(
+    exc: ComponentParseError, item_label: str
+) -> ComponentParseError:
+    msg = f"{item_label}: {exc}"
+    if isinstance(exc, AmbiguousComponentError):
+        return AmbiguousComponentError(
+            msg,
+            path=exc.path,
+            symbol=exc.symbol,
+            component_kind=exc.component_kind,
+            matches=exc.matches,
+        )
+    if isinstance(exc, ComponentNotFoundError):
+        return ComponentNotFoundError(
+            msg,
+            path=exc.path,
+            symbol=exc.symbol,
+            component_kind=exc.component_kind,
+        )
+    if isinstance(exc, ComponentSyntaxError):
+        return ComponentSyntaxError(
+            msg,
+            path=exc.path,
+            lineno=exc.lineno,
+        )
+    return ComponentParseError(
+        msg,
+        path=exc.path,
+        symbol=exc.symbol,
+        component_kind=exc.component_kind,
+    )
 
 
 def _read_source_text(
@@ -321,14 +343,27 @@ def compute_source_fingerprint(
     source_text: str | None = None,
     strict_components: bool = False,
 ) -> str | None:
-    """Hash parsed component, symbol, line range, or file for a source path."""
+    """Hash a parsed Python/C/C++ component or full file for a source path."""
+    del lines  # lines is a 1-based display range only (ADR_0011).
     text = _read_source_text(repo_root, rel_path, source_text)
     if text is None:
         return None
 
-    if symbol and symbol.strip():
-        parser = get_parser_for_path(rel_path)
-        if parser is not None:
+    parser = get_parser_for_path(rel_path)
+    if parser is not None:
+        if component_kind is not None and component_kind not in COMPONENT_KINDS:
+            err = ComponentParseError(
+                f"{rel_path}: unknown component_kind '{component_kind}'",
+                path=rel_path,
+                symbol=symbol,
+                component_kind=component_kind,
+            )
+            if strict_components:
+                raise err
+            return None
+        if component_kind in _FULL_FILE_KINDS:
+            return _sha256_text(text)
+        if symbol is not None:
             try:
                 component = parser.resolve(
                     text,
@@ -341,17 +376,27 @@ def compute_source_fingerprint(
                     raise
                 return None
             return component.sha256
-
-    if lines and lines.strip():
-        sliced = _extract_line_slice(text, lines)
-        if sliced is not None:
-            return _sha256_text(sliced)
+        if component_kind is not None:
+            err = ComponentNotFoundError(
+                f"{rel_path}: component symbol is missing for "
+                f"component_kind '{component_kind}'",
+                path=rel_path,
+                symbol=symbol,
+                component_kind=component_kind,
+            )
+            if strict_components:
+                raise err
+            return None
 
     return _sha256_text(text)
 
 
 def stamp_review_hashes(
-    data: dict[str, Any], repo_root: Path, *, use_index: bool = False
+    data: dict[str, Any],
+    repo_root: Path,
+    *,
+    use_index: bool = False,
+    strict_components: bool = True,
 ) -> None:
     """Populate source content_sha256 and approval item_sha256 in place."""
 
@@ -360,24 +405,36 @@ def stamp_review_hashes(
         lines: str | None,
         symbol: str | None,
         component_kind: str | None = None,
+        *,
+        item_label: str = "",
     ) -> str | None:
         text = read_git_blob(repo_root, f":{rel_path}") if use_index else None
-        return compute_source_fingerprint(
-            repo_root,
-            rel_path,
-            lines=lines,
-            symbol=symbol,
-            component_kind=component_kind,
-            source_text=text,
-        )
+        try:
+            return compute_source_fingerprint(
+                repo_root,
+                rel_path,
+                lines=lines,
+                symbol=symbol,
+                component_kind=component_kind,
+                source_text=text,
+                strict_components=strict_components,
+            )
+        except ComponentParseError as exc:
+            if item_label:
+                raise _with_item_context(exc, item_label) from exc
+            raise
 
     for dec in data.get("decisions", []):
-        for ev in dec.get("evidence", []):
+        if (dec.get("lifecycle") or {}).get("review_status") == "superseded":
+            continue
+        did = dec.get("id", "<decision>")
+        for idx, ev in enumerate(dec.get("evidence", [])):
             digest = _source_hash(
                 ev["path"],
                 ev.get("lines"),
                 ev.get("symbol"),
                 ev.get("component_kind"),
+                item_label=f"{did} evidence[{idx}]",
             )
             if digest is not None:
                 ev["content_sha256"] = digest
@@ -387,21 +444,31 @@ def stamp_review_hashes(
                 app["item_sha256"] = dec_hash
 
     for cw in data.get("code_walkthroughs", []):
-        for target in cw.get("targets", []):
+        cw_lc = cw.get("lifecycle") or {}
+        if (
+            cw_lc.get("review_status") == "superseded"
+            or cw_lc.get("approval_status") == "superseded"
+        ):
+            continue
+        cwid = cw.get("id", "<walkthrough>")
+        for idx, target in enumerate(cw.get("targets", [])):
             digest = _source_hash(
                 target["path"],
                 target.get("lines"),
                 target.get("symbol"),
                 target.get("kind"),
+                item_label=f"{cwid} targets[{idx}]",
             )
             if digest is not None:
                 target["content_sha256"] = digest
-        for ann in cw.get("annotations", []):
+        for idx, ann in enumerate(cw.get("annotations", [])):
+            aid = ann.get("id") or f"annotations[{idx}]"
             digest = _source_hash(
                 ann["path"],
                 ann.get("lines"),
                 ann.get("symbol"),
                 ann.get("component_kind"),
+                item_label=f"{cwid} {aid}",
             )
             if digest is not None:
                 ann["content_sha256"] = digest

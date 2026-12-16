@@ -20,6 +20,32 @@ Keep entries newest first without changes to their initial IDs or links.
 :columns: id; title; status; traces as "Traces to"; traces_back as "Traced by"
 ```
 
+### TSK_0014 — Connect parsed component fingerprints to approval verification
+
+```{task} Connect parsed component fingerprints to approval verification
+---
+id: TSK_0014
+status: done
+traces: >-
+  SYS_EVOLUTION_0001, SWR_EVOLUTION_0003, COMP_EVOLUTION_0001, ADR_0009
+---
+
+Completed 2026-12-16. Updated `tools/air/code_fingerprint.py`,
+`tools/air/verify_approvals.py`, and `tools/air/handover_review.py` to calculate
+SHA-256 fingerprints for parsed components in Python, C, and C++ targets.
+Removed `_extract_line_slice` so tools do not select a line range automatically.
+Reported error messages when a Python, C, or C++ component is missing, has a
+different name, or identifies two or more items.
+
+Kept full-file SHA-256 fingerprints for non-code files (YAML, Markdown, shell,
+and CMake) and explicit `file` or `module` targets. Updated `SKILL.md`,
+`references/known-limitations.md`, `references/yaml-schema.md`,
+`COMP_EVOLUTION_0001`, `COMP_HANDOVER_0001`, `VER_EVOLUTION_0004`, and
+`VER_HANDOVER_0001`. Added `VER_EVOLUTION_0007` and end-to-end tests of Git
+hooks for Python, C, and C++ in
+`tests/evolution/test_component_approval_integration.py`.
+```
+
 ### TSK_0013 — Add a C and C++ parser for component fingerprints
 
 ```{task} Add a C and C++ parser for component fingerprints

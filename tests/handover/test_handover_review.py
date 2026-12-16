@@ -310,6 +310,29 @@ def _full_local_conformance_records() -> list[dict[str, Any]]:
     ]
 
 
+def _write_sample_repo_files(repo: Path) -> None:
+    """Create sample target files containing all cited C++ symbols."""
+    files = {
+        "CMakeLists.txt": "cmake v1\n",
+        "src/runtime/event_loop.cpp": (
+            "struct BoundedQueue { int cap; };\nvoid EventLoop::step() {}\n"
+        ),
+        "src/runtime/metrics.hpp": (
+            "struct g_runtime_metrics { int count; };\n"
+            "struct RuntimeMetrics { int count; };\n"
+        ),
+        "src/parser/json_frame.cpp": "bool parse_frame() { return true; }\n",
+        "src/storage/sqlite_store.cpp": "void SqliteStore::flush() {}\n",
+        "docs/architecture.md": "# Arch\n",
+        "docs/storage.md": "# Store\n",
+        ".agents/skills/shared-lint/SKILL.md": "# Skill\n",
+    }
+    for rel, content in files.items():
+        p = repo / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(content, encoding="utf-8")
+
+
 class HandoverReviewTests(unittest.TestCase):
     """Falsifiable unit tests for Phase 6, Phase 7, and Phase 8 handover."""
 
@@ -573,31 +596,7 @@ class HandoverReviewTests(unittest.TestCase):
         # Stale source code detected when --repo is provided
         with tempfile.TemporaryDirectory() as td:
             repo = Path(td)
-            (repo / "CMakeLists.txt").write_text("cmake v1\n", encoding="utf-8")
-            (repo / "src/runtime").mkdir(parents=True)
-            (repo / "src/runtime/event_loop.cpp").write_text(
-                "void step() {}\n", encoding="utf-8"
-            )
-            (repo / "src/runtime/metrics.hpp").write_text(
-                "struct Metrics {};\n", encoding="utf-8"
-            )
-            (repo / "src/parser").mkdir(parents=True)
-            (repo / "src/parser/json_frame.cpp").write_text(
-                "bool parse_frame() { return true; }\n", encoding="utf-8"
-            )
-            (repo / "src/storage").mkdir(parents=True)
-            (repo / "src/storage/sqlite_store.cpp").write_text(
-                "void flush() {}\n", encoding="utf-8"
-            )
-            (repo / "docs").mkdir(parents=True)
-            (repo / "docs/architecture.md").write_text(
-                "# Arch\n", encoding="utf-8"
-            )
-            (repo / "docs/storage.md").write_text("# Store\n", encoding="utf-8")
-            (repo / ".agents/skills/shared-lint").mkdir(parents=True)
-            (repo / ".agents/skills/shared-lint/SKILL.md").write_text(
-                "# Skill\n", encoding="utf-8"
-            )
+            _write_sample_repo_files(repo)
 
             stamped = copy.deepcopy(ready)
             stamp_review_hashes(stamped, repo)
@@ -852,15 +851,7 @@ class HandoverReviewTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as td:
             repo = Path(td)
-            for rel in (
-                "CMakeLists.txt",
-                "src/runtime/event_loop.cpp",
-                "src/runtime/metrics.hpp",
-                "src/parser/json_frame.cpp",
-            ):
-                p = repo / rel
-                p.parent.mkdir(parents=True, exist_ok=True)
-                p.write_text("// implemented\n", encoding="utf-8")
+            _write_sample_repo_files(repo)
 
             # 1) Full verified conformance
             updated, rep = verify_implementation_conformance(
@@ -1152,19 +1143,7 @@ class HandoverReviewTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
             repo = tmp / "repo"
-            for rel in (
-                "CMakeLists.txt",
-                "src/runtime/event_loop.cpp",
-                "src/runtime/metrics.hpp",
-                "src/parser/json_frame.cpp",
-                "src/storage/sqlite_store.cpp",
-                "docs/architecture.md",
-                "docs/storage.md",
-                ".agents/skills/shared-lint/SKILL.md",
-            ):
-                p = repo / rel
-                p.parent.mkdir(parents=True, exist_ok=True)
-                p.write_text("// sample\n", encoding="utf-8")
+            _write_sample_repo_files(repo)
 
             ready_path = tmp / "v1.0.yaml"
             approved_path = tmp / "v1.0-approved.yaml"
@@ -1592,15 +1571,7 @@ class HandoverReviewTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
             repo = tmp / "repo"
-            for rel in (
-                "CMakeLists.txt",
-                "src/runtime/event_loop.cpp",
-                "src/runtime/metrics.hpp",
-                "src/parser/json_frame.cpp",
-            ):
-                p = repo / rel
-                p.parent.mkdir(parents=True, exist_ok=True)
-                p.write_text("// ok\n", encoding="utf-8")
+            _write_sample_repo_files(repo)
 
             app_path = tmp / "approved.yaml"
             rec_path = tmp / "records.yaml"

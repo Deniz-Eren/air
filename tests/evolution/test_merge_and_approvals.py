@@ -1801,8 +1801,8 @@ class ApprovalHooksTests(unittest.TestCase):
                 )
                 bad_file.unlink()
 
-            # 2) Falsifiable line-range fingerprinting (symbol=None) + fix
-            #    --stamp-hashes + git rm --cached fix + review-level tamper
+            # 2) Falsifiable full-file non-code fingerprinting (lines display
+            #    only) + fix --stamp-hashes + git rm --cached + review tamper
             doc = _load_sample()
             doc["review_evolution"]["status"] = "idle"
             doc["review_evolution"]["expansion_requests"] = []
@@ -1865,24 +1865,13 @@ class ApprovalHooksTests(unittest.TestCase):
                 0,
             )
 
-            # Out-of-range edit (line 1) preserves line-range hash and passes!
+            # Non-code files keep full-file fingerprints (lines is display-only)
             fp_before = compute_source_fingerprint(
                 repo, "src/cfg.txt", lines="2-3", symbol=None
             )
-            (src / "cfg.txt").write_text(
-                "line1=UPDATED\nline2=alpha\nline3=beta\nline4=footer\n",
-                encoding="utf-8",
-            )
-            fp_out = compute_source_fingerprint(
-                repo, "src/cfg.txt", lines="2-3", symbol=None
-            )
-            self.assertEqual(fp_before, fp_out)
-            _git(repo, "add", "src/cfg.txt")
             self.assertEqual(
-                _git(
-                    repo, "commit", "--no-gpg-sign", "-m", "chore: edit line 1"
-                ).returncode,
-                0,
+                fp_before,
+                compute_source_fingerprint(repo, "src/cfg.txt"),
             )
 
             # Review-level tamper (project.commit_ref) -> pre-commit blocks!
@@ -1933,10 +1922,11 @@ class ApprovalHooksTests(unittest.TestCase):
                 )
             _git(repo, "reset", "--hard", pre_rt_sha)
 
-            # In-range edit (line 2) changes hash -> pre-commit blocks; fix
-            # --stamp-hashes invalidates decisions[0] AND stamps decisions[1]!
+            # Editing line 1 of non-code file (outside display lines="2-3")
+            # changes full-file hash -> pre-commit blocks; fix --stamp-hashes
+            # invalidates decisions[0] AND stamps decisions[1]!
             (src / "cfg.txt").write_text(
-                "line1=UPDATED\nline2=CHANGED\nline3=beta\nline4=footer\n",
+                "line1=UPDATED\nline2=alpha\nline3=beta\nline4=footer\n",
                 encoding="utf-8",
             )
             fp_in = compute_source_fingerprint(
@@ -1945,7 +1935,7 @@ class ApprovalHooksTests(unittest.TestCase):
             self.assertNotEqual(fp_before, fp_in)
             _git(repo, "add", "src/cfg.txt")
             c_in = _git(
-                repo, "commit", "--no-gpg-sign", "-m", "fix: edit line 2"
+                repo, "commit", "--no-gpg-sign", "-m", "fix: edit line 1"
             )
             self.assertNotEqual(c_in.returncode, 0)
             self.assertIn("STALE AIR APPROVAL", c_in.stderr)

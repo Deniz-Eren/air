@@ -183,15 +183,20 @@ component type, and `lines`:
   `namespace`, `class`, `struct`, `union`, `enum`, `function`, `method`,
   `template`, `typedef`, `using`, `define`, `constant`, `block`, `other`, and
   `null`. Earlier YAML files without `component_kind` stay valid.
-- **Single `lines` range:** Keep `lines` as one 1-based range (`N` or `N-M`)
-  where `1 <= start <= end`. Do not write comma-separated ranges in one `lines`
-  value. Add one separate evidence or target entry for each separate range.
-  `scripts/validate_review.py` checks that `1 <= start <= end` on every `lines`
-  field.
-- **Source fingerprint coverage:** `symbol` and `component_kind` define the
-  standard component identity contract across AIR reviews. For current
-  `tools/air/code_fingerprint.py` language support, see
-  [known-limitations.md](known-limitations.md).
+- **Single `lines` range (display only):** Keep `lines` as one 1-based range
+  (`N` or `N-M`) where `1 <= start <= end`. Do not write comma-separated ranges
+  in one `lines` value. Add one separate evidence or target entry for each
+  separate range. `scripts/validate_review.py` checks that `1 <= start <= end`
+  on every `lines` field. Approval verification does not select a line range
+  automatically for source fingerprints.
+- **Source fingerprint coverage:** `tools/air/code_fingerprint.py`,
+  `tools/air/verify_approvals.py`, and `tools/air/handover_review.py` calculate
+  SHA-256 fingerprints for parsed components in Python, C, and C++ targets. When
+  a Python, C, or C++ component is missing, has a different name, or identifies
+  two or more items, the tools show an error message. They do not select a line
+  range automatically. Non-code files (such as YAML, Markdown, shell, and CMake)
+  and explicit `file` or `module` targets keep full-file SHA-256 fingerprints.
+  See [known-limitations.md](known-limitations.md).
 
 ## Combine Multi-Reviewer YAML and Approval Hooks (`tools/air/`)
 
@@ -216,12 +221,16 @@ Examine target-repository Git hooks first with
 snippets with `--print-snippet` and add them manually:
 
 - **`pre-commit` (`verify_approvals.py pre-commit`):** Validates staged AIR YAML
-  and blocks commits when an approved YAML item or cited source file, class,
-  function, or line range changed.
+  and blocks commits when an approved YAML item, a cited Python, C, or C++
+  component, or a non-code file changed. It also blocks commits when a Python,
+  C, or C++ component is missing, has a different name, or identifies two or
+  more items.
 - **`fix` (`verify_approvals.py fix`):** Sets stale items to `needs_reapproval`
   (`approval_status: pending`, `approved_in_version: null`) and removes stale
   `approvals[]` and `comments[]`. Pass `--stamp-hashes` to write current
-  `content_sha256` and `item_sha256` digests before approval commits.
+  `content_sha256` and `item_sha256` digests before approval commits. When a
+  Python, C, or C++ component is missing, has a different name, or identifies
+  two or more items, `--stamp-hashes` shows an error. It stops with status `1`.
 - **`post-commit` (`verify_approvals.py post-commit`):** Verifies a valid GPG or
   SSH signature whose signer email matches `reviewer.email` only when a commit
   adds newly approved items. Unsigned or mismatched approval commits roll back

@@ -17,7 +17,10 @@ The `tools/air/evolve_review.py`, `tools/air/code_fingerprint.py`,
 `tools/air/verify_approvals.py`, and `tools/air/install_target_hooks.py` modules
 build {need}`ARC_EVOLUTION_0001`. They freeze reviews, export handover packages,
 run answer-preserving regeneration with change reports, and merge multi-reviewer
-YAML files. They also verify cryptographic signatures on newly approved items,
-parse source components for SHA-256 fingerprints, and invalidate stale approvals
-with `fix`.
+YAML files. They verify cryptographic signatures on newly approved items and
+invalidate stale approvals with `fix`. They calculate SHA-256 fingerprints for
+parsed components in Python, C, and C++ targets. When a component is missing,
+has a different name, or identifies two or more items, they show an error
+message. They do not select a line range automatically, and they keep full-file
+fingerprints for non-code files.
 ```

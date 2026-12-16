@@ -35,7 +35,9 @@ if str(REPO_ROOT / "tools" / "air") not in sys.path:
     sys.path.insert(0, str(REPO_ROOT / "tools" / "air"))
 
 from code_fingerprint import (
+    ComponentParseError,
     compute_review_body_sha256,
+    compute_source_fingerprint,
     get_git_user_identity,
     stamp_review_hashes,
 )
@@ -958,7 +960,7 @@ def approve_review_document(
     if stamp_hashes:
         if repo_root is None:
             raise ValueError("--stamp-hashes requires --repo <target>.")
-        stamp_review_hashes(approved, repo_root)
+        stamp_review_hashes(approved, repo_root, strict_components=True)
 
     integrity = approved["review"].setdefault(
         "integrity", {"content_sha256": None, "generator_mode": "single_agent"}
@@ -1818,6 +1820,19 @@ def _validate_record_shape(
                 "required."
             )
             return None
+        for opt_field in (
+            "symbol",
+            "component_kind",
+            "lines",
+            "content_sha256",
+        ):
+            opt_val = entry.get(opt_field)
+            if opt_val is not None and not isinstance(opt_val, str):
+                errors.append(
+                    f"conformance_records[{idx}].evidence[{eidx}].{opt_field} "
+                    "must be a string or null."
+                )
+                return None
     if not isinstance(notes, str):
         errors.append(f"conformance_records[{idx}].notes must be a string.")
         return None
@@ -1974,6 +1989,28 @@ def verify_implementation_conformance(
                         f"Evidence path '{ev['path']}' for '{did}' does not "
                         f"refer to an existing file in {resolved_repo}."
                     )
+                else:
+                    try:
+                        digest = compute_source_fingerprint(
+                            resolved_repo,
+                            ev["path"],
+                            lines=ev.get("lines"),
+                            symbol=ev.get("symbol"),
+                            component_kind=ev.get("component_kind"),
+                            strict_components=True,
+                        )
+                    except ComponentParseError as exc:
+                        errors.append(
+                            f"Evidence component error for '{did}': {exc}"
+                        )
+                    else:
+                        rec_sha = ev.get("content_sha256")
+                        if rec_sha is not None and digest != rec_sha:
+                            errors.append(
+                                f"Evidence fingerprint mismatch for '{did}' "
+                                f"at '{ev['path']}': recorded content_sha256 "
+                                "does not match current source."
+                            )
         records_by_id[did] = rec
         clean_records.append(rec)
 

@@ -48,8 +48,8 @@ conflict detection and output validation for {need}`SWR_EVOLUTION_0003`.
 
 `ApprovalHooksTests` in `tests/evolution/test_merge_and_approvals.py` runs real
 Git repositories with SSH signatures and `tools/air/verify_approvals.py`. It
-verifies conditional signatures, signer email matches, symbol and line-range
-hash invalidation, and `fix` removal for {need}`SWR_EVOLUTION_0003`.
+verifies conditional signatures, signer email matches, parsed component and
+full-file hash invalidation, and `fix` removal for {need}`SWR_EVOLUTION_0003`.
 `InstallTargetHooksTests` in `tests/evolution/test_install_target_hooks.py`
 verifies `core.hooksPath` checks, symbolic link safety, local hook protection,
 hooks that start `scripts/air-python`, `--detect`, and `--print-snippet`.
@@ -86,4 +86,23 @@ fingerprints for C and C++ functions, methods, `class`, `struct`, `union`,
 `enum`, `namespace`, `template`, `typedef`, `using`, and `#define` items. They
 also examine comments, string literals, `#ifdef` sections, error paths, and kept
 approvals after line changes in C and C++ files.
+```
+
+```{ver} Verify component fingerprint integration in approval and handover tools
+:id: VER_EVOLUTION_0007
+:status: active
+:tags: e2e
+:verifies: SYS_EVOLUTION_0001, SWR_EVOLUTION_0003
+
+`ComponentFingerprintPolicyTests`, `HandoverComponentFingerprintTests`, and
+`MultiLanguageHookIntegrationTests` in
+`tests/evolution/test_component_approval_integration.py` verify
+`tools/air/code_fingerprint.py`, `tools/air/verify_approvals.py`, and
+`tools/air/handover_review.py` for {need}`SYS_EVOLUTION_0001` and
+{need}`SWR_EVOLUTION_0003`. They test error messages when Python, C, or C++
+components are missing, have a different name, or identify two or more items.
+They confirm that tools do not select a line range automatically and keep
+full-file fingerprints for YAML, Markdown, shell, and CMake files. They also run
+end-to-end tests of Git hooks that keep approvals active across Python, C, and
+C++ line changes.
 ```

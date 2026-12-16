@@ -44,15 +44,20 @@ item.
   wrap lines at 80 columns so `diff` shows only human changes. Validate every
   exported file with `scripts/validate_review.py` (which parses with PyYAML).
 
-## 4. Source-Code Symbol Fingerprints Across Languages
+## 4. Source-Code Component Fingerprints Across Languages
 
-- **Limitation:** `tools/air/code_fingerprint.py` parses Python components with
-  the Python `ast` module. It parses C and C++ components with `tree-sitter`
-  (`tree-sitter-c` and `tree-sitter-cpp`). For other languages, it uses explicit
-  line ranges or full-file SHA-256 hashes.
-- **Mitigation:** Record accurate `lines` ranges next to `symbol` and
-  `component_kind` in evidence items and walkthrough targets. Source hashes then
-  stay the same across all languages.
+- **Limitation:** `tools/air/code_fingerprint.py`,
+  `tools/air/verify_approvals.py`, and `tools/air/handover_review.py` calculate
+  parsed component fingerprints for Python (`ast`), C, and C++ (`tree-sitter`,
+  `tree-sitter-c`, and `tree-sitter-cpp`). When a Python, C, or C++ component is
+  missing, has a different name, or identifies two or more items, the tools show
+  an error message. They do not select a line range automatically. For non-code
+  files (such as YAML, Markdown, shell, and CMake) and other languages, the
+  tools keep full-file SHA-256 fingerprints (`lines` is for display only).
+- **Mitigation:** Record full `symbol` names and optional `component_kind`
+  values for Python, C, and C++ targets (or set `component_kind: file` or
+  `module` for whole-file targets). Use accurate 1-based `lines` values for
+  display across all file types.
 
 ## 5. Cryptographic Approval Signatures and Hook Environment
 

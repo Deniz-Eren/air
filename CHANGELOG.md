@@ -153,6 +153,18 @@ Changelog](https://keepachangelog.com).
 
 ### Changed
 
+- Updated `tools/air/code_fingerprint.py`, `tools/air/verify_approvals.py`, and
+  `tools/air/handover_review.py` to calculate SHA-256 fingerprints for parsed
+  components in Python, C, and C++ targets. Removed automatic line-range
+  selection (`_extract_line_slice`). Reported explicit error messages when a
+  Python, C, or C++ component is missing, has a different name, or identifies
+  two or more items. Kept full-file SHA-256 fingerprints for non-code files
+  (YAML, Markdown, shell, and CMake) and explicit `file` or `module` targets.
+  Updated `SKILL.md`, `references/known-limitations.md`,
+  `references/yaml-schema.md`, `COMP_EVOLUTION_0001`, `COMP_HANDOVER_0001`,
+  `VER_EVOLUTION_0004`, and `VER_HANDOVER_0001`. Added `VER_EVOLUTION_0007` and
+  end-to-end tests of Git hooks in
+  `tests/evolution/test_component_approval_integration.py`.
 - Updated `tools/air/handover_review.py` (`report`, `preflight`, and `verify`)
   to format Markdown lines to 80 columns with greedy prose packing. Added an
   optional `--orphan` flag for MyST `orphan: true` frontmatter. Recorded Sphinx

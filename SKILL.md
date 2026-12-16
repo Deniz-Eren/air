@@ -231,11 +231,12 @@ add newly approved items (`git commit -S`) with a key whose email matches
 columns) with `tools/air/handover_review.py report`. Add `--orphan` to write
 MyST `orphan: true` frontmatter for Sphinx targets.
 
-When an approved YAML item or cited source file, symbol, or line range changes
-later, the target `pre-commit` hook blocks the commit. Run
-`tools/air/verify_approvals.py fix --repo "<target>"` to set affected items to
-`needs_reapproval` and remove stale `approvals` and `comments`. Then stage the
-updated YAML.
+When an approved YAML item, a cited code component, or a non-code file changes
+later, the target `pre-commit` hook blocks the commit. It also blocks commits
+when a Python, C, or C++ component is missing, has a new name, or identifies two
+or more items. Run `tools/air/verify_approvals.py fix --repo "<target>"` to set
+affected items to `needs_reapproval` and remove stale `approvals` and
+`comments`. Then stage the updated YAML.
 
 ### Phase 7: Refactoring Handover
 

@@ -21,27 +21,6 @@ normative model through `:traces:`.
 :columns: id; title; status; traces as "Traces to"; traces_back as "Traced by"
 ```
 
-### TSK_0014 — Connect parsed component fingerprints to approval verification
-
-```{task} Connect parsed component fingerprints to approval verification
----
-id: TSK_0014
-status: open
-traces: >-
-  SYS_EVOLUTION_0001, SWR_EVOLUTION_0003, COMP_EVOLUTION_0001, ADR_0009
----
-
-Update `code_fingerprint.py`, `verify_approvals.py`, and `handover_review.py` in
-`tools/air/` to calculate component fingerprints for Python, C, and C++ targets.
-When a component is missing, has a different name, or identifies two or more
-items, show an error message. Do not select a line range automatically. Keep
-full-file fingerprints for non-code files (for example, YAML, Markdown, shell,
-and CMake). Update `references/known-limitations.md`,
-`references/yaml-schema.md`, and component verification documents. Add
-end-to-end hook tests to make sure line changes in Python, C, or C++ files keep
-other approvals active.
-```
-
 ### TSK_0015 — Add checks for repository evidence and browser-compatible files
 
 ```{task} Add checks for repository evidence and browser-compatible files

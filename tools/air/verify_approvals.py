@@ -32,6 +32,7 @@ if str(REPO_ROOT / "tools" / "air") not in sys.path:
     sys.path.insert(0, str(REPO_ROOT / "tools" / "air"))
 
 from code_fingerprint import (
+    ComponentParseError,
     compute_annotation_sha256,
     compute_decision_sha256,
     compute_review_body_sha256,
@@ -465,43 +466,52 @@ def _source_changed(
     curr_text = _read_current_source(
         repo_root, rel_path, staged=staged, changed_files=changed_files
     )
-    curr_fp = (
-        compute_source_fingerprint(
-            repo_root,
-            rel_path,
-            lines=lines,
-            symbol=symbol,
-            component_kind=component_kind,
-            source_text=curr_text,
-        )
-        if curr_text is not None
-        else None
-    )
+    if curr_text is not None:
+        try:
+            curr_fp = compute_source_fingerprint(
+                repo_root,
+                rel_path,
+                lines=lines,
+                symbol=symbol,
+                component_kind=component_kind,
+                source_text=curr_text,
+                strict_components=True,
+            )
+        except ComponentParseError as exc:
+            return str(exc)
+    else:
+        curr_fp = None
+
     if recorded_sha is not None:
         if curr_fp is None:
             return f"cited source '{rel_path}' is missing"
         if curr_fp != recorded_sha:
-            target = f"{rel_path}:{symbol or lines or 'file'}"
+            target = f"{rel_path}:{symbol or 'file'}"
             return f"cited source '{target}' changed"
         return None
 
     if rel_path not in changed_files or not _has_head(repo_root):
         return None
     head_text = read_git_blob(repo_root, f"HEAD:{rel_path}")
-    head_fp = (
-        compute_source_fingerprint(
-            repo_root,
-            rel_path,
-            lines=lines,
-            symbol=symbol,
-            component_kind=component_kind,
-            source_text=head_text,
-        )
-        if head_text is not None
-        else None
-    )
+    if curr_fp is None and head_text is not None:
+        return f"cited source '{rel_path}' is missing"
+    if head_text is not None:
+        try:
+            head_fp = compute_source_fingerprint(
+                repo_root,
+                rel_path,
+                lines=lines,
+                symbol=symbol,
+                component_kind=component_kind,
+                source_text=head_text,
+                strict_components=True,
+            )
+        except ComponentParseError:
+            head_fp = None
+    else:
+        head_fp = None
     if curr_fp != head_fp:
-        target = f"{rel_path}:{symbol or lines or 'file'}"
+        target = f"{rel_path}:{symbol or 'file'}"
         return f"cited source '{target}' changed since HEAD"
     return None
 
@@ -1159,6 +1169,7 @@ def _cmd_fix(
     staged_changed = _changed_files_set(repo_root, staged=True)
     work_changed = _changed_files_set(repo_root, staged=False)
     total_invalidated = 0
+    had_component_error = False
     for rel in air_files:
         full_path = repo_root / rel
         if not full_path.is_file():
@@ -1232,8 +1243,9 @@ def _cmd_fix(
             )
         stale = list(stale_by_key.values())
         modified = False
+        inv_count = 0
         if stale:
-            total_invalidated += invalidate_stale_in_doc(
+            inv_count = invalidate_stale_in_doc(
                 repo_root,
                 rel,
                 data,
@@ -1243,7 +1255,17 @@ def _cmd_fix(
             )
             modified = True
         if stamp_hashes:
-            stamp_review_hashes(data, repo_root, use_index=False)
+            try:
+                stamp_review_hashes(
+                    data, repo_root, use_index=False, strict_components=True
+                )
+            except ComponentParseError as exc:
+                print(
+                    f"AIR COMPONENT FINGERPRINT ERROR: {rel}: {exc}",
+                    file=sys.stderr,
+                )
+                had_component_error = True
+                continue
             existing_int = data["review"].get("integrity")
             has_seal = (
                 isinstance(existing_int, dict)
@@ -1258,10 +1280,11 @@ def _cmd_fix(
             modified = True
         if modified:
             write_yaml(full_path, data)
+            total_invalidated += inv_count
             print(f"UPDATED: {rel}")
 
     print(f"INVALIDATED: {total_invalidated} stale approval(s)")
-    return 0
+    return 1 if had_component_error else 0
 
 
 def _in_git_operation(repo_root: Path) -> bool:
