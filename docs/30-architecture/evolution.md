@@ -10,7 +10,7 @@ status: active
 satisfies: >-
   SYS_EVOLUTION_0001, SWR_EVOLUTION_0001, SWR_EVOLUTION_0002,
   SWR_EVOLUTION_0003
-traces: ADR_0004, ADR_0008, ADR_0009
+traces: ADR_0004, ADR_0008, ADR_0009, ADR_0011
 ---
 
 This subsystem coordinates expansion requests, on-demand code drill-downs,

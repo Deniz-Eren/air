@@ -21,6 +21,21 @@ Changelog](https://keepachangelog.com).
 
 ### Added
 
+- Added `ADR_0011` for a parsed component fingerprint design in Python (`ast`)
+  and C and C++ (`tree-sitter`, `tree-sitter-c`, and `tree-sitter-cpp`). That
+  design keeps approvals for unchanged components in the same file active when
+  one component changes. Added compatible `$defs.symbol_name` and
+  `$defs.component_kind` (`file`, `module`, `namespace`, `class`, `struct`,
+  `union`, `enum`, `function`, `method`, `template`, `typedef`, `using`,
+  `define`, `constant`, `block`, `other`, and `null`) to
+  `assets/schemas/air-review.schema.json`. Validated single 1-based `lines`
+  ranges (`1 <= start <= end`) across all evidence, code target, and annotation
+  entries in `scripts/validate_review.py` and `assets/templates/app/state.js`.
+  Recorded `tree-sitter` dependencies in `requirements.txt` and
+  `docs/THIRD-PARTY-NOTICES.md`, updated `references/yaml-schema.md` and
+  `references/questionnaire-design.md`, and added tests in
+  `tests/schema/test_validate_review.py` and `tests/app/test_html_app.py`
+  (`VER_SCHEMA_0002`, `VER_APP_0006`).
 - Added kept `FileSystemFileHandle` output in `assets/templates/app/app.js` and
   a top-bar `Save` button (`Ctrl+S`) in `assets/templates/app/index.html`. Kept
   selected handles after the application writes a file or opens one with

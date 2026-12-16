@@ -11,7 +11,7 @@ refines: ARC_SCHEMA_0001, ICD_SCHEMA_0001
 satisfies: >-
   SWR_CORE_0004, SWR_SCHEMA_0001, SWR_SCHEMA_0002, SWR_SCHEMA_0004,
   SWR_EVOLUTION_0002
-traces: ADR_0004, ADR_0006, ADR_0008, ADR_0009, ADR_0010
+traces: ADR_0004, ADR_0006, ADR_0008, ADR_0009, ADR_0010, ADR_0011
 ---
 
 `scripts/validate_review.py` validates AIR Review YAML files against

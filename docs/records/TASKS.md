@@ -21,31 +21,6 @@ normative model through `:traces:`.
 :columns: id; title; status; traces as "Traces to"; traces_back as "Traced by"
 ```
 
-### TSK_0011 — Write parsed fingerprint model and schema rules for components
-
-```{task} Write parsed fingerprint model and schema rules for components
----
-id: TSK_0011
-status: open
-traces: >-
-  SYS_SCHEMA_0001, SWR_SCHEMA_0004, SYS_EVOLUTION_0001, SWR_EVOLUTION_0003,
-  ADR_0009
----
-
-Write an ADR that replaces line-number fingerprints with parsed component
-fingerprints for Python, C, and C++. Changes to one component must keep
-approvals for other components in the same file active. Record standard
-component identity in `assets/schemas/air-review.schema.json` that stays
-compatible with previous files. Include full symbol names and optional component
-types for functions, methods, classes, `struct`, `union`, `enum`, `namespace`,
-`typedef`, and `#define` items.
-
-Keep `lines` as one range (`N` or `N-M`). Record that rule in
-`references/yaml-schema.md` and `references/questionnaire-design.md`. Validate
-that `start <= end` in `scripts/validate_review.py`. Select the C and C++ parser
-dependency for `requirements.txt` and `docs/THIRD-PARTY-NOTICES.md`.
-```
-
 ### TSK_0012 — Add a Python AST parser for component fingerprints
 
 ```{task} Add a Python AST parser for component fingerprints

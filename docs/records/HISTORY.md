@@ -20,6 +20,32 @@ Keep entries newest first without changes to their initial IDs or links.
 :columns: id; title; status; traces as "Traces to"; traces_back as "Traced by"
 ```
 
+### TSK_0011 — Write parsed fingerprint model and schema rules for components
+
+```{task} Write parsed fingerprint model and schema rules for components
+---
+id: TSK_0011
+status: done
+traces: >-
+  SYS_SCHEMA_0001, SWR_SCHEMA_0004, SYS_EVOLUTION_0001, SWR_EVOLUTION_0003,
+  ADR_0009
+---
+
+Completed 2026-12-16. Wrote `ADR_0011` for parsed component fingerprints in
+Python (`ast`) and C and C++ (`tree-sitter`, `tree-sitter-c`, and
+`tree-sitter-cpp`). Updated `assets/schemas/air-review.schema.json` with
+`$defs.symbol_name`, `$defs.component_kind`, `evidence.component_kind`,
+`code_annotation.component_kind`, extended `code_target.kind`, and 1-based
+single-range `lines` rules. Updated `scripts/validate_review.py` and
+`assets/templates/app/state.js` to validate `1 <= start <= end` across all
+evidence, code target, and annotation entries. Recorded `tree-sitter`,
+`tree-sitter-c`, and `tree-sitter-cpp` in `requirements.txt` and
+`docs/THIRD-PARTY-NOTICES.md`. Updated `references/yaml-schema.md`,
+`references/questionnaire-design.md`, and `docs/60-verification/schema.md`, and
+added tests in `tests/schema/test_validate_review.py` and
+`tests/app/test_html_app.py`.
+```
+
 ### TSK_0019 — Keep selected YAML file to export in the HTML application
 
 ```{task} Keep selected YAML file to export in the HTML application

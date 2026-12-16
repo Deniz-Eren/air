@@ -49,7 +49,7 @@ must tell what the YAML files hold and name the `air` skill.
 :id: SWR_SCHEMA_0004
 :status: active
 :derives: SYS_SCHEMA_0001
-:traces: ADR_0009
+:traces: ADR_0009, ADR_0011
 
 AIR must record `{ name, email }` on every entry in `review.approvals[]` for
 {need}`SYS_SCHEMA_0001`. It must also record `{ name, email }` in per-item

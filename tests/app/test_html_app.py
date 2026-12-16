@@ -1364,25 +1364,30 @@ class ClientJsRuntimeTests(unittest.TestCase):
             const model = input.model;
             const alice = { name: "Alice Lead", email: "alice@example.com" };
 
-            // Invalid line range must be rejected.
-            let badLinesErr = "";
-            try {
-              AirState.createDrillDownRequest(
-                model,
-                {
-                  title: "Bad lines",
-                  description: "Should fail",
-                  drill_down_mode: "line_by_line",
-                  code_targets: [{ path: "src/a.cpp", lines: "abc" }],
-                },
-                alice,
-                "2026-12-14T09:00:00Z"
-              );
-            } catch (e) {
-              badLinesErr = e.message;
+            // Invalid line ranges (format, zero, multi-range, start > end)
+            // must be rejected.
+            const badLinesErrs = [];
+            for (const badLines of ["abc", "0", 0, "1-5,10-15", "45-10"]) {
+              try {
+                AirState.createDrillDownRequest(
+                  model,
+                  {
+                    title: "Bad lines",
+                    description: "Should fail",
+                    drill_down_mode: "line_by_line",
+                    code_targets: [{ path: "src/a.cpp", lines: badLines }],
+                  },
+                  alice,
+                  "2026-12-14T09:00:00Z"
+                );
+                badLinesErrs.push("DID_NOT_THROW:" + String(badLines));
+              } catch (e) {
+                badLinesErrs.push(e.message);
+              }
             }
 
-            // Record valid drill_down_code request.
+            // Record valid drill_down_code request with C++ struct/method kind
+            // and whitespace-only lines normalized to null.
             const req = AirState.createDrillDownRequest(
               model,
               {
@@ -1399,6 +1404,12 @@ class ClientJsRuntimeTests(unittest.TestCase):
                     symbol: "SqliteStore::flush",
                     lines: "91-110",
                     kind: "method",
+                  },
+                  {
+                    path: "src/storage/sqlite_store.hpp",
+                    symbol: "storage::RetryPolicy",
+                    lines: "   ",
+                    kind: "struct",
                   },
                 ],
               },
@@ -1460,13 +1471,19 @@ class ClientJsRuntimeTests(unittest.TestCase):
             const manifest = AirState.buildHandoverManifest(model);
             const exported = AirState.exportYaml(model);
             console.log(JSON.stringify({
-              badLinesErr, req, frozenErrors, metrics, manifest, exported
+              badLinesErrs, req, frozenErrors, metrics, manifest, exported
             }));
             """,
             {"model": model},
         )
 
-        self.assertIn("Invalid line range", res["badLinesErr"])
+        self.assertEqual(len(res["badLinesErrs"]), 5)
+        for msg in res["badLinesErrs"]:
+            self.assertIn("Invalid line range", msg)
+        self.assertEqual(
+            res["req"]["target"]["code_targets"][1]["kind"], "struct"
+        )
+        self.assertIsNone(res["req"]["target"]["code_targets"][1]["lines"])
         self.assertEqual(res["req"]["id"], "AIR-EXP-003")
         self.assertEqual(res["req"]["type"], "drill_down_code")
         self.assertEqual(
@@ -3846,6 +3863,289 @@ class ClientJsRuntimeTests(unittest.TestCase):
         self.assertEqual(res["fetchCountAfterRepeat"], 0)
         self.assertEqual(res["fetchCountWhileInflight"], 1)
         self.assertEqual(res["fetchCountAfterRelease"], 2)
+
+    def test_app_js_evidence_component_kind_pill_and_drilldown_modal(
+        self,
+    ) -> None:
+        model = yaml.safe_load(SAMPLE_YAML.read_text(encoding="utf-8"))
+        dec0 = model["decisions"][0]
+        dec0["evidence"] = [
+            {
+                "path": "src/net/packet.hpp",
+                "lines": "10-25",
+                "symbol": "net::Packet",
+                "component_kind": "struct",
+                "kind": "source",
+                "summary": "Packet header layout.",
+            },
+            {
+                "path": "src/core/event_loop.cpp",
+                "lines": "84-119",
+                "symbol": "EventLoop::step",
+                "kind": "source",
+                "summary": "Single-threaded event step.",
+            },
+            {
+                "path": "CMakeLists.txt",
+                "lines": "1-48",
+                "symbol": None,
+                "kind": "build",
+                "summary": "Top-level CMake definition.",
+            },
+        ]
+        review_yaml = yaml.safe_dump(model, sort_keys=False)
+
+        res = _run_node(
+            """
+            const fs = require("fs");
+            const vm = require("vm");
+            const AirYaml = require("./assets/templates/app/yaml-codec.js");
+            const AirMermaid = require(
+              "./assets/templates/app/mermaid-offline.js"
+            );
+            const AirState = require("./assets/templates/app/state.js");
+            const indexHtml = fs.readFileSync(
+              "./assets/templates/app/index.html",
+              "utf8"
+            );
+            const appJs = fs.readFileSync(
+              "./assets/templates/app/app.js",
+              "utf8"
+            );
+            const input = JSON.parse(fs.readFileSync(0, "utf8"));
+
+            function parseTags(html) {
+              const out = [];
+              const re = /<([a-zA-Z][a-zA-Z0-9-]*)([^>]*)>/g;
+              let m;
+              while ((m = re.exec(html)) !== null) {
+                const tag = m[1].toLowerCase();
+                const rawAttrs = m[2];
+                const attrs = {};
+                const attrRe = /([a-zA-Z0-9_-]+)(?:="([^"]*)")?/g;
+                let am;
+                while ((am = attrRe.exec(rawAttrs)) !== null) {
+                  attrs[am[1]] = am[2] !== undefined ? am[2] : "";
+                }
+                out.push({ tag, attrs });
+              }
+              return out;
+            }
+
+            function makeEl(tag, attrs) {
+              const listeners = {};
+              const dataset = {};
+              for (const [k, v] of Object.entries(attrs || {})) {
+                if (k.startsWith("data-")) {
+                  const camel = k
+                    .slice(5)
+                    .replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+                  dataset[camel] = v;
+                }
+              }
+              let innerHtmlVal = "";
+              let parsedChildren = [];
+              const el = {
+                tagName: tag.toUpperCase(),
+                id: (attrs && attrs.id) || "",
+                hidden: Boolean(attrs && Object.hasOwn(attrs, "hidden")),
+                textContent: "",
+                value: (attrs && attrs.value) || "",
+                dataset,
+                attrs: Object.assign({}, attrs),
+                className: (attrs && attrs.class) || "",
+                classList: {
+                  toggle() {},
+                  contains() { return false; },
+                },
+                get innerHTML() {
+                  return innerHtmlVal;
+                },
+                set innerHTML(v) {
+                  innerHtmlVal = String(v || "");
+                  parsedChildren = parseTags(innerHtmlVal).map((t) => {
+                    const child = makeEl(t.tag, t.attrs);
+                    if (child.id) {
+                      elements[child.id] = child;
+                    }
+                    return child;
+                  });
+                },
+                setAttribute(k, v) {
+                  el.attrs[k] = String(v);
+                },
+                addEventListener(type, fn) {
+                  if (!listeners[type]) listeners[type] = [];
+                  listeners[type].push(fn);
+                },
+                click() {
+                  for (const fn of listeners.click || []) {
+                    fn({ target: el, preventDefault() {} });
+                  }
+                },
+                querySelectorAll(sel) {
+                  const m = /^\\[data-([a-z0-9-]+)\\]$/.exec(sel);
+                  if (m) {
+                    const key = "data-" + m[1];
+                    return parsedChildren.filter((c) =>
+                      Object.hasOwn(c.attrs, key)
+                    );
+                  }
+                  return [];
+                },
+                querySelector() {
+                  return null;
+                },
+                insertAdjacentHTML() {},
+              };
+              return el;
+            }
+
+            const elements = {};
+            for (const t of parseTags(indexHtml)) {
+              if (t.attrs.id) {
+                elements[t.attrs.id] = makeEl(t.tag, t.attrs);
+              }
+            }
+            const docListeners = {};
+            const doc = {
+              title: "",
+              getElementById(id) {
+                return elements[id] || null;
+              },
+              querySelectorAll() { return []; },
+              addEventListener(type, fn) {
+                if (!docListeners[type]) docListeners[type] = [];
+                docListeners[type].push(fn);
+              },
+              createElement(tag) { return makeEl(tag, {}); },
+            };
+            const store = new Map();
+            const ctx = {
+              window: null,
+              document: doc,
+              addEventListener() {},
+              scrollTo() {},
+              localStorage: {
+                getItem(k) { return store.has(k) ? store.get(k) : null; },
+                setItem(k, v) { store.set(k, String(v)); },
+                removeItem(k) { store.delete(k); },
+              },
+              location: { protocol: "file:", href: "file:///build/air/" },
+              AirYaml,
+              AirMermaid,
+              AirState,
+              AIR_BOOTSTRAP: {
+                reviewYaml: input.reviewYaml,
+                sourceFilename: "review.yaml",
+                defaultReviewer: {
+                  name: "Alice",
+                  email: "alice@example.com",
+                },
+              },
+              console,
+              setTimeout() { return 1; },
+              clearTimeout() {},
+              encodeURIComponent,
+              decodeURIComponent,
+              JSON,
+              Date,
+              Array,
+              Object,
+              Map,
+              Set,
+              String,
+              Number,
+              Boolean,
+              Math,
+              RegExp,
+              Error,
+              Promise,
+            };
+            ctx.window = ctx;
+            ctx.globalThis = ctx;
+            vm.runInNewContext(appJs, ctx);
+            for (const fn of docListeners.DOMContentLoaded || []) fn();
+
+            // Click first decision button to render its evidence items.
+            const decBtns = elements["domain-tree"].querySelectorAll(
+              "[data-decision-id]"
+            );
+            const decBtn = decBtns.find(
+              (b) => b.dataset.decisionId === input.decisionId
+            );
+            decBtn.click();
+
+            const mainHtml = elements["main-content"].innerHTML;
+            const evBtns = elements["main-content"].querySelectorAll(
+              "[data-drilldown-ev]"
+            );
+            const payloads = evBtns.map((b) =>
+              JSON.parse(decodeURIComponent(b.dataset.drilldownEv))
+            );
+
+            function inspectModalForBtn(btn) {
+              btn.click();
+              const mHtml = elements["modal-body"].innerHTML;
+              const selMatch =
+                /<select class="ct-kind">([\\s\\S]*?)<\\/select>/.exec(mHtml);
+              const optsHtml = selMatch ? selMatch[1] : "";
+              const optRe = /<option value="([^"]*)"([^>]*)>/g;
+              const values = [];
+              let selected = null;
+              let om;
+              while ((om = optRe.exec(optsHtml)) !== null) {
+                values.push(om[1]);
+                if (/\\bselected\\b/.test(om[2])) {
+                  selected = om[1];
+                }
+              }
+              return { values, selected };
+            }
+
+            const modals = evBtns.slice(0, 3).map(inspectModalForBtn);
+            console.log(
+              JSON.stringify({
+                mainHtml,
+                payloads: payloads.slice(0, 3),
+                modals,
+              })
+            );
+            """,
+            {"reviewYaml": review_yaml, "decisionId": dec0["id"]},
+        )
+
+        self.assertIn(
+            '<span class="pill pill-muted">struct</span>', res["mainHtml"]
+        )
+        self.assertEqual(res["mainHtml"].count('pill-muted">struct<'), 1)
+        self.assertEqual(res["payloads"][0]["component_kind"], "struct")
+        self.assertEqual(res["payloads"][1]["component_kind"], "")
+        self.assertEqual(res["payloads"][2]["component_kind"], "")
+
+        expected_kinds = [
+            "",
+            "file",
+            "module",
+            "namespace",
+            "class",
+            "struct",
+            "union",
+            "enum",
+            "function",
+            "method",
+            "template",
+            "typedef",
+            "using",
+            "define",
+            "constant",
+            "block",
+            "other",
+        ]
+        self.assertEqual(res["modals"][0]["values"], expected_kinds)
+        self.assertEqual(res["modals"][0]["selected"], "struct")
+        self.assertEqual(res["modals"][1]["selected"], "function")
+        self.assertEqual(res["modals"][2]["selected"], "file")
 
 
 if __name__ == "__main__":

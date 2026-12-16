@@ -45,6 +45,8 @@ ISO_DATETIME_RE = re.compile(
     r"(?:\.[0-9]+)?(?:[Zz]|[+-][0-9]{2}:[0-9]{2})$"
 )
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+LINE_RANGE_RE = re.compile(r"^[1-9][0-9]*(-[1-9][0-9]*)?$")
+SYMBOL_NAME_RE = re.compile(r"^\S(?:[^\r\n]*\S)?$")
 
 
 @dataclass(frozen=True)
@@ -83,6 +85,68 @@ def _check_datetime_field(
                 f"Invalid ISO-8601 date-time string '{value}'.",
             )
         )
+
+
+def _check_line_range(
+    value: Any, location: str, findings: list[ValidationFinding]
+) -> None:
+    if value is None:
+        return
+    if not isinstance(value, str) or not LINE_RANGE_RE.fullmatch(value):
+        findings.append(
+            ValidationFinding(
+                location,
+                "invalid_line_range",
+                (
+                    f"Invalid line range '{value}'; use one 1-based range "
+                    "'N' or 'N-M'."
+                ),
+            )
+        )
+        return
+    parts = value.split("-")
+    start = int(parts[0])
+    end = int(parts[1]) if len(parts) == 2 else start
+    if end < start:
+        findings.append(
+            ValidationFinding(
+                location,
+                "invalid_line_range",
+                (
+                    f"Line range '{value}' has start ({start}) > end ({end}); "
+                    "start must be <= end."
+                ),
+            )
+        )
+
+
+def _check_symbol_field(
+    value: Any, location: str, findings: list[ValidationFinding]
+) -> None:
+    if value is None:
+        return
+    if not isinstance(value, str) or not SYMBOL_NAME_RE.fullmatch(value):
+        findings.append(
+            ValidationFinding(
+                location,
+                "invalid_symbol",
+                (
+                    f"Symbol '{value}' must be non-blank single-line text "
+                    "without leading or trailing whitespace."
+                ),
+            )
+        )
+
+
+def _check_evidence_list(
+    entries: list[dict[str, Any]],
+    loc: str,
+    findings: list[ValidationFinding],
+) -> None:
+    for eidx, ev in enumerate(entries):
+        eloc = f"{loc}[{eidx}]"
+        _check_line_range(ev.get("lines"), f"{eloc}.lines", findings)
+        _check_symbol_field(ev.get("symbol"), f"{eloc}.symbol", findings)
 
 
 def _check_actor(
@@ -399,6 +463,11 @@ def _check_domains(
                     )
                 )
             kc_ids.add(kid)
+            _check_evidence_list(
+                kc.get("evidence", []),
+                f"{loc}.knowledge_checks[{kidx}].evidence",
+                findings,
+            )
     return domain_sections, domain_applicable, kc_ids
 
 
@@ -544,6 +613,9 @@ def _check_decisions(
                 )
             )
 
+        _check_evidence_list(
+            dec.get("evidence", []), f"{loc}.evidence", findings
+        )
         _check_human_decision(dec, loc, opt_ids, findings)
         _check_artifact_scope(dec, loc, findings)
 
@@ -959,6 +1031,11 @@ def _check_uncertainties_and_evolution(
                         f"'{rel_id}'.",
                     )
                 )
+        _check_evidence_list(
+            unc.get("evidence_examined", []),
+            f"{loc}.evidence_examined",
+            findings,
+        )
 
     evo = data["review_evolution"]
     exp_types_by_id: dict[str, str] = {}
@@ -1032,14 +1109,19 @@ def _check_uncertainties_and_evolution(
                 )
             )
         for cidx, ctarget in enumerate(target.get("code_targets", [])):
+            ctloc = f"{loc}.target.code_targets[{cidx}]"
             if not ctarget["path"].strip():
                 findings.append(
                     ValidationFinding(
-                        f"{loc}.target.code_targets[{cidx}].path",
+                        f"{ctloc}.path",
                         "blank_code_target_path",
                         f"Expansion '{eid}' code target path is blank.",
                     )
                 )
+            _check_line_range(ctarget.get("lines"), f"{ctloc}.lines", findings)
+            _check_symbol_field(
+                ctarget.get("symbol"), f"{ctloc}.symbol", findings
+            )
 
     rev_status = data["review"]["status"]
     evo_status = evo["status"]
@@ -1318,6 +1400,9 @@ def _check_uncertainties_and_evolution(
                         ),
                     )
                 )
+            _check_evidence_list(
+                rec.get("evidence", []), f"{rec_loc}.evidence", findings
+            )
             record_statuses.append(rec["status"])
 
         actionable_local_ids = {
@@ -1446,14 +1531,19 @@ def _check_code_walkthroughs(
             )
 
         for tidx, ctarget in enumerate(cw.get("targets", [])):
+            tloc = f"{loc}.targets[{tidx}]"
             if not ctarget["path"].strip():
                 findings.append(
                     ValidationFinding(
-                        f"{loc}.targets[{tidx}].path",
+                        f"{tloc}.path",
                         "blank_code_target_path",
                         f"Walkthrough '{cwid}' code target path is blank.",
                     )
                 )
+            _check_line_range(ctarget.get("lines"), f"{tloc}.lines", findings)
+            _check_symbol_field(
+                ctarget.get("symbol"), f"{tloc}.symbol", findings
+            )
 
         for rel_id in cw.get("related_decisions", []):
             if rel_id not in decisions_by_id:
@@ -1481,14 +1571,19 @@ def _check_code_walkthroughs(
             diagram_ids.add(gid)
 
         for aidx, ann in enumerate(cw.get("annotations", [])):
+            aloc_ann = f"{loc}.annotations[{aidx}]"
             if not ann["path"].strip():
                 findings.append(
                     ValidationFinding(
-                        f"{loc}.annotations[{aidx}].path",
+                        f"{aloc_ann}.path",
                         "blank_code_target_path",
                         f"Walkthrough '{cwid}' annotation path is blank.",
                     )
                 )
+            _check_line_range(ann.get("lines"), f"{aloc_ann}.lines", findings)
+            _check_symbol_field(
+                ann.get("symbol"), f"{aloc_ann}.symbol", findings
+            )
             ann_dec = ann.get("related_decision_id")
             if ann_dec is not None and ann_dec not in decisions_by_id:
                 findings.append(

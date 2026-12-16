@@ -10,7 +10,7 @@ status: active
 satisfies: >-
   SYS_SCHEMA_0001, SWR_CORE_0004, SWR_SCHEMA_0001, SWR_SCHEMA_0002,
   SWR_SCHEMA_0003, SWR_SCHEMA_0004
-traces: ADR_0004, ADR_0006, ADR_0007, ADR_0008, ADR_0009, ADR_0010
+traces: ADR_0004, ADR_0006, ADR_0007, ADR_0008, ADR_0009, ADR_0010, ADR_0011
 ---
 
 This subsystem defines the independently versioned YAML specification for AIR

@@ -22,9 +22,12 @@ Schema rules satisfy {need}`SYS_SCHEMA_0001` and {need}`SWR_SCHEMA_0001`.
 `ValidateReviewTests` in `tests/schema/test_validate_review.py` verifies JSON
 Schema strictness, unique IDs, and referential integrity for
 {need}`SWR_SCHEMA_0001`. It verifies review category segregation and
-`artifact_scope` checks for {need}`SWR_CORE_0004`. It also verifies
-multi-reviewer approval traceability, freeze seals, and answer preservation for
-{need}`SWR_SCHEMA_0002` and {need}`SWR_SCHEMA_0004`.
+`artifact_scope` checks for {need}`SWR_CORE_0004`. It verifies standard
+component identity (`symbol`, `component_kind`, and `code_target.kind`) and
+single-range `lines` checks (`1 <= start <= end`) across all evidence, code
+target, and annotation records. It also verifies multi-reviewer approval
+traceability, freeze seals, and answer preservation for {need}`SWR_SCHEMA_0002`
+and {need}`SWR_SCHEMA_0004`.
 ```
 
 ```{ver} Verify docs/70-validation/air/ YAML storage layout

@@ -108,3 +108,21 @@ project. The primary license is in [LICENSE.md](../LICENSE.md).
 * **Function:** JSON Schema Draft 2020-12 validator for AIR Review YAML files.
 * **Source:** [github.com/Stranger6667/jsonschema](https://github.com/Stranger6667/jsonschema)
 * **License:** MIT License (`MIT`, Dmitry Dygalo and contributors).
+
+### tree-sitter
+
+* **Function:** Python runtime to parse source code components into syntax trees.
+* **Source:** [github.com/tree-sitter/py-tree-sitter](https://github.com/tree-sitter/py-tree-sitter)
+* **License:** MIT License (`MIT`, Max Brunsfeld, GitHub, and contributors).
+
+### tree-sitter-c
+
+* **Function:** C language grammar for parsed component fingerprints.
+* **Source:** [github.com/tree-sitter/tree-sitter-c](https://github.com/tree-sitter/tree-sitter-c)
+* **License:** MIT License (`MIT`, Max Brunsfeld, Amaan Qureshi, and contributors).
+
+### tree-sitter-cpp
+
+* **Function:** C++ language grammar for parsed component fingerprints.
+* **Source:** [github.com/tree-sitter/tree-sitter-cpp](https://github.com/tree-sitter/tree-sitter-cpp)
+* **License:** MIT License (`MIT`, Max Brunsfeld, Amaan Qureshi, and contributors).

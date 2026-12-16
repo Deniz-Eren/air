@@ -33,6 +33,8 @@ from validate_review import (
     _check_all_datetimes,
     _check_artifact_scope,
     _check_human_decision,
+    _check_line_range,
+    _check_symbol_field,
     compute_content_sha256,
     main,
     validate_review_data,
@@ -2627,6 +2629,425 @@ class ValidateReviewTests(unittest.TestCase):
                 )
             },
         )
+
+    def test_component_identity_schema_and_backward_compatibility(self) -> None:
+        all_kinds = (
+            "file",
+            "module",
+            "namespace",
+            "class",
+            "struct",
+            "union",
+            "enum",
+            "function",
+            "method",
+            "template",
+            "typedef",
+            "using",
+            "define",
+            "constant",
+            "block",
+            "other",
+            None,
+        )
+        for ckind in all_kinds:
+            data = _load_sample()
+            dec0 = data["decisions"][0]
+            dec0["evidence"][0]["symbol"] = "ns::Engine::step"
+            dec0["evidence"][0]["component_kind"] = ckind
+            data["review_evolution"]["expansion_requests"].append(
+                {
+                    "id": "AIR-EXP-090",
+                    "type": "drill_down_code",
+                    "kind": "expansion",
+                    "priority": "medium",
+                    "target": {
+                        "domain": dec0["domain"],
+                        "section": dec0["section"],
+                        "question_id": dec0["id"],
+                        "code_targets": [
+                            {
+                                "path": "src/engine.hpp",
+                                "symbol": "ns::Engine::step",
+                                "lines": "10-25",
+                                "kind": ckind,
+                            }
+                        ],
+                    },
+                    "request": {
+                        "title": "Inspect component",
+                        "description": "Check parsed component identity.",
+                        "drill_down_mode": "line_by_line",
+                    },
+                    "requested_actions": ["Inspect"],
+                    "created_at": "2026-12-16T10:00:00Z",
+                    "processing": {
+                        "status": "pending",
+                        "agent_response": None,
+                        "resolved_in_version": None,
+                    },
+                    "review_impact": {
+                        "questionnaire_update_required": True,
+                        "existing_answers_must_be_preserved": True,
+                        "new_questions_require_approval": True,
+                    },
+                }
+            )
+            data["code_walkthroughs"] = [
+                {
+                    "id": "AIR-CW-090",
+                    "title": "Engine step walkthrough",
+                    "mode": "line_by_line",
+                    "expansion_request_id": "AIR-EXP-090",
+                    "summary": "Component walkthrough.",
+                    "targets": [
+                        {
+                            "path": "src/engine.hpp",
+                            "symbol": "ns::Engine::step",
+                            "lines": "10-25",
+                            "kind": ckind,
+                        }
+                    ],
+                    "annotations": [
+                        {
+                            "id": "ANN-090",
+                            "path": "src/engine.hpp",
+                            "symbol": "ns::Engine::step",
+                            "component_kind": ckind,
+                            "lines": "10-25",
+                            "code": "void step() {}",
+                            "explanation": "Runs one step.",
+                        }
+                    ],
+                }
+            ]
+            self.assertEqual(
+                validate_review_data(data), [], f"failed for kind={ckind!r}"
+            )
+
+        # Invalid component_kind / kind values fail schema validation
+        bad_ev_kind = _load_sample()
+        bad_ev_kind["decisions"][0]["evidence"][0]["component_kind"] = "widget"
+        self.assertIn(
+            "schema_error", {f.code for f in validate_review_data(bad_ev_kind)}
+        )
+
+        bad_ct_kind = _load_sample()
+        bad_ct_kind["review_evolution"]["expansion_requests"][0]["target"][
+            "code_targets"
+        ] = [{"path": "src/a.py", "kind": "widget"}]
+        self.assertIn(
+            "schema_error", {f.code for f in validate_review_data(bad_ct_kind)}
+        )
+
+        # Invalid component_kind on annotation and kind on walkthrough target
+        bad_ann_kind = _load_sample()
+        dec0 = bad_ann_kind["decisions"][0]
+        bad_ann_kind["review_evolution"]["expansion_requests"].append(
+            {
+                "id": "AIR-EXP-092",
+                "type": "drill_down_code",
+                "kind": "expansion",
+                "priority": "low",
+                "target": {
+                    "domain": dec0["domain"],
+                    "section": dec0["section"],
+                    "question_id": dec0["id"],
+                    "code_targets": [{"path": "src/a.c", "kind": "struct"}],
+                },
+                "request": {
+                    "title": "Inspect struct",
+                    "description": "Inspect.",
+                    "drill_down_mode": "line_by_line",
+                },
+                "requested_actions": ["Inspect"],
+                "created_at": "2026-12-16T10:00:00Z",
+                "processing": {
+                    "status": "pending",
+                    "agent_response": None,
+                    "resolved_in_version": None,
+                },
+                "review_impact": {
+                    "questionnaire_update_required": True,
+                    "existing_answers_must_be_preserved": True,
+                    "new_questions_require_approval": True,
+                },
+            }
+        )
+        bad_ann_kind["code_walkthroughs"] = [
+            {
+                "id": "AIR-CW-092",
+                "title": "Struct walkthrough",
+                "mode": "line_by_line",
+                "expansion_request_id": "AIR-EXP-092",
+                "summary": "Walkthrough.",
+                "targets": [{"path": "src/a.c", "kind": "struct"}],
+                "annotations": [
+                    {
+                        "id": "ANN-092",
+                        "path": "src/a.c",
+                        "symbol": "Packet",
+                        "component_kind": "widget",
+                        "lines": "1-4",
+                        "code": "struct Packet { int x; };",
+                        "explanation": "Packet layout.",
+                    }
+                ],
+            }
+        ]
+        self.assertIn(
+            "schema_error", {f.code for f in validate_review_data(bad_ann_kind)}
+        )
+
+        bad_wt_kind = copy.deepcopy(bad_ann_kind)
+        bad_wt_kind["code_walkthroughs"][0]["annotations"][0][
+            "component_kind"
+        ] = "struct"
+        bad_wt_kind["code_walkthroughs"][0]["targets"][0]["kind"] = "widget"
+        self.assertIn(
+            "schema_error", {f.code for f in validate_review_data(bad_wt_kind)}
+        )
+
+        # Blank, padded, or multi-line symbols fail everywhere
+        for bad_sym in ("", "   ", " Foo", "Foo ", "Foo\nBar"):
+            bad_s = _load_sample()
+            bad_s["decisions"][0]["evidence"][0]["symbol"] = bad_sym
+            self.assertIn(
+                "schema_error", {f.code for f in validate_review_data(bad_s)}
+            )
+            bad_ct_s = copy.deepcopy(bad_ann_kind)
+            bad_ct_s["code_walkthroughs"][0]["annotations"][0][
+                "component_kind"
+            ] = "struct"
+            bad_ct_s["code_walkthroughs"][0]["targets"][0]["symbol"] = bad_sym
+            self.assertIn(
+                "schema_error", {f.code for f in validate_review_data(bad_ct_s)}
+            )
+            bad_ann_s = copy.deepcopy(bad_ann_kind)
+            bad_ann_s["code_walkthroughs"][0]["annotations"][0][
+                "component_kind"
+            ] = "struct"
+            bad_ann_s["code_walkthroughs"][0]["annotations"][0]["symbol"] = (
+                bad_sym
+            )
+            self.assertIn(
+                "schema_error",
+                {f.code for f in validate_review_data(bad_ann_s)},
+            )
+            sem_f: list[Any] = []
+            _check_symbol_field(
+                bad_sym, "decisions[0].evidence[0].symbol", sem_f
+            )
+            self.assertEqual([f.code for f in sem_f], ["invalid_symbol"])
+
+        # Qualified Python, C/C++, and macro symbols pass
+        for good_sym in (
+            "Outer.Inner.run",
+            "ns::Box::get",
+            "MAX_BUFFER_SIZE",
+            "project(pulse_telemetry)",
+            None,
+        ):
+            ok_s = _load_sample()
+            ok_s["decisions"][0]["evidence"][0]["symbol"] = good_sym
+            self.assertEqual(validate_review_data(ok_s), [])
+
+        # Existing sample-review.yaml without component_kind remains valid
+        sample = _load_sample()
+        for dec in sample["decisions"]:
+            for ev in dec["evidence"]:
+                self.assertNotIn("component_kind", ev)
+        self.assertEqual(validate_review_data(sample), [])
+
+    def test_line_range_single_range_and_start_le_end_validation(self) -> None:
+        # Valid single-line, equal-bound, and ordered ranges pass
+        for valid_range in ("1", "42", "10-10", "10-45", None):
+            ok_data = _load_sample()
+            ok_data["decisions"][0]["evidence"][0]["lines"] = valid_range
+            self.assertEqual(
+                validate_review_data(ok_data),
+                [],
+                f"expected valid range {valid_range!r}",
+            )
+
+        # Zero-based, malformed, and comma-separated multi-ranges fail schema
+        for bad_fmt in ("0", "0-5", "1-0", "1-5,10-15", "1-5, 10-15", "abc"):
+            bad_data = _load_sample()
+            bad_data["decisions"][0]["evidence"][0]["lines"] = bad_fmt
+            self.assertIn(
+                "schema_error",
+                {f.code for f in validate_review_data(bad_data)},
+                f"expected schema_error for {bad_fmt!r}",
+            )
+            sem_f: list[Any] = []
+            _check_line_range(bad_fmt, "decisions[0].evidence[0].lines", sem_f)
+            self.assertEqual([f.code for f in sem_f], ["invalid_line_range"])
+
+        # Reversed ranges (start > end) fail semantic check at all 7 locations
+        def _with_walkthrough_and_conformance() -> dict[str, Any]:
+            d = _make_approved_review()
+            dec0 = d["decisions"][0]
+            d["review_evolution"]["expansion_requests"].append(
+                {
+                    "id": "AIR-EXP-091",
+                    "type": "drill_down_code",
+                    "kind": "expansion",
+                    "priority": "low",
+                    "target": {
+                        "domain": dec0["domain"],
+                        "section": dec0["section"],
+                        "question_id": dec0["id"],
+                        "code_targets": [
+                            {
+                                "path": "src/a.cpp",
+                                "symbol": "run",
+                                "lines": "10-20",
+                                "kind": "function",
+                            }
+                        ],
+                    },
+                    "request": {
+                        "title": "Drill down",
+                        "description": "Inspect run.",
+                        "drill_down_mode": "line_by_line",
+                    },
+                    "requested_actions": ["Inspect"],
+                    "created_at": "2026-12-16T10:00:00Z",
+                    "processing": {
+                        "status": "resolved",
+                        "agent_response": "Done.",
+                        "resolved_in_version": "1.0",
+                    },
+                    "review_impact": {
+                        "questionnaire_update_required": True,
+                        "existing_answers_must_be_preserved": True,
+                        "new_questions_require_approval": True,
+                    },
+                }
+            )
+            d["code_walkthroughs"] = [
+                {
+                    "id": "AIR-CW-091",
+                    "title": "Run walkthrough",
+                    "mode": "line_by_line",
+                    "expansion_request_id": "AIR-EXP-091",
+                    "summary": "Walkthrough.",
+                    "targets": [
+                        {
+                            "path": "src/a.cpp",
+                            "symbol": "run",
+                            "lines": "10-20",
+                            "kind": "function",
+                        }
+                    ],
+                    "annotations": [
+                        {
+                            "id": "ANN-091",
+                            "path": "src/a.cpp",
+                            "symbol": "run",
+                            "component_kind": "function",
+                            "lines": "10-20",
+                            "code": "void run() {}",
+                            "explanation": "Runs.",
+                        }
+                    ],
+                }
+            ]
+            d["implementation_verification"] = {
+                "status": "in_progress",
+                "verified_at": None,
+                "conformance_records": [
+                    {
+                        "decision_id": dec0["id"],
+                        "status": "implemented",
+                        "evidence": [
+                            {
+                                "path": "src/a.cpp",
+                                "lines": "10-20",
+                                "symbol": "run",
+                                "component_kind": "function",
+                                "kind": "source",
+                                "summary": "Implemented.",
+                            }
+                        ],
+                        "notes": "Verified.",
+                    }
+                ],
+            }
+            d["review"]["integrity"]["content_sha256"] = compute_content_sha256(
+                d
+            )
+            return d
+
+        base = _with_walkthrough_and_conformance()
+        self.assertEqual(validate_review_data(base), [])
+
+        mutators = [
+            (
+                "domains[0].knowledge_checks[0].evidence[0].lines",
+                lambda d: d["domains"][0]["knowledge_checks"][0]["evidence"][
+                    0
+                ].__setitem__("lines", "20-10"),
+            ),
+            (
+                "decisions[0].evidence[0].lines",
+                lambda d: d["decisions"][0]["evidence"][0].__setitem__(
+                    "lines", "45-10"
+                ),
+            ),
+            (
+                "uncertainty_register[0].evidence_examined[0].lines",
+                lambda d: d["uncertainty_register"][0]["evidence_examined"][
+                    0
+                ].__setitem__("lines", "15-5"),
+            ),
+            (
+                (
+                    "implementation_verification.conformance_records[0]"
+                    ".evidence[0].lines"
+                ),
+                lambda d: d["implementation_verification"][
+                    "conformance_records"
+                ][0]["evidence"][0].__setitem__("lines", "25-24"),
+            ),
+            (
+                (
+                    "review_evolution.expansion_requests[1].target"
+                    ".code_targets[0].lines"
+                ),
+                lambda d: d["review_evolution"]["expansion_requests"][1][
+                    "target"
+                ]["code_targets"][0].__setitem__("lines", "30-10"),
+            ),
+            (
+                "code_walkthroughs[0].targets[0].lines",
+                lambda d: d["code_walkthroughs"][0]["targets"][0].__setitem__(
+                    "lines", "50-49"
+                ),
+            ),
+            (
+                "code_walkthroughs[0].annotations[0].lines",
+                lambda d: d["code_walkthroughs"][0]["annotations"][
+                    0
+                ].__setitem__("lines", "12-8"),
+            ),
+        ]
+        for expected_loc, mutate in mutators:
+            rev = copy.deepcopy(base)
+            mutate(rev)
+            rev["review"]["integrity"]["content_sha256"] = (
+                compute_content_sha256(rev)
+            )
+            findings = validate_review_data(rev)
+            self.assertTrue(
+                any(
+                    f.code == "invalid_line_range"
+                    and f.location == expected_loc
+                    for f in findings
+                ),
+                f"expected invalid_line_range at {expected_loc}, got "
+                f"{findings}",
+            )
 
 
 if __name__ == "__main__":

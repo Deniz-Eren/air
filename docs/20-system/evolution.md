@@ -38,7 +38,7 @@ requests (`code_targets` and `drill_down_mode`) and validated
 :id: SWR_EVOLUTION_0003
 :status: active
 :derives: SYS_EVOLUTION_0001
-:traces: ADR_0009
+:traces: ADR_0009, ADR_0011
 
 AIR must supply CLI tools in `tools/air/` to merge multiple reviewer YAML files
 and keep all per-user approvals and comments for {need}`SYS_EVOLUTION_0001`.

@@ -525,6 +525,34 @@
       "type": "string",
       "enum": ["verified", "documented", "inferred", "unknown"]
     },
+    "symbol_name": {
+      "type": ["string", "null"],
+      "pattern": "^\\S(.*\\S)?$",
+      "description": "Full qualified symbol name of a parsed component (for example Outer.Inner.method in Python or ns::Class::method in C/C++, or a macro/constant name) without leading or trailing whitespace."
+    },
+    "component_kind": {
+      "type": ["string", "null"],
+      "enum": [
+        "file",
+        "module",
+        "namespace",
+        "class",
+        "struct",
+        "union",
+        "enum",
+        "function",
+        "method",
+        "template",
+        "typedef",
+        "using",
+        "define",
+        "constant",
+        "block",
+        "other",
+        null
+      ],
+      "description": "Optional canonical component type for parsed source targets and symbol disambiguation."
+    },
     "evidence": {
       "type": "object",
       "required": ["path", "kind", "summary"],
@@ -536,10 +564,14 @@
         },
         "lines": {
           "type": ["string", "null"],
-          "pattern": "^[0-9]+(-[0-9]+)?$"
+          "pattern": "^[1-9][0-9]*(-[1-9][0-9]*)?$",
+          "description": "Optional single 1-based line range ('N' or 'N-M' with start <= end)."
         },
         "symbol": {
-          "type": ["string", "null"]
+          "$ref": "#/$defs/symbol_name"
+        },
+        "component_kind": {
+          "$ref": "#/$defs/component_kind"
         },
         "kind": {
           "type": "string",
@@ -1818,24 +1850,15 @@
           "minLength": 1
         },
         "symbol": {
-          "type": ["string", "null"]
+          "$ref": "#/$defs/symbol_name"
         },
         "lines": {
           "type": ["string", "null"],
-          "pattern": "^[0-9]+(-[0-9]+)?$"
+          "pattern": "^[1-9][0-9]*(-[1-9][0-9]*)?$",
+          "description": "Optional single 1-based line range ('N' or 'N-M' with start <= end)."
         },
         "kind": {
-          "type": ["string", "null"],
-          "enum": [
-            "file",
-            "module",
-            "class",
-            "function",
-            "method",
-            "block",
-            "other",
-            null
-          ]
+          "$ref": "#/$defs/component_kind"
         },
         "content_sha256": {
           "type": ["string", "null"],
@@ -1875,11 +1898,15 @@
           "minLength": 1
         },
         "symbol": {
-          "type": ["string", "null"]
+          "$ref": "#/$defs/symbol_name"
+        },
+        "component_kind": {
+          "$ref": "#/$defs/component_kind"
         },
         "lines": {
           "type": "string",
-          "pattern": "^[0-9]+(-[0-9]+)?$"
+          "pattern": "^[1-9][0-9]*(-[1-9][0-9]*)?$",
+          "description": "Single 1-based line range ('N' or 'N-M' with start <= end)."
         },
         "code": {
           "type": "string",

@@ -736,6 +736,7 @@
       JSON.stringify({
         path: ev.path,
         symbol: ev.symbol || "",
+        component_kind: ev.component_kind || "",
         lines: ev.lines || "",
         domain: ctx.domain || null,
         section: ctx.section || null,
@@ -749,6 +750,9 @@
       (ev.lines ? ":" + esc(ev.lines) : "") +
       "</code> " +
       (ev.symbol ? '<span class="pill">' + esc(ev.symbol) + "</span> " : "") +
+      (ev.component_kind
+        ? '<span class="pill pill-muted">' + esc(ev.component_kind) + "</span> "
+        : "") +
       '<span class="pill pill-info">' +
       esc(ev.kind) +
       "</span>" +
@@ -2056,9 +2060,18 @@
       "",
       "file",
       "module",
+      "namespace",
       "class",
+      "struct",
+      "union",
+      "enum",
       "function",
       "method",
+      "template",
+      "typedef",
+      "using",
+      "define",
+      "constant",
       "block",
       "other",
     ];
@@ -2106,7 +2119,7 @@
           path: pf.path,
           symbol: pf.symbol || "",
           lines: pf.lines || "",
-          kind: pf.symbol ? "function" : "file",
+          kind: pf.component_kind || (pf.symbol ? "function" : "file"),
         }
       : { path: "", symbol: "", lines: "", kind: "file" };
     const defaultTitle = pf.path

@@ -9,7 +9,7 @@ approvals, and invalidate stale approvals.
 :status: active
 :refines: ARC_EVOLUTION_0001, ICD_EVOLUTION_0001
 :satisfies: SWR_EVOLUTION_0001, SWR_EVOLUTION_0002, SWR_EVOLUTION_0003
-:traces: ADR_0008, ADR_0009
+:traces: ADR_0008, ADR_0009, ADR_0011
 
 The `tools/air/evolve_review.py`, `tools/air/code_fingerprint.py`,
 `tools/air/merge_reviews.py`, `tools/air/verify_approvals.py`, and

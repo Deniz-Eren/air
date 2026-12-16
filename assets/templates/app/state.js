@@ -27,7 +27,7 @@
   "use strict";
 
   const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
-  const LINES_RE = /^[0-9]+(-[0-9]+)?$/;
+  const LINES_RE = /^[1-9][0-9]*(-[1-9][0-9]*)?$/;
   const DEFAULT_YAML_DIR = "docs/70-validation/air";
   const DOMAIN_CATEGORIES = [
     "project_content",
@@ -66,9 +66,18 @@
   const VALID_CODE_KINDS = new Set([
     "file",
     "module",
+    "namespace",
     "class",
+    "struct",
+    "union",
+    "enum",
     "function",
     "method",
+    "template",
+    "typedef",
+    "using",
+    "define",
+    "constant",
     "block",
     "other",
   ]);
@@ -1001,11 +1010,25 @@
         if (!path) {
           continue;
         }
-        const lines = ct.lines ? String(ct.lines).trim() : null;
-        if (lines && !LINES_RE.test(lines)) {
-          throw new Error(
-            "Invalid line range '" + lines + "' (use 'N' or 'N-M')."
-          );
+        const rawLines =
+          ct.lines !== undefined && ct.lines !== null
+            ? String(ct.lines).trim()
+            : "";
+        const lines = rawLines || null;
+        if (lines) {
+          if (!LINES_RE.test(lines)) {
+            throw new Error(
+              "Invalid line range '" + lines + "' (use 'N' or 'N-M')."
+            );
+          }
+          const parts = lines.split("-");
+          const start = Number(parts[0]);
+          const end = parts.length === 2 ? Number(parts[1]) : start;
+          if (end < start) {
+            throw new Error(
+              "Invalid line range '" + lines + "' (start must be <= end)."
+            );
+          }
         }
         const rawKind = ct.kind ? String(ct.kind).trim() : null;
         const kindVal = rawKind && VALID_CODE_KINDS.has(rawKind)

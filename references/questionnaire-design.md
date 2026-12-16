@@ -54,7 +54,14 @@ mandatory fields from
 - Write `context` and `why_it_matters` for a project owner who wants a solid
   mental model of the system. Explain technical terms in project context.
 - Support every `verified` and `documented` item with one or more `evidence`
-  entries (`path`, `kind`, `summary`). Add `lines` and `symbol` where practical.
+  entries (`path`, `kind`, `summary`). For Python, C, and C++ source files,
+  record full qualified `symbol` names (such as `Outer.Inner.method` or
+  `ns::Class::method`) and optional `component_kind` (`function`, `method`,
+  `class`, `struct`, `union`, `enum`, `namespace`, `template`, `typedef`,
+  `using`, `define`, `constant`, `file`, `module`, `block`, or `other`).
+- Keep `lines` as one 1-based range (`N` or `N-M`) with `1 <= start <= end`. Do
+  not combine multiple ranges with commas in one `lines` string. Add a separate
+  `evidence` or `code_targets` entry for each separate range.
 - Never fabricate file paths, symbols, or line numbers.
 
 ## 5. Project-Specific Mermaid Visualizations
@@ -90,7 +97,8 @@ only when the human submits a `drill_down_code` expansion request:
   functions connect, with structural Mermaid diagrams and `options`.
 - **`function_overview`:** Summarize control flow, state changes, error paths,
   and refactoring `options` for specified functions or methods.
-- **`line_by_line`:** Supply ordered `annotations` (`path`, `lines`, `code`,
-  `explanation`, `observations`, `alternatives`, optional `content_sha256`,
-  `approvals`, and `comments`) and `options` linked to related decisions so
-  multiple reviewers can inspect, comment on, and approve code changes.
+- **`line_by_line`:** Supply ordered `annotations` (`path`, single-range `lines`
+  `N` or `N-M` with `start <= end`, `code`, `explanation`, `observations`,
+  `alternatives`, optional `symbol`, `component_kind`, `content_sha256`,
+  `approvals`, and `comments`) and `options` linked to related decisions.
+  Multiple reviewers can then inspect, comment on, and approve code changes.

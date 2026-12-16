@@ -163,9 +163,35 @@ Schema and validator:
   `frozen_at`, at least one open expansion request, and a verified
   `content_sha256` digest.
 - **Change fingerprints:** Evidence entries, `code_targets`, and `annotations`
-  support optional `content_sha256` digests (symbol or line-range SHA-256, or
-  whole-file SHA-256). Decision and walkthrough approvals support optional
-  `item_sha256` digests so `tools/air/verify_approvals.py` detects edits.
+  support optional `content_sha256` digests. Decision and walkthrough approvals
+  support optional `item_sha256` digests so `tools/air/verify_approvals.py`
+  detects edits.
+
+## Component Identity and Line Ranges
+
+Evidence entries (`evidence[]`, `evidence_examined[]`, and conformance
+`evidence[]`), `code_targets[]`, `code_walkthroughs[].targets[]`, and
+`annotations[]` identify source items with `path`, `symbol`, an optional
+component type, and `lines`:
+
+- **Full `symbol` names:** Write full component names without outer spaces (for
+  example `Outer.Inner.method` in Python, `ns::Class::method` in C or C++, or a
+  `#define` or constant name).
+- **Optional component type (`$defs.component_kind`):** Use `component_kind` on
+  `evidence` and `annotations`, and `kind` on `code_targets` and
+  `code_walkthroughs[].targets[]`. Accepted values are `file`, `module`,
+  `namespace`, `class`, `struct`, `union`, `enum`, `function`, `method`,
+  `template`, `typedef`, `using`, `define`, `constant`, `block`, `other`, and
+  `null`. Earlier YAML files without `component_kind` stay valid.
+- **Single `lines` range:** Keep `lines` as one 1-based range (`N` or `N-M`)
+  where `1 <= start <= end`. Do not write comma-separated ranges in one `lines`
+  value. Add one separate evidence or target entry for each separate range.
+  `scripts/validate_review.py` checks that `1 <= start <= end` on every `lines`
+  field.
+- **Source fingerprint coverage:** `symbol` and `component_kind` define the
+  standard component identity contract across AIR reviews. For current
+  `tools/air/code_fingerprint.py` language support, see
+  [known-limitations.md](known-limitations.md).
 
 ## Combine Multi-Reviewer YAML and Approval Hooks (`tools/air/`)
 
@@ -240,9 +266,10 @@ Additional validator options:
   `assets/schemas/air-review.schema.json`.
 
 The validator verifies JSON Schema compliance, unique IDs, and referential
-integrity. It also validates dispositions, approvals, evidence, freeze state,
-handover readiness, version increments, stable IDs, and preserved human answers.
-Exit codes are `0` (valid), `1` (findings), and `2` (CLI or YAML error).
+integrity. It also validates dispositions, approvals, evidence, `lines` ranges
+(`1 <= start <= end`), freeze state, handover readiness, version increments,
+stable IDs, and preserved human answers. Exit codes are `0` (valid), `1`
+(findings), and `2` (CLI or YAML error).
 
 ## Schema Versioning and Migration
 
