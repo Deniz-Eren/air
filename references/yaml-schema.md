@@ -35,6 +35,7 @@ AIR versions four products separately:
 | `domains` | Segregated domains (`category`), sections, knowledge checks. |
 | `decisions` | Independently reviewable design and code decisions. |
 | `code_walkthroughs` | Optional on-demand code and structural walkthroughs. |
+| `raaml_analyses` | Optional on-demand RAAML FTA and FMEA records. |
 | `uncertainty_register` | Unknowns and unverified assumptions for the human. |
 | `review_evolution` | Freeze state and AIR Expansion Requests (`AIR-EXP-*`). |
 | `version_history` | Ordered review versions and change reports. |
@@ -98,8 +99,9 @@ files from read-only upstream artifacts (such as `.agents/skills/`):
 
 `review_evolution` tracks expansion requests (`AIR-EXP-001`, ...). Supported
 request types are `add_domain`, `add_section`, `add_questions`,
-`expand_question`, `drill_down_code`, `investigate`, `add_visualisation`,
-`revise_question`, `correct_finding`, `resolve_conflict`, and `other`.
+`expand_question`, `drill_down_code`, `raaml_fta`, `raaml_fmea`, `investigate`,
+`add_visualisation`, `revise_question`, `correct_finding`, `resolve_conflict`,
+and `other`.
 
 For `drill_down_code` requests, `target.code_targets` must list at least one
 file, module, class, function, method, or line range. `request.drill_down_mode`
@@ -108,6 +110,28 @@ Initial reviews do not include `code_walkthroughs` by default. After a
 `drill_down_code` request, the agent adds `code_walkthroughs` entries
 (`AIR-CW-001`, ...) linked to `expansion_request_id` with Mermaid diagrams, code
 `annotations` (mandatory for `line_by_line`), and `options`.
+
+For `raaml_fta` and `raaml_fmea` requests, `request.raaml_request` records
+structured scope fields. A `raaml_fta` request must set `unwanted_event`, and a
+`raaml_fmea` request must set `component_name`. Optional fields include `subdir`
+(relative directory in `docs/70-validation/raaml/`), `controls_to_examine`,
+`failure_modes` (the seven function failure classes of OMG RAAML 1.1), and
+`rpn_scale_note`.
+
+Initial reviews do not include `raaml_analyses` by default. After a RAAML
+expansion request, the agent writes closed `fta-1.0` or `fmea-1.0` YAML files in
+a clear directory in `docs/70-validation/raaml/` (such as
+`fta/<event-or-subsystem>/` or `fmea/<component-or-subsystem>/`, with
+`docs/70-validation/raaml/index.md` from
+[validation-raaml-index.md](../assets/templates/validation-raaml-index.md)). The
+agent then adds `raaml_analyses[]` entries (`AIR-RAAML-001`, ...) connected to
+`expansion_request_id`, with `analysis_type` (`fta` or `fmea`) and `yaml_path`.
+Optional fields include `yaml_sha256`, `transfer_yaml_paths`, `unwanted_event`,
+`component_name`, `controls_assessed`, `targets[]`, `related_decisions[]`,
+`element_links[]`, `lifecycle`, `approvals[]`, and `comments[]`. Each entry in
+`element_links[]` uses `target_kind` (`decision`, `walkthrough`,
+`raaml_analysis`, or `component`) with `target_id` or `code_target`. Note that
+`raaml` is based on OMG RAAML 1.1 and does not report conformance.
 
 When `review.status` is `frozen`:
 
@@ -143,17 +167,18 @@ Schema and validator:
   user.name` and `git config user.email`.
 - **Multiple reviewers per item:** Reviews (`review.approvals[]`), decisions
   (`human_decision.approvals[]`, `human_decision.comments[]`), code walkthroughs
-  (`code_walkthroughs[].approvals[]`, `comments[]`), and code annotations
-  (`annotations[].approvals[]`, `comments[]`) each hold lists so different
+  (`code_walkthroughs[].approvals[]`, `comments[]`), code annotations
+  (`annotations[].approvals[]`, `comments[]`), and RAAML analyses
+  (`raaml_analyses[].approvals[]`, `comments[]`) each hold lists so different
   reviewers can approve or comment independently.
 - **Per-decision approval:** An `approved` decision must have an approvable
   disposition (`accept_existing`, `change_to_option`, `custom_solution`, or
   `not_applicable`) and `lifecycle.approved_in_version` in `version_history`. It
   must also include at least one `approved` entry in `human_decision.approvals`
   with `{ name, email }` and ISO-8601 `decided_at`.
-- **Walkthrough and annotation approval:** An `approved` walkthrough or
-  annotation must include at least one `approved` entry in its `approvals[]`
-  list with `{ name, email }` and ISO-8601 `decided_at`.
+- **Walkthrough, annotation, and RAAML approval:** An `approved` walkthrough,
+  annotation, or RAAML analysis must include at least one `approved` entry in
+  its `approvals[]` list with `{ name, email }` and ISO-8601 `decided_at`.
 - **Review-level approval:** A review with `review.status: approved` must have
   `project.commit_ref`, zero open expansion requests, and a verified
   `review.integrity.content_sha256` digest. It must also include at least one
@@ -163,26 +188,30 @@ Schema and validator:
   `frozen_at`, at least one open expansion request, and a verified
   `content_sha256` digest.
 - **Change fingerprints:** Evidence entries, `code_targets`, and `annotations`
-  support optional `content_sha256` digests. Decision and walkthrough approvals
-  support optional `item_sha256` digests so `tools/air/verify_approvals.py`
-  detects edits.
+  support optional `content_sha256` digests, and decision and walkthrough
+  approvals support optional `item_sha256` digests so
+  `tools/air/verify_approvals.py` detects edits. The schema also reserves
+  optional `yaml_sha256` on `raaml_analyses[]` and optional `item_sha256` on
+  RAAML approvals for later RAAML fingerprint verification.
 
 ## Component Identity and Line Ranges
 
 Evidence entries (`evidence[]`, `evidence_examined[]`, and conformance
-`evidence[]`), `code_targets[]`, `code_walkthroughs[].targets[]`, and
-`annotations[]` identify source items with `path`, `symbol`, an optional
-component type, and `lines`:
+`evidence[]`), `code_targets[]`, `code_walkthroughs[].targets[]`,
+`annotations[]`, `raaml_analyses[].targets[]`, and
+`raaml_analyses[].element_links[].code_target` identify source items with
+`path`, `symbol`, an optional component type, and `lines`:
 
 - **Full `symbol` names:** Write full component names without outer spaces (for
   example `Outer.Inner.method` in Python, `ns::Class::method` in C or C++, or a
   `#define` or constant name).
 - **Optional component type (`$defs.component_kind`):** Use `component_kind` on
-  `evidence` and `annotations`, and `kind` on `code_targets` and
-  `code_walkthroughs[].targets[]`. Accepted values are `file`, `module`,
-  `namespace`, `class`, `struct`, `union`, `enum`, `function`, `method`,
-  `template`, `typedef`, `using`, `define`, `constant`, `block`, `other`, and
-  `null`. Earlier YAML files without `component_kind` stay valid.
+  `evidence` and `annotations`, and `kind` on `code_targets`,
+  `code_walkthroughs[].targets[]`, `raaml_analyses[].targets[]`, and
+  `raaml_analyses[].element_links[].code_target`. Accepted values are `file`,
+  `module`, `namespace`, `class`, `struct`, `union`, `enum`, `function`,
+  `method`, `template`, `typedef`, `using`, `define`, `constant`, `block`,
+  `other`, and `null`. Earlier YAML files without `component_kind` stay valid.
 - **Single `lines` range (display only):** Keep `lines` as one 1-based range
   (`N` or `N-M`) where `1 <= start <= end`. Do not write comma-separated ranges
   in one `lines` value. Add one separate evidence or target entry for each
@@ -268,8 +297,11 @@ Validate regeneration preservation against an earlier review version:
 Additional validator options:
 
 - `--repo <target>`: Make sure paths in `evidence[]`, `code_targets[]`,
-  `annotations[]`, and conformance records are in `<target>`. Make sure each
-  `lines` range stays in the line limit of the target file.
+  `annotations[]`, `raaml_analyses[]` (`yaml_path`, `transfer_yaml_paths`,
+  `targets[]`, and `element_links[].code_target`), and conformance records are
+  in `<target>`. Make sure RAAML YAML files are regular files inside a directory
+  in `docs/70-validation/raaml/`. Make sure each `lines` range stays in the line
+  limit of the target file.
 - `--strict-completion`: Fails when an active decision has `pending` or
   `requires_investigation` disposition, `unreviewed`, `needs_investigation`, or
   `needs_reapproval` review status, or `pending` approval status.

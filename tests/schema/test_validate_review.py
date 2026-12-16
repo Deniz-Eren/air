@@ -9,7 +9,7 @@
 
 """Unit tests for `scripts/validate_review.py`."""
 
-# need:: VER_SCHEMA_0002 VER_EVOLUTION_0002
+# need:: VER_SCHEMA_0002 VER_SCHEMA_0005 VER_EVOLUTION_0002
 
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ import copy
 import datetime
 import io
 import json
+import shutil
 import sys
 import tempfile
 import unittest
@@ -3463,6 +3464,1186 @@ class ValidateReviewTests(unittest.TestCase):
                     for f in report["findings"]
                 )
             )
+
+    def _make_raaml_review(self) -> dict[str, Any]:
+        """Build a valid review containing raaml_fta and raaml_fmea items."""
+        d = _make_approved_review()
+        dec0 = d["decisions"][0]
+        d["review_evolution"]["expansion_requests"].extend(
+            [
+                {
+                    "id": "AIR-EXP-101",
+                    "type": "drill_down_code",
+                    "kind": "expansion",
+                    "priority": "medium",
+                    "target": {
+                        "domain": dec0["domain"],
+                        "section": dec0["section"],
+                        "question_id": dec0["id"],
+                        "code_targets": [
+                            {
+                                "path": "src/runtime/event_loop.cpp",
+                                "symbol": "EventLoop::tick",
+                                "lines": "1-10",
+                                "kind": "method",
+                            }
+                        ],
+                    },
+                    "request": {
+                        "title": "Walkthrough event loop",
+                        "description": "Examine tick.",
+                        "drill_down_mode": "function_overview",
+                    },
+                    "requested_actions": ["Examine"],
+                    "created_at": "2026-12-17T08:00:00Z",
+                    "processing": {
+                        "status": "resolved",
+                        "agent_response": "Done.",
+                        "resolved_in_version": "1.0",
+                    },
+                    "review_impact": {
+                        "questionnaire_update_required": True,
+                        "existing_answers_must_be_preserved": True,
+                        "new_questions_require_approval": True,
+                    },
+                },
+                {
+                    "id": "AIR-EXP-102",
+                    "type": "raaml_fta",
+                    "kind": "expansion",
+                    "priority": "high",
+                    "target": {
+                        "domain": dec0["domain"],
+                        "section": dec0["section"],
+                        "question_id": dec0["id"],
+                        "code_targets": [
+                            {
+                                "path": "src/runtime/event_loop.cpp",
+                                "symbol": "EventLoop::tick",
+                                "lines": "1-20",
+                                "kind": "method",
+                            }
+                        ],
+                    },
+                    "request": {
+                        "title": "FTA for event loop stall",
+                        "description": "Assess stall causes and controls.",
+                        "raaml_request": {
+                            "unwanted_event": "Event loop permanent stall",
+                            "component_name": "event-loop",
+                            "subdir": "fta/event-loop-stall",
+                            "controls_to_examine": [
+                                "Watchdog timeout",
+                                "Non-blocking socket I/O",
+                            ],
+                        },
+                    },
+                    "requested_actions": ["Run RAAML FTA"],
+                    "created_at": "2026-12-17T08:05:00Z",
+                    "processing": {
+                        "status": "resolved",
+                        "agent_response": "Generated FTA.",
+                        "resolved_in_version": "1.0",
+                    },
+                    "review_impact": {
+                        "questionnaire_update_required": True,
+                        "existing_answers_must_be_preserved": True,
+                        "new_questions_require_approval": True,
+                    },
+                },
+                {
+                    "id": "AIR-EXP-103",
+                    "type": "raaml_fmea",
+                    "kind": "expansion",
+                    "priority": "medium",
+                    "target": {
+                        "domain": dec0["domain"],
+                        "section": dec0["section"],
+                        "question_id": dec0["id"],
+                        "code_targets": [
+                            {
+                                "path": "src/storage/sqlite_store.cpp",
+                                "symbol": "SqliteStore::commit",
+                                "lines": "1-15",
+                                "kind": "method",
+                            }
+                        ],
+                    },
+                    "request": {
+                        "title": "FMEA for SQLite store",
+                        "description": "Examine store failure modes.",
+                        "raaml_request": {
+                            "component_name": "sqlite-store",
+                            "subdir": "fmea/sqlite-store",
+                            "failure_modes": [
+                                "LossOfFunction",
+                                "DelayedFunction",
+                            ],
+                            "rpn_scale_note": "1-10 SEV/DET, 0-1 OCC.",
+                        },
+                    },
+                    "requested_actions": ["Run RAAML FMEA"],
+                    "created_at": "2026-12-17T08:10:00Z",
+                    "processing": {
+                        "status": "resolved",
+                        "agent_response": "Generated FMEA.",
+                        "resolved_in_version": "1.0",
+                    },
+                    "review_impact": {
+                        "questionnaire_update_required": True,
+                        "existing_answers_must_be_preserved": True,
+                        "new_questions_require_approval": True,
+                    },
+                },
+            ]
+        )
+        d["code_walkthroughs"] = [
+            {
+                "id": "AIR-CW-101",
+                "title": "Event loop overview",
+                "mode": "function_overview",
+                "expansion_request_id": "AIR-EXP-101",
+                "summary": "Overview of EventLoop::tick.",
+                "targets": [
+                    {
+                        "path": "src/runtime/event_loop.cpp",
+                        "symbol": "EventLoop::tick",
+                        "lines": "1-10",
+                        "kind": "method",
+                    }
+                ],
+            }
+        ]
+        d["raaml_analyses"] = [
+            {
+                "id": "AIR-RAAML-001",
+                "title": "Event loop stall FTA",
+                "analysis_type": "fta",
+                "yaml_path": (
+                    "docs/70-validation/raaml/fta/event-loop-stall/stall.yaml"
+                ),
+                "yaml_sha256": "a" * 64,
+                "transfer_yaml_paths": [
+                    (
+                        "docs/70-validation/raaml/fta/event-loop-stall/"
+                        "subtrees/io-deadlock.yaml"
+                    )
+                ],
+                "expansion_request_id": "AIR-EXP-102",
+                "summary": "Fault tree for event loop stalls.",
+                "unwanted_event": "Event loop permanent stall",
+                "controls_assessed": ["Watchdog timeout"],
+                "targets": [
+                    {
+                        "path": "src/runtime/event_loop.cpp",
+                        "symbol": "EventLoop::tick",
+                        "lines": "1-20",
+                        "kind": "method",
+                    }
+                ],
+                "related_decisions": [dec0["id"]],
+                "element_links": [
+                    {
+                        "element_id": "loop-stall",
+                        "link_text": "event loop decision",
+                        "target_kind": "decision",
+                        "target_id": dec0["id"],
+                    },
+                    {
+                        "element_id": "blocking-call",
+                        "link_text": "EventLoop::tick",
+                        "target_kind": "walkthrough",
+                        "target_id": "AIR-CW-101",
+                    },
+                    {
+                        "element_id": "store-lock",
+                        "link_text": "sqlite-store FMEA",
+                        "target_kind": "raaml_analysis",
+                        "target_id": "AIR-RAAML-002",
+                    },
+                    {
+                        "element_id": "watchdog-off",
+                        "link_text": "event_loop.cpp",
+                        "target_kind": "component",
+                        "code_target": {
+                            "path": "src/runtime/event_loop.cpp",
+                            "symbol": "EventLoop::tick",
+                            "lines": "5-15",
+                            "kind": "method",
+                        },
+                        "note": "Check watchdog reset.",
+                    },
+                ],
+                "lifecycle": {
+                    "review_status": "reviewed",
+                    "approval_status": "approved",
+                    "approved_in_version": "1.0",
+                },
+                "approvals": [
+                    {
+                        "id": "APP-RAAML-001",
+                        "reviewer": {
+                            "name": "Alice Reviewer",
+                            "email": "alice@example.com",
+                        },
+                        "status": "approved",
+                        "decided_at": "2026-12-17T08:30:00Z",
+                        "approved_in_version": "1.0",
+                        "item_sha256": "b" * 64,
+                    }
+                ],
+                "comments": [
+                    {
+                        "id": "CMT-RAAML-001",
+                        "author": {
+                            "name": "Alice Reviewer",
+                            "email": "alice@example.com",
+                        },
+                        "created_at": "2026-12-17T08:25:00Z",
+                        "text": "Watchdog control verified.",
+                    }
+                ],
+            },
+            {
+                "id": "AIR-RAAML-002",
+                "title": "SQLite store FMEA",
+                "analysis_type": "fmea",
+                "yaml_path": (
+                    "docs/70-validation/raaml/fmea/sqlite-store/"
+                    "commit-loss.yaml"
+                ),
+                "expansion_request_id": "AIR-EXP-103",
+                "summary": "FMEA for SqliteStore::commit loss of function.",
+                "component_name": "sqlite-store",
+                "targets": [
+                    {
+                        "path": "src/storage/sqlite_store.cpp",
+                        "symbol": "SqliteStore::commit",
+                        "lines": "1-15",
+                        "kind": "method",
+                    }
+                ],
+                "related_decisions": [dec0["id"]],
+                "lifecycle": {
+                    "review_status": "unreviewed",
+                    "approval_status": "pending",
+                    "approved_in_version": None,
+                },
+                "approvals": [],
+                "comments": [],
+            },
+        ]
+        d["review"]["integrity"]["content_sha256"] = compute_content_sha256(d)
+        return d
+
+    def test_raaml_schema_valid_and_strict_rejections(self) -> None:
+        base = self._make_raaml_review()
+        self.assertEqual(validate_review_data(base), [])
+
+        # Missing or null raaml_request on raaml_fta and raaml_fmea fails
+        for exp_idx in (-2, -1):
+            for mode in ("omit", "null"):
+                bad_rr = copy.deepcopy(base)
+                req_obj = bad_rr["review_evolution"]["expansion_requests"][
+                    exp_idx
+                ]["request"]
+                if mode == "omit":
+                    del req_obj["raaml_request"]
+                else:
+                    req_obj["raaml_request"] = None
+                bad_rr["review"]["integrity"]["content_sha256"] = (
+                    compute_content_sha256(bad_rr)
+                )
+                self.assertTrue(
+                    any(
+                        f.code == "schema_error"
+                        for f in validate_review_data(bad_rr)
+                    ),
+                    f"expected schema_error for idx={exp_idx}, mode={mode}",
+                )
+
+        # raaml_analysis allOf approval and superseded guards fail schema
+        lc_bad_cases = [
+            (
+                {
+                    "review_status": "reviewed",
+                    "approval_status": "approved",
+                    "approved_in_version": "1.0",
+                },
+                [],
+            ),
+            (
+                {
+                    "review_status": "unreviewed",
+                    "approval_status": "approved",
+                    "approved_in_version": "1.0",
+                },
+                base["raaml_analyses"][0]["approvals"],
+            ),
+            (
+                {
+                    "review_status": "reviewed",
+                    "approval_status": "approved",
+                    "approved_in_version": None,
+                },
+                base["raaml_analyses"][0]["approvals"],
+            ),
+            (
+                {
+                    "review_status": "superseded",
+                    "approval_status": "pending",
+                    "approved_in_version": None,
+                },
+                [],
+            ),
+            (
+                {
+                    "review_status": "reviewed",
+                    "approval_status": "superseded",
+                    "approved_in_version": None,
+                },
+                [],
+            ),
+        ]
+        for bad_lc_obj, bad_apps in lc_bad_cases:
+            c = copy.deepcopy(base)
+            c["raaml_analyses"][0]["lifecycle"] = bad_lc_obj
+            c["raaml_analyses"][0]["approvals"] = copy.deepcopy(bad_apps)
+            c["review"]["integrity"]["content_sha256"] = compute_content_sha256(
+                c
+            )
+            self.assertTrue(
+                any(f.code == "schema_error" for f in validate_review_data(c)),
+                f"expected schema_error for lifecycle={bad_lc_obj}",
+            )
+
+        # raaml_approval with status=approved and approved_in_version=None fails
+        null_app_ver = copy.deepcopy(base)
+        null_app_ver["raaml_analyses"][0]["approvals"][0][
+            "approved_in_version"
+        ] = None
+        null_app_ver["review"]["integrity"]["content_sha256"] = (
+            compute_content_sha256(null_app_ver)
+        )
+        self.assertTrue(
+            any(
+                f.code == "schema_error"
+                for f in validate_review_data(null_app_ver)
+            )
+        )
+
+        # Missing unwanted_event on raaml_fta fails schema
+        no_ev = copy.deepcopy(base)
+        del no_ev["review_evolution"]["expansion_requests"][-2]["request"][
+            "raaml_request"
+        ]["unwanted_event"]
+        no_ev["review"]["integrity"]["content_sha256"] = compute_content_sha256(
+            no_ev
+        )
+        self.assertTrue(
+            any(f.code == "schema_error" for f in validate_review_data(no_ev))
+        )
+
+        # Missing component_name on raaml_fmea fails schema
+        no_comp = copy.deepcopy(base)
+        del no_comp["review_evolution"]["expansion_requests"][-1]["request"][
+            "raaml_request"
+        ]["component_name"]
+        no_comp["review"]["integrity"]["content_sha256"] = (
+            compute_content_sha256(no_comp)
+        )
+        self.assertTrue(
+            any(f.code == "schema_error" for f in validate_review_data(no_comp))
+        )
+
+        # Unknown key on raaml_analysis fails closed schema
+        extra_key = copy.deepcopy(base)
+        extra_key["raaml_analyses"][0]["extra_field"] = "nope"
+        extra_key["review"]["integrity"]["content_sha256"] = (
+            compute_content_sha256(extra_key)
+        )
+        self.assertTrue(
+            any(
+                f.code == "schema_error"
+                for f in validate_review_data(extra_key)
+            )
+        )
+
+        # Invalid failure mode enum fails schema
+        bad_fm = copy.deepcopy(base)
+        bad_fm["review_evolution"]["expansion_requests"][-1]["request"][
+            "raaml_request"
+        ]["failure_modes"] = ["MadeUpMode"]
+        bad_fm["review"]["integrity"]["content_sha256"] = (
+            compute_content_sha256(bad_fm)
+        )
+        self.assertTrue(
+            any(f.code == "schema_error" for f in validate_review_data(bad_fm))
+        )
+
+        # Invalid subdir patterns fail schema
+        for bad_sub in ("../escape", "/fta/a", "FTA/Upper", "fta/./a"):
+            bad_sd = copy.deepcopy(base)
+            bad_sd["review_evolution"]["expansion_requests"][-2]["request"][
+                "raaml_request"
+            ]["subdir"] = bad_sub
+            bad_sd["review"]["integrity"]["content_sha256"] = (
+                compute_content_sha256(bad_sd)
+            )
+            self.assertTrue(
+                any(
+                    f.code == "schema_error"
+                    for f in validate_review_data(bad_sd)
+                ),
+                f"expected schema_error for subdir '{bad_sub}'",
+            )
+
+        # Invalid symbol with leading space on targets and element_links fails
+        bad_sym = copy.deepcopy(base)
+        bad_sym["raaml_analyses"][0]["targets"][0]["symbol"] = " bad"
+        bad_sym["review"]["integrity"]["content_sha256"] = (
+            compute_content_sha256(bad_sym)
+        )
+        self.assertTrue(
+            any(f.code == "schema_error" for f in validate_review_data(bad_sym))
+        )
+        bad_esym = copy.deepcopy(base)
+        bad_esym["raaml_analyses"][0]["element_links"][-1]["code_target"][
+            "symbol"
+        ] = " bad"
+        bad_esym["review"]["integrity"]["content_sha256"] = (
+            compute_content_sha256(bad_esym)
+        )
+        self.assertTrue(
+            any(
+                f.code == "schema_error" for f in validate_review_data(bad_esym)
+            )
+        )
+
+        # element_link with target_kind=component missing code_target fails
+        bad_link = copy.deepcopy(base)
+        bad_link["raaml_analyses"][0]["element_links"][-1] = {
+            "element_id": "watchdog-off",
+            "link_text": "event_loop.cpp",
+            "target_kind": "component",
+            "target_id": "AIR-CW-101",
+        }
+        bad_link["review"]["integrity"]["content_sha256"] = (
+            compute_content_sha256(bad_link)
+        )
+        self.assertTrue(
+            any(
+                f.code == "schema_error" for f in validate_review_data(bad_link)
+            )
+        )
+
+        # element_link for decision/walkthrough/raaml_analysis rejects missing
+        # target_id or non-null code_target
+        for kind in ("decision", "walkthrough", "raaml_analysis"):
+            no_tid = copy.deepcopy(base)
+            no_tid["raaml_analyses"][0]["element_links"][0] = {
+                "element_id": "loop-stall",
+                "link_text": "x",
+                "target_kind": kind,
+            }
+            no_tid["review"]["integrity"]["content_sha256"] = (
+                compute_content_sha256(no_tid)
+            )
+            self.assertTrue(
+                any(
+                    f.code == "schema_error"
+                    for f in validate_review_data(no_tid)
+                ),
+                f"expected schema_error for missing target_id ({kind})",
+            )
+
+            with_ct = copy.deepcopy(base)
+            with_ct["raaml_analyses"][0]["element_links"][0] = {
+                "element_id": "loop-stall",
+                "link_text": "x",
+                "target_kind": kind,
+                "target_id": base["decisions"][0]["id"],
+                "code_target": {"path": "src/runtime/event_loop.cpp"},
+            }
+            with_ct["review"]["integrity"]["content_sha256"] = (
+                compute_content_sha256(with_ct)
+            )
+            self.assertTrue(
+                any(
+                    f.code == "schema_error"
+                    for f in validate_review_data(with_ct)
+                ),
+                f"expected schema_error for non-null code_target ({kind})",
+            )
+
+    def test_raaml_semantic_paths_links_and_approvals(self) -> None:
+        base = self._make_raaml_review()
+
+        # Non-RAAML request setting raaml_request fails
+        unexp_req = copy.deepcopy(base)
+        unexp_req["review_evolution"]["expansion_requests"][-3]["request"][
+            "raaml_request"
+        ] = {"component_name": "loop"}
+        unexp_req["review"]["integrity"]["content_sha256"] = (
+            compute_content_sha256(unexp_req)
+        )
+        self.assertTrue(
+            any(
+                f.code == "unexpected_raaml_request"
+                for f in validate_review_data(unexp_req)
+            )
+        )
+
+        # FTA expansion request with FMEA-only fields fails
+        fta_fmea = copy.deepcopy(base)
+        fta_fmea["review_evolution"]["expansion_requests"][-2]["request"][
+            "raaml_request"
+        ]["failure_modes"] = ["LossOfFunction"]
+        fta_fmea["review_evolution"]["expansion_requests"][-2]["request"][
+            "raaml_request"
+        ]["rpn_scale_note"] = "1-10"
+        fta_fmea["review"]["integrity"]["content_sha256"] = (
+            compute_content_sha256(fta_fmea)
+        )
+        fta_fmea_findings = validate_review_data(fta_fmea)
+        self.assertEqual(
+            sum(
+                1
+                for f in fta_fmea_findings
+                if f.code == "unexpected_fmea_request_field"
+            ),
+            2,
+        )
+
+        # FMEA expansion request setting FTA-only unwanted_event fails
+        fmea_fta = copy.deepcopy(base)
+        fmea_fta["review_evolution"]["expansion_requests"][-1]["request"][
+            "raaml_request"
+        ]["unwanted_event"] = "Should not be on FMEA"
+        fmea_fta["review"]["integrity"]["content_sha256"] = (
+            compute_content_sha256(fmea_fta)
+        )
+        self.assertTrue(
+            any(
+                f.code == "unexpected_fta_request_field"
+                for f in validate_review_data(fmea_fta)
+            )
+        )
+
+        # Whitespace-only raaml_request fields fail with blank_raaml_field
+        blank_req = copy.deepcopy(base)
+        blank_req["review_evolution"]["expansion_requests"][-2]["request"][
+            "raaml_request"
+        ]["unwanted_event"] = "   "
+        blank_req["review_evolution"]["expansion_requests"][-2]["request"][
+            "raaml_request"
+        ]["controls_to_examine"] = ["   "]
+        blank_req["review_evolution"]["expansion_requests"][-1]["request"][
+            "raaml_request"
+        ]["component_name"] = "   "
+        blank_req["review_evolution"]["expansion_requests"][-1]["request"][
+            "raaml_request"
+        ]["rpn_scale_note"] = "   "
+        blank_req["review"]["integrity"]["content_sha256"] = (
+            compute_content_sha256(blank_req)
+        )
+        blank_findings = validate_review_data(blank_req)
+        self.assertEqual(
+            sum(1 for f in blank_findings if f.code == "blank_raaml_field"),
+            4,
+            f"expected 4 blank_raaml_field findings, got {blank_findings}",
+        )
+
+        # Unknown expansion_request_id fails with unknown_expansion_ref
+        unk_exp = copy.deepcopy(base)
+        unk_exp["raaml_analyses"][0]["expansion_request_id"] = "AIR-EXP-999"
+        unk_exp["review"]["integrity"]["content_sha256"] = (
+            compute_content_sha256(unk_exp)
+        )
+        self.assertTrue(
+            any(
+                f.code == "unknown_expansion_ref"
+                for f in validate_review_data(unk_exp)
+            )
+        )
+
+        # Mismatched expansion request type (fta -> raaml_fmea) fails
+        bad_exp = copy.deepcopy(base)
+        bad_exp["raaml_analyses"][0]["expansion_request_id"] = "AIR-EXP-103"
+        bad_exp["review"]["integrity"]["content_sha256"] = (
+            compute_content_sha256(bad_exp)
+        )
+        self.assertTrue(
+            any(
+                f.code == "invalid_raaml_expansion_type"
+                for f in validate_review_data(bad_exp)
+            )
+        )
+
+        # YAML path directly in docs/70-validation/raaml/ (no subdir) fails
+        flat_path = copy.deepcopy(base)
+        flat_path["raaml_analyses"][0]["yaml_path"] = (
+            "docs/70-validation/raaml/stall.yaml"
+        )
+        flat_path["review"]["integrity"]["content_sha256"] = (
+            compute_content_sha256(flat_path)
+        )
+        self.assertTrue(
+            any(
+                f.code == "schema_error"
+                for f in validate_review_data(flat_path)
+            )
+        )
+
+        # YAML path with .. traversal inside docs/70-validation/raaml/ fails
+        dotdot = copy.deepcopy(base)
+        dotdot["raaml_analyses"][0]["yaml_path"] = (
+            "docs/70-validation/raaml/fta/../../air/leak.yaml"
+        )
+        dotdot["review"]["integrity"]["content_sha256"] = (
+            compute_content_sha256(dotdot)
+        )
+        self.assertTrue(
+            any(
+                f.code == "invalid_raaml_yaml_path"
+                for f in validate_review_data(dotdot)
+            )
+        )
+
+        # FMEA setting transfer_yaml_paths fails
+        fmea_tx = copy.deepcopy(base)
+        fmea_tx["raaml_analyses"][1]["transfer_yaml_paths"] = [
+            "docs/70-validation/raaml/fmea/sqlite-store/sub.yaml"
+        ]
+        fmea_tx["review"]["integrity"]["content_sha256"] = (
+            compute_content_sha256(fmea_tx)
+        )
+        self.assertTrue(
+            any(
+                f.code == "unexpected_transfer_yaml_paths"
+                for f in validate_review_data(fmea_tx)
+            )
+        )
+
+        # Duplicate transfer path fails
+        dup_tx = copy.deepcopy(base)
+        dup_tx["raaml_analyses"][0]["transfer_yaml_paths"].append(
+            dup_tx["raaml_analyses"][0]["yaml_path"]
+        )
+        dup_tx["review"]["integrity"]["content_sha256"] = (
+            compute_content_sha256(dup_tx)
+        )
+        self.assertTrue(
+            any(
+                f.code == "duplicate_transfer_yaml_path"
+                for f in validate_review_data(dup_tx)
+            )
+        )
+
+        # Duplicate AIR-RAAML ID and dangling element_links fail
+        bad_refs = copy.deepcopy(base)
+        bad_refs["raaml_analyses"][0]["element_links"] = [
+            {
+                "element_id": "e1",
+                "link_text": "missing dec",
+                "target_kind": "decision",
+                "target_id": "AIR-UNKNOWN-999",
+            },
+            {
+                "element_id": "e2",
+                "link_text": "missing cw",
+                "target_kind": "walkthrough",
+                "target_id": "AIR-CW-999",
+            },
+            {
+                "element_id": "e3",
+                "link_text": "missing raaml",
+                "target_kind": "raaml_analysis",
+                "target_id": "AIR-RAAML-999",
+            },
+            {
+                "element_id": "e4",
+                "link_text": "self",
+                "target_kind": "raaml_analysis",
+                "target_id": "AIR-RAAML-001",
+            },
+        ]
+        bad_refs["raaml_analyses"].append(
+            copy.deepcopy(bad_refs["raaml_analyses"][1])
+        )
+        bad_refs["review"]["integrity"]["content_sha256"] = (
+            compute_content_sha256(bad_refs)
+        )
+        codes = {f.code for f in validate_review_data(bad_refs)}
+        self.assertTrue(
+            {
+                "duplicate_raaml_analysis_id",
+                "unknown_decision_ref",
+                "unknown_walkthrough_ref",
+                "unknown_raaml_ref",
+                "self_reference",
+            }.issubset(codes),
+            f"missing expected codes in {codes}",
+        )
+
+        # Targets, related_decisions, and element_links semantic checks
+        bad_meta = copy.deepcopy(base)
+        bad_meta["raaml_analyses"][0]["targets"] = [
+            {
+                "path": "   ",
+                "symbol": "EventLoop::tick",
+                "lines": "20-10",
+                "kind": "method",
+            }
+        ]
+        bad_meta["raaml_analyses"][0]["related_decisions"] = ["AIR-MISSING-999"]
+        bad_meta["raaml_analyses"][0]["element_links"][-1] = {
+            "element_id": "watchdog-off",
+            "link_text": "   ",
+            "target_kind": "component",
+            "code_target": {
+                "path": "   ",
+                "symbol": "EventLoop::tick",
+                "lines": "30-5",
+                "kind": "method",
+            },
+        }
+        bad_meta["review"]["integrity"]["content_sha256"] = (
+            compute_content_sha256(bad_meta)
+        )
+        meta_codes = {f.code for f in validate_review_data(bad_meta)}
+        self.assertTrue(
+            {
+                "blank_code_target_path",
+                "invalid_line_range",
+                "unknown_decision_ref",
+                "blank_raaml_field",
+            }.issubset(meta_codes),
+            f"missing expected semantic codes in {meta_codes}",
+        )
+
+        # Pending RAAML analysis with approved entry or unknown version fails
+        bad_app = copy.deepcopy(base)
+        bad_app["raaml_analyses"][1]["approvals"] = [
+            {
+                "id": "APP-RAAML-BAD",
+                "reviewer": {
+                    "name": "Bob Reviewer",
+                    "email": "bob@example.com",
+                },
+                "status": "approved",
+                "decided_at": "2026-12-17T08:30:00Z",
+                "approved_in_version": "9.9",
+            }
+        ]
+        bad_app["review"]["integrity"]["content_sha256"] = (
+            compute_content_sha256(bad_app)
+        )
+        app_codes = {f.code for f in validate_review_data(bad_app)}
+        self.assertIn("unexpected_raaml_approval", app_codes)
+        self.assertIn("unknown_version_ref", app_codes)
+
+        # Comments, approvals, and lifecycle edge cases on RAAML analyses
+        bad_lc = copy.deepcopy(base)
+        bad_lc["raaml_analyses"][0]["comments"].append(
+            {
+                "id": "CMT-RAAML-001",
+                "author": {
+                    "name": "   ",
+                    "email": "alice@example.com",
+                },
+                "created_at": "2026-12-17T08:26:00Z",
+                "text": "   ",
+            }
+        )
+        bad_lc["raaml_analyses"][0]["lifecycle"]["approved_in_version"] = "8.8"
+        bad_lc["raaml_analyses"][0]["approvals"] = [
+            {
+                "id": "APP-RAAML-001",
+                "reviewer": {
+                    "name": "   ",
+                    "email": "alice@example.com",
+                },
+                "status": "pending",
+                "decided_at": "2026-12-17T08:30:00Z",
+                "approved_in_version": "1.0",
+            },
+            {
+                "id": "APP-RAAML-001",
+                "reviewer": {
+                    "name": "Alice Reviewer",
+                    "email": "alice@example.com",
+                },
+                "status": "pending",
+                "decided_at": "2026-12-17T08:31:00Z",
+                "approved_in_version": None,
+            },
+        ]
+        bad_lc["raaml_analyses"][1]["lifecycle"]["approved_in_version"] = "1.0"
+        bad_lc["review"]["integrity"]["content_sha256"] = (
+            compute_content_sha256(bad_lc)
+        )
+        lc_codes = {f.code for f in validate_review_data(bad_lc)}
+        self.assertTrue(
+            {
+                "duplicate_comment_id",
+                "blank_comment_text",
+                "blank_actor_name",
+                "duplicate_approval_id",
+                "unexpected_approved_in_version",
+                "missing_raaml_approval",
+                "unknown_version_ref",
+            }.issubset(lc_codes),
+            f"missing expected lifecycle/approval codes in {lc_codes}",
+        )
+
+        # Approved entry without lifecycle block fails
+        no_lc = copy.deepcopy(base)
+        del no_lc["raaml_analyses"][0]["lifecycle"]
+        no_lc["review"]["integrity"]["content_sha256"] = compute_content_sha256(
+            no_lc
+        )
+        self.assertTrue(
+            any(
+                f.code == "unexpected_raaml_approval"
+                for f in validate_review_data(no_lc)
+            )
+        )
+
+        # Invalid ISO-8601 datetimes on RAAML approvals and comments fail
+        dt_doc = copy.deepcopy(base)
+        dt_doc["raaml_analyses"][0]["approvals"][0]["decided_at"] = "not-a-date"
+        dt_doc["raaml_analyses"][0]["comments"][0]["created_at"] = "bad-time"
+        dt_findings: list[Any] = []
+        _check_all_datetimes(dt_doc, dt_findings)
+        dt_locs = {
+            f.location for f in dt_findings if f.code == "invalid_datetime"
+        }
+        self.assertIn("raaml_analyses[0].approvals[0].decided_at", dt_locs)
+        self.assertIn("raaml_analyses[0].comments[0].created_at", dt_locs)
+
+    def test_raaml_repo_checks_and_transition_preservation(self) -> None:
+        base = self._make_raaml_review()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo = root / "target"
+            repo.mkdir()
+            cited = {
+                "CMakeLists.txt": 50,
+                "src/runtime/event_loop.cpp": 200,
+                "src/runtime/metrics.hpp": 100,
+                "src/parser/json_frame.cpp": 120,
+                "src/storage/sqlite_store.cpp": 140,
+                "docs/architecture.md": 60,
+                "docs/storage.md": 60,
+            }
+            for rel, count in cited.items():
+                fp = repo / rel
+                fp.parent.mkdir(parents=True, exist_ok=True)
+                fp.write_text(
+                    "\n".join(f"// line {i}" for i in range(1, count + 1))
+                    + "\n",
+                    encoding="utf-8",
+                )
+            raaml_files = [
+                "docs/70-validation/raaml/fta/event-loop-stall/stall.yaml",
+                (
+                    "docs/70-validation/raaml/fta/event-loop-stall/subtrees/"
+                    "io-deadlock.yaml"
+                ),
+                "docs/70-validation/raaml/fmea/sqlite-store/commit-loss.yaml",
+            ]
+            for rel in raaml_files:
+                fp = repo / rel
+                fp.parent.mkdir(parents=True, exist_ok=True)
+                fp.write_text("format: fta-1.0\n", encoding="utf-8")
+
+            # Valid repository with all RAAML YAML and component files passes
+            self.assertEqual(validate_review_data(base, repo=repo), [])
+
+            # Missing yaml_path fails with missing_repo_path
+            (repo / raaml_files[0]).unlink()
+            miss_main = validate_review_data(base, repo=repo)
+            self.assertTrue(
+                any(
+                    f.code == "missing_repo_path"
+                    and f.location == "raaml_analyses[0].yaml_path"
+                    for f in miss_main
+                ),
+                f"expected missing_repo_path on yaml_path, got {miss_main}",
+            )
+
+            # Directory at yaml_path fails with invalid_raaml_yaml_path
+            (repo / raaml_files[0]).mkdir()
+            dir_main = validate_review_data(base, repo=repo)
+            self.assertTrue(
+                any(
+                    f.code == "invalid_raaml_yaml_path"
+                    and f.location == "raaml_analyses[0].yaml_path"
+                    for f in dir_main
+                ),
+                f"expected invalid_raaml_yaml_path on dir, got {dir_main}",
+            )
+            (repo / raaml_files[0]).rmdir()
+
+            # Symlink resolving to flat file in docs/70-validation/raaml/ fails
+            flat_file = repo / "docs/70-validation/raaml/flat.yaml"
+            flat_file.write_text("format: fta-1.0\n", encoding="utf-8")
+            (repo / raaml_files[0]).symlink_to(flat_file)
+            flat_sym = validate_review_data(base, repo=repo)
+            self.assertTrue(
+                any(
+                    f.code == "invalid_raaml_yaml_path"
+                    and f.location == "raaml_analyses[0].yaml_path"
+                    for f in flat_sym
+                ),
+                f"expected invalid_raaml_yaml_path on flat symlink: {flat_sym}",
+            )
+            (repo / raaml_files[0]).unlink()
+            flat_file.unlink()
+            (repo / raaml_files[0]).write_text(
+                "format: fta-1.0\n", encoding="utf-8"
+            )
+
+            # Missing transfer_yaml_paths fails with missing_repo_path
+            (repo / raaml_files[1]).unlink()
+            miss_findings = validate_review_data(base, repo=repo)
+            self.assertTrue(
+                any(
+                    f.code == "missing_repo_path"
+                    and f.location == "raaml_analyses[0].transfer_yaml_paths[0]"
+                    for f in miss_findings
+                ),
+                f"expected missing_repo_path, got {miss_findings}",
+            )
+
+            # Symlink escaping docs/70-validation/raaml/ fails
+            escape_target = repo / "docs" / "architecture.md"
+            (repo / raaml_files[1]).symlink_to(escape_target)
+            esc_findings = validate_review_data(base, repo=repo)
+            self.assertTrue(
+                any(
+                    f.code == "path_outside_raaml_dir"
+                    and f.location == "raaml_analyses[0].transfer_yaml_paths[0]"
+                    for f in esc_findings
+                ),
+                f"expected path_outside_raaml_dir, got {esc_findings}",
+            )
+            (repo / raaml_files[1]).unlink()
+            (repo / raaml_files[1]).write_text(
+                "format: fta-1.0\n", encoding="utf-8"
+            )
+
+            # Out-of-bounds lines and missing path on raaml_analyses[].targets[]
+            bad_tgt = copy.deepcopy(base)
+            bad_tgt["raaml_analyses"][0]["targets"][0]["lines"] = "1-999"
+            bad_tgt["raaml_analyses"][1]["targets"][0]["path"] = "src/nope.cpp"
+            bad_tgt["review"]["integrity"]["content_sha256"] = (
+                compute_content_sha256(bad_tgt)
+            )
+            tgt_findings = validate_review_data(bad_tgt, repo=repo)
+            self.assertTrue(
+                any(
+                    f.code == "line_range_out_of_bounds"
+                    and f.location == "raaml_analyses[0].targets[0].lines"
+                    for f in tgt_findings
+                )
+            )
+            self.assertTrue(
+                any(
+                    f.code == "missing_repo_path"
+                    and f.location == "raaml_analyses[1].targets[0].path"
+                    for f in tgt_findings
+                )
+            )
+
+            # Out-of-bounds lines on element_links[].code_target fails
+            oob = copy.deepcopy(base)
+            oob["raaml_analyses"][0]["element_links"][-1]["code_target"][
+                "lines"
+            ] = "1-999"
+            oob["review"]["integrity"]["content_sha256"] = (
+                compute_content_sha256(oob)
+            )
+            self.assertTrue(
+                any(
+                    f.code == "line_range_out_of_bounds"
+                    and f.location
+                    == "raaml_analyses[0].element_links[3].code_target.lines"
+                    for f in validate_review_data(oob, repo=repo)
+                )
+            )
+
+            # Symlinked docs/70-validation/raaml escaping repo_root fails
+            outside_raaml = root / "external_raaml"
+            for rel in raaml_files:
+                sub = Path(rel).relative_to("docs/70-validation/raaml")
+                ext_fp = outside_raaml / sub
+                ext_fp.parent.mkdir(parents=True, exist_ok=True)
+                ext_fp.write_text("format: fta-1.0\n", encoding="utf-8")
+            shutil.rmtree(repo / "docs/70-validation/raaml")
+            (repo / "docs/70-validation/raaml").symlink_to(outside_raaml)
+            parent_esc = validate_review_data(base, repo=repo)
+            self.assertTrue(
+                any(
+                    f.code == "path_outside_raaml_dir"
+                    and f.location == "raaml_analyses[0].yaml_path"
+                    for f in parent_esc
+                ),
+                f"expected path_outside_raaml_dir on escaped dir: {parent_esc}",
+            )
+
+            # Symlink loop on docs/70-validation/raaml emits invalid_repo_path
+            (repo / "docs/70-validation/raaml").unlink()
+            (repo / "docs/70-validation/loop_b").symlink_to("raaml")
+            (repo / "docs/70-validation/raaml").symlink_to("loop_b")
+            loop_findings = validate_review_data(base, repo=repo)
+            self.assertTrue(
+                any(
+                    f.code == "invalid_repo_path"
+                    and f.location == "raaml_analyses[0].yaml_path"
+                    for f in loop_findings
+                ),
+                f"expected invalid_repo_path on symlink loop: {loop_findings}",
+            )
+
+        # Transition (--previous) preserves RAAML IDs, comments, and approvals
+        nxt = copy.deepcopy(base)
+        nxt["review"]["version"] = "1.1"
+        nxt["review"]["approvals"][0]["approved_version"] = "1.1"
+        nxt["version_history"].append(
+            {
+                "version": "1.1",
+                "timestamp": "2026-12-17T09:00:00Z",
+                "summary": "Regenerated.",
+            }
+        )
+        nxt["review"]["integrity"]["content_sha256"] = compute_content_sha256(
+            nxt
+        )
+        self.assertEqual(validate_review_data(nxt, previous_data=base), [])
+
+        dropped = copy.deepcopy(nxt)
+        dropped["raaml_analyses"] = [dropped["raaml_analyses"][0]]
+        dropped["review"]["integrity"]["content_sha256"] = (
+            compute_content_sha256(dropped)
+        )
+        self.assertTrue(
+            any(
+                f.code == "dropped_raaml_analysis_id"
+                for f in validate_review_data(dropped, previous_data=base)
+            )
+        )
+
+        tampered = copy.deepcopy(nxt)
+        tampered["raaml_analyses"][0]["comments"] = []
+        tampered["raaml_analyses"][0]["lifecycle"] = {
+            "review_status": "unreviewed",
+            "approval_status": "pending",
+            "approved_in_version": None,
+        }
+        tampered["raaml_analyses"][0]["approvals"] = []
+        tampered["review"]["integrity"]["content_sha256"] = (
+            compute_content_sha256(tampered)
+        )
+        t_codes = {
+            f.code for f in validate_review_data(tampered, previous_data=base)
+        }
+        self.assertIn("raaml_answer_not_preserved", t_codes)
+        self.assertIn("raaml_approval_not_preserved", t_codes)
+
+        # Changed expansion_request_id fails with provenance_not_preserved
+        bad_prov = copy.deepcopy(nxt)
+        bad_prov["review_evolution"]["expansion_requests"].append(
+            copy.deepcopy(
+                bad_prov["review_evolution"]["expansion_requests"][-2]
+            )
+        )
+        bad_prov["review_evolution"]["expansion_requests"][-1]["id"] = (
+            "AIR-EXP-199"
+        )
+        bad_prov["raaml_analyses"][0]["expansion_request_id"] = "AIR-EXP-199"
+        bad_prov["review"]["integrity"]["content_sha256"] = (
+            compute_content_sha256(bad_prov)
+        )
+        self.assertTrue(
+            any(
+                f.code == "provenance_not_preserved"
+                for f in validate_review_data(bad_prov, previous_data=base)
+            )
+        )
+
+        # Allowed needs_reapproval transition when listed in change_report
+        reapp_ok = copy.deepcopy(nxt)
+        reapp_ok["version_history"][-1]["change_report"] = {
+            "decisions_requiring_reapproval": ["AIR-RAAML-001"]
+        }
+        reapp_ok["raaml_analyses"][0]["lifecycle"] = {
+            "review_status": "needs_reapproval",
+            "approval_status": "pending",
+            "approved_in_version": None,
+        }
+        reapp_ok["raaml_analyses"][0]["approvals"] = []
+        reapp_ok["review"]["integrity"]["content_sha256"] = (
+            compute_content_sha256(reapp_ok)
+        )
+        self.assertEqual(validate_review_data(reapp_ok, previous_data=base), [])
+
+        # Unrecorded needs_reapproval (not in change_report) fails
+        reapp_unrec = copy.deepcopy(reapp_ok)
+        reapp_unrec["version_history"][-1]["change_report"] = {
+            "decisions_requiring_reapproval": []
+        }
+        reapp_unrec["review"]["integrity"]["content_sha256"] = (
+            compute_content_sha256(reapp_unrec)
+        )
+        unrec_codes = {
+            f.code
+            for f in validate_review_data(reapp_unrec, previous_data=base)
+        }
+        self.assertIn("raaml_answer_not_preserved", unrec_codes)
+        self.assertIn("raaml_approval_not_preserved", unrec_codes)
+
+        # Dropping comments[] during a recorded needs_reapproval still fails
+        reapp_drop_cmt = copy.deepcopy(reapp_ok)
+        reapp_drop_cmt["raaml_analyses"][0]["comments"] = []
+        reapp_drop_cmt["review"]["integrity"]["content_sha256"] = (
+            compute_content_sha256(reapp_drop_cmt)
+        )
+        self.assertTrue(
+            any(
+                f.code == "raaml_answer_not_preserved"
+                and f.location == "raaml_analyses.AIR-RAAML-001.comments"
+                for f in validate_review_data(
+                    reapp_drop_cmt, previous_data=base
+                )
+            )
+        )
+
+        # Allowed superseded transition on RAAML analysis
+        sup_ok = copy.deepcopy(nxt)
+        sup_ok["raaml_analyses"][0]["lifecycle"] = {
+            "review_status": "superseded",
+            "approval_status": "superseded",
+            "approved_in_version": None,
+        }
+        sup_ok["review"]["integrity"]["content_sha256"] = (
+            compute_content_sha256(sup_ok)
+        )
+        self.assertEqual(validate_review_data(sup_ok, previous_data=base), [])
+
+    def test_validation_raaml_index_template_rules(self) -> None:
+        tpl = ROOT / "assets" / "templates" / "validation-raaml-index.md"
+        self.assertTrue(tpl.is_file(), f"Missing {tpl}")
+        text = tpl.read_text(encoding="utf-8")
+        self.assertIn("docs/70-validation/raaml/", text)
+        self.assertIn("build/air/", text)
+        self.assertIn("`raaml`", text)
+        self.assertIn("`air`", text)
+        self.assertIn("based on OMG RAAML 1.1", text)
+        self.assertNotIn("conforms to omg raaml", text.lower())
+        self.assertNotIn("compliant with omg raaml", text.lower())
 
 
 if __name__ == "__main__":

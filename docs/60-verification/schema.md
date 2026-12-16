@@ -57,3 +57,17 @@ changes only. It also verifies `.editorconfig`, `.docs-traceability-setup.yml`,
 and skill documents for {need}`SYS_SCHEMA_0001`, {need}`SWR_SCHEMA_0001`,
 {need}`SYS_APP_0001`, and {need}`SWR_APP_0001`.
 ```
+
+```{ver} Verify RAAML expansion, analysis, and storage layout rules
+:id: VER_SCHEMA_0005
+:status: active
+:tags: unit
+:verifies: SWR_SCHEMA_0005
+
+`ValidateReviewTests` in `tests/schema/test_validate_review.py` verifies
+`raaml_fta` and `raaml_fmea` expansion requests, `raaml_analyses[]`
+(`AIR-RAAML-*`) schema and link rules, and `docs/70-validation/raaml/` directory
+containment for {need}`SWR_SCHEMA_0005`. It verifies `element_links[]` targets,
+per-reviewer approvals, `--repo <target>` file and line-limit checks,
+`--previous` transition rules, and `assets/templates/validation-raaml-index.md`.
+```

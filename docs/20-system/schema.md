@@ -57,3 +57,19 @@ AIR must record `{ name, email }` on every entry in `review.approvals[]` for
 annotations. The schema must support SHA-256 fingerprints on approved items and
 cited source targets.
 ```
+
+```{swr} Validate on-demand RAAML FTA and FMEA expansion and analysis records
+:id: SWR_SCHEMA_0005
+:status: active
+:derives: SYS_SCHEMA_0001
+:traces: ADR_0012
+
+AIR must extend `expansion_request.type` with `raaml_fta` and `raaml_fmea` and
+structured `raaml_request` fields for {need}`SYS_SCHEMA_0001`. The schema must
+include an optional `raaml_analyses[]` (`AIR-RAAML-*`) array connected to
+`expansion_request_id` and canonical YAML files in directories in
+`docs/70-validation/raaml/`. The entry schema must include optional `targets[]`,
+`related_decisions[]`, `element_links[]` for diagram text links, per-reviewer
+`approvals[]`, `comments[]`, and `lifecycle`. AIR must supply
+`assets/templates/validation-raaml-index.md` for target repositories.
+```

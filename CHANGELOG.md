@@ -21,6 +21,15 @@ Changelog](https://keepachangelog.com).
 
 ### Added
 
+- Added `ADR_0012`, `SWR_SCHEMA_0005`, and `VER_SCHEMA_0005` for on-demand RAAML
+  Fault Tree Analysis (FTA) and Failure Mode and Effects Analysis (FMEA)
+  records. Extended `assets/schemas/air-review.schema.json` with `raaml_fta` and
+  `raaml_fmea` expansion types, `request.raaml_request`, and `raaml_analyses[]`
+  (`AIR-RAAML-*`) with `element_links[]` and per-reviewer approvals. Added
+  `assets/templates/validation-raaml-index.md`, updated
+  `references/yaml-schema.md`, extended `scripts/validate_review.py` with
+  `docs/70-validation/raaml/` containment, link, `--repo`, and `--previous`
+  checks, and added unit tests in `tests/schema/test_validate_review.py`.
 - Added open tasks (`TSK_0020` to `TSK_0026`) in `docs/records/TASKS.md` for
   on-demand Fault Tree Analysis (FTA) and Failure Mode and Effects Analysis
   (FMEA) with the `raaml` skill. These tasks include canonical YAML layouts in

@@ -255,6 +255,13 @@
         "$ref": "#/$defs/code_walkthrough"
       }
     },
+    "raaml_analyses": {
+      "type": "array",
+      "description": "Optional on-demand RAAML FTA and FMEA analyses referencing canonical YAML files in docs/70-validation/raaml/.",
+      "items": {
+        "$ref": "#/$defs/raaml_analysis"
+      }
+    },
     "uncertainty_register": {
       "type": "array",
       "items": {
@@ -1491,6 +1498,60 @@
               }
             }
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": { "const": "raaml_fta" }
+            },
+            "required": ["type"]
+          },
+          "then": {
+            "properties": {
+              "request": {
+                "required": ["raaml_request"],
+                "properties": {
+                  "raaml_request": {
+                    "type": "object",
+                    "required": ["unwanted_event"],
+                    "properties": {
+                      "unwanted_event": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": { "const": "raaml_fmea" }
+            },
+            "required": ["type"]
+          },
+          "then": {
+            "properties": {
+              "request": {
+                "required": ["raaml_request"],
+                "properties": {
+                  "raaml_request": {
+                    "type": "object",
+                    "required": ["component_name"],
+                    "properties": {
+                      "component_name": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
         }
       ],
       "properties": {
@@ -1506,6 +1567,8 @@
             "add_questions",
             "expand_question",
             "drill_down_code",
+            "raaml_fta",
+            "raaml_fmea",
             "investigate",
             "add_visualisation",
             "revise_question",
@@ -1569,6 +1632,12 @@
                 "function_overview",
                 "line_by_line",
                 null
+              ]
+            },
+            "raaml_request": {
+              "oneOf": [
+                { "$ref": "#/$defs/raaml_request" },
+                { "type": "null" }
               ]
             },
             "required_coverage": {
@@ -2135,6 +2204,394 @@
           "type": "array",
           "items": {
             "$ref": "#/$defs/walkthrough_approval"
+          }
+        },
+        "comments": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/comment"
+          }
+        }
+      }
+    },
+    "raaml_analysis_type": {
+      "type": "string",
+      "enum": ["fta", "fmea"],
+      "description": "RAAML analysis format type: Fault Tree Analysis (fta) or Failure Mode and Effects Analysis (fmea)."
+    },
+    "raaml_failure_mode_kind": {
+      "type": "string",
+      "enum": [
+        "LossOfFunction",
+        "PartialFunction",
+        "IntermittentFunction",
+        "DelayedFunction",
+        "ExceedingFunction",
+        "DegradationOfFunction",
+        "UnintendedFunction"
+      ],
+      "description": "Verbatim OMG RAAML 1.1 FMEA Library function failure class."
+    },
+    "raaml_subdir": {
+      "type": ["string", "null"],
+      "pattern": "^[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*$",
+      "description": "Relative directory path inside docs/70-validation/raaml/ (for example fta/kernel-panic or fmea/http-client)."
+    },
+    "raaml_request": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Structured parameters for on-demand raaml_fta and raaml_fmea expansion requests.",
+      "properties": {
+        "unwanted_event": {
+          "type": ["string", "null"],
+          "minLength": 1,
+          "description": "Target unwanted top event for raaml_fta."
+        },
+        "component_name": {
+          "type": ["string", "null"],
+          "minLength": 1,
+          "description": "Target component or item name for raaml_fmea (or optional subsystem scope for raaml_fta)."
+        },
+        "subdir": {
+          "$ref": "#/$defs/raaml_subdir"
+        },
+        "controls_to_examine": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Optional preventive or mitigating controls to assess."
+        },
+        "failure_modes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/raaml_failure_mode_kind"
+          },
+          "description": "Optional RAAML function failure classes of interest for raaml_fmea."
+        },
+        "rpn_scale_note": {
+          "type": ["string", "null"],
+          "description": "Optional SEV, DET, and OCC rating scale guidance for raaml_fmea."
+        }
+      }
+    },
+    "raaml_element_link": {
+      "type": "object",
+      "required": ["element_id", "link_text", "target_kind"],
+      "additionalProperties": false,
+      "description": "Traceability link injected into rendered RAAML diagram element text without modifying closed RAAML YAML.",
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "target_kind": {
+                "enum": ["decision", "walkthrough", "raaml_analysis"]
+              }
+            },
+            "required": ["target_kind"]
+          },
+          "then": {
+            "required": ["target_id"],
+            "properties": {
+              "target_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "code_target": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "target_kind": { "const": "component" }
+            },
+            "required": ["target_kind"]
+          },
+          "then": {
+            "required": ["code_target"],
+            "properties": {
+              "target_id": {
+                "type": "null"
+              },
+              "code_target": {
+                "$ref": "#/$defs/code_target"
+              }
+            }
+          }
+        }
+      ],
+      "properties": {
+        "element_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^\\S(.*\\S)?$",
+          "description": "Exact RAAML element name in the canonical YAML file (event, gate, item, cause, effect, or failureMode)."
+        },
+        "link_text": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Rendered text span or label inside the diagram element to turn into a link."
+        },
+        "target_kind": {
+          "type": "string",
+          "enum": ["decision", "walkthrough", "raaml_analysis", "component"]
+        },
+        "target_id": {
+          "type": ["string", "null"],
+          "minLength": 1
+        },
+        "code_target": {
+          "oneOf": [
+            { "$ref": "#/$defs/code_target" },
+            { "type": "null" }
+          ]
+        },
+        "note": {
+          "type": ["string", "null"]
+        }
+      }
+    },
+    "raaml_approval": {
+      "type": "object",
+      "required": [
+        "id",
+        "reviewer",
+        "status",
+        "decided_at",
+        "approved_in_version"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": { "const": "approved" }
+            },
+            "required": ["status"]
+          },
+          "then": {
+            "properties": {
+              "approved_in_version": {
+                "type": "string",
+                "pattern": "^[0-9]+\\.[0-9]+(\\.[0-9]+)?$"
+              }
+            }
+          }
+        }
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^\\S(.*\\S)?$"
+        },
+        "reviewer": {
+          "$ref": "#/$defs/actor"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["approved", "rejected", "pending", "needs_reapproval"]
+        },
+        "decided_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "approved_in_version": {
+          "type": ["string", "null"],
+          "pattern": "^[0-9]+\\.[0-9]+(\\.[0-9]+)?$"
+        },
+        "item_sha256": {
+          "type": ["string", "null"],
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      }
+    },
+    "raaml_analysis": {
+      "type": "object",
+      "required": [
+        "id",
+        "title",
+        "analysis_type",
+        "yaml_path",
+        "expansion_request_id",
+        "summary"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "lifecycle": {
+                "properties": {
+                  "approval_status": { "const": "approved" }
+                },
+                "required": ["approval_status"]
+              }
+            },
+            "required": ["lifecycle"]
+          },
+          "then": {
+            "required": ["approvals"],
+            "properties": {
+              "approvals": {
+                "type": "array",
+                "minItems": 1
+              },
+              "lifecycle": {
+                "required": ["review_status", "approved_in_version"],
+                "properties": {
+                  "review_status": { "const": "reviewed" },
+                  "approved_in_version": {
+                    "type": "string",
+                    "pattern": "^[0-9]+\\.[0-9]+(\\.[0-9]+)?$"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": ["lifecycle"]
+          },
+          "then": {
+            "anyOf": [
+              {
+                "properties": {
+                  "lifecycle": {
+                    "properties": {
+                      "review_status": { "const": "superseded" },
+                      "approval_status": { "const": "superseded" }
+                    },
+                    "required": ["review_status", "approval_status"]
+                  }
+                }
+              },
+              {
+                "properties": {
+                  "lifecycle": {
+                    "properties": {
+                      "review_status": {
+                        "not": { "const": "superseded" }
+                      },
+                      "approval_status": {
+                        "not": { "const": "superseded" }
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^AIR-RAAML-[0-9]{3,}$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "analysis_type": {
+          "$ref": "#/$defs/raaml_analysis_type"
+        },
+        "yaml_path": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^docs/70-validation/raaml/.+/.+\\.ya?ml$",
+          "description": "Relative path to canonical closed RAAML YAML file inside a subdirectory of docs/70-validation/raaml/."
+        },
+        "yaml_sha256": {
+          "type": ["string", "null"],
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "transfer_yaml_paths": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^docs/70-validation/raaml/.+/.+\\.ya?ml$"
+          },
+          "description": "Optional relative paths to TransferOut FTA subtree YAML files under docs/70-validation/raaml/."
+        },
+        "expansion_request_id": {
+          "type": "string",
+          "pattern": "^AIR-EXP-[0-9]{3,}$"
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1
+        },
+        "unwanted_event": {
+          "type": ["string", "null"]
+        },
+        "component_name": {
+          "type": ["string", "null"]
+        },
+        "controls_assessed": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "targets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/code_target"
+          }
+        },
+        "related_decisions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "element_links": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/raaml_element_link"
+          }
+        },
+        "lifecycle": {
+          "type": "object",
+          "required": [
+            "review_status",
+            "approval_status",
+            "approved_in_version"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "review_status": {
+              "type": "string",
+              "enum": [
+                "unreviewed",
+                "reviewed",
+                "needs_reapproval",
+                "superseded"
+              ]
+            },
+            "approval_status": {
+              "type": "string",
+              "enum": ["pending", "approved", "rejected", "superseded"]
+            },
+            "approved_in_version": {
+              "type": ["string", "null"],
+              "pattern": "^[0-9]+\\.[0-9]+(\\.[0-9]+)?$"
+            }
+          }
+        },
+        "approvals": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/raaml_approval"
           }
         },
         "comments": {

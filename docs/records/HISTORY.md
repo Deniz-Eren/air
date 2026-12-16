@@ -20,6 +20,33 @@ Keep entries newest first without changes to their initial IDs or links.
 :columns: id; title; status; traces as "Traces to"; traces_back as "Traced by"
 ```
 
+### TSK_0020 — Write RAAML schema contract, ADR, and YAML layout
+
+```{task} Write RAAML schema contract, ADR, and YAML layout
+---
+id: TSK_0020
+status: done
+traces: >-
+  SYS_SCHEMA_0001, SWR_SCHEMA_0001, SWR_SCHEMA_0003, SYS_EVOLUTION_0001,
+  ADR_0008
+---
+
+Completed 2026-12-17. Recorded `ADR_0012` for on-demand Fault Tree Analysis
+(FTA) and Failure Mode and Effects Analysis (FMEA) with the `raaml` skill (based
+on OMG RAAML 1.1, with no conformance claim). Added `SWR_SCHEMA_0005` and
+`VER_SCHEMA_0005`, and updated `ARC_SCHEMA_0001`, `ICD_SCHEMA_0001`, and
+`COMP_SCHEMA_0001`.
+
+Extended `assets/schemas/air-review.schema.json` with `raaml_fta` and
+`raaml_fmea` expansion types, structured `request.raaml_request` fields, and
+optional top-level `raaml_analyses[]` (`AIR-RAAML-*`) records with
+`element_links[]`, `lifecycle`, `approvals[]`, and `comments[]`. Added
+`assets/templates/validation-raaml-index.md`, updated
+`references/yaml-schema.md`, extended `scripts/validate_review.py` with
+`docs/70-validation/raaml/` containment, link, `--repo`, and `--previous`
+checks, and added unit tests in `tests/schema/test_validate_review.py`.
+```
+
 ### TSK_0016 — Write skill rules and show relative CLI paths
 
 ```{task} Write skill rules and show relative CLI paths

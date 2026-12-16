@@ -47,6 +47,8 @@ ISO_DATETIME_RE = re.compile(
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 LINE_RANGE_RE = re.compile(r"^[1-9][0-9]*(-[1-9][0-9]*)?$")
 SYMBOL_NAME_RE = re.compile(r"^\S(?:[^\r\n]*\S)?$")
+RAAML_YAML_DIR = "docs/70-validation/raaml"
+RAAML_EXPANSION_TYPE_MAP = {"fta": "raaml_fta", "fmea": "raaml_fmea"}
 
 
 @dataclass(frozen=True)
@@ -337,6 +339,42 @@ def _check_repo_evidence(
                 check_blank=False,
             )
 
+    for ridx, ra in enumerate(data.get("raaml_analyses", [])):
+        _check_raaml_repo_file(
+            ra.get("yaml_path"),
+            f"raaml_analyses[{ridx}].yaml_path",
+            repo_root,
+            findings,
+        )
+        for tidx, tpath in enumerate(ra.get("transfer_yaml_paths", [])):
+            _check_raaml_repo_file(
+                tpath,
+                f"raaml_analyses[{ridx}].transfer_yaml_paths[{tidx}]",
+                repo_root,
+                findings,
+            )
+        for tidx, ctarget in enumerate(ra.get("targets", [])):
+            _check_repo_target(
+                ctarget,
+                f"raaml_analyses[{ridx}].targets[{tidx}]",
+                repo_root,
+                line_cache,
+                findings,
+                check_blank=False,
+            )
+        for lidx, elink in enumerate(ra.get("element_links", [])):
+            if elink.get("target_kind") == "component" and isinstance(
+                elink.get("code_target"), dict
+            ):
+                _check_repo_target(
+                    elink["code_target"],
+                    f"raaml_analyses[{ridx}].element_links[{lidx}].code_target",
+                    repo_root,
+                    line_cache,
+                    findings,
+                    check_blank=False,
+                )
+
     imp = data.get("implementation_verification")
     if isinstance(imp, dict):
         for ridx, rec in enumerate(imp.get("conformance_records", [])):
@@ -349,6 +387,178 @@ def _check_repo_evidence(
                     line_cache,
                     findings,
                 )
+
+
+def _check_raaml_yaml_path(
+    raw_path: Any, loc: str, findings: list[ValidationFinding]
+) -> bool:
+    """Validate that a RAAML YAML path lives inside a RAAML_YAML_DIR subdir."""
+    if not isinstance(raw_path, str) or raw_path != raw_path.strip():
+        findings.append(
+            ValidationFinding(
+                loc,
+                "invalid_raaml_yaml_path",
+                f"RAAML YAML path '{raw_path}' must not have outer spaces.",
+            )
+        )
+        return False
+    prefix = f"{RAAML_YAML_DIR}/"
+    if (
+        "\\" in raw_path
+        or not raw_path.startswith(prefix)
+        or not raw_path.endswith((".yaml", ".yml"))
+    ):
+        findings.append(
+            ValidationFinding(
+                loc,
+                "invalid_raaml_yaml_path",
+                (
+                    f"RAAML YAML path '{raw_path}' must be a POSIX .yaml/.yml "
+                    f"path inside a subdirectory of '{RAAML_YAML_DIR}/'."
+                ),
+            )
+        )
+        return False
+    rel_parts = raw_path[len(prefix) :].split("/")
+    if len(rel_parts) < 2 or any(
+        not part or part in {".", ".."} or part != part.strip()
+        for part in rel_parts
+    ):
+        findings.append(
+            ValidationFinding(
+                loc,
+                "invalid_raaml_yaml_path",
+                (
+                    f"RAAML YAML path '{raw_path}' must sit inside a clear "
+                    f"subdirectory of '{RAAML_YAML_DIR}/' with no '.' or '..' "
+                    "segments."
+                ),
+            )
+        )
+        return False
+    return True
+
+
+def _check_raaml_repo_file(
+    raw_path: Any,
+    loc: str,
+    repo_root: Path,
+    findings: list[ValidationFinding],
+) -> None:
+    if not isinstance(raw_path, str) or not raw_path.strip():
+        return
+    rel_path = Path(raw_path)
+    if rel_path.is_absolute():
+        findings.append(
+            ValidationFinding(
+                loc,
+                "path_outside_raaml_dir",
+                f"RAAML YAML path '{raw_path}' must be relative.",
+            )
+        )
+        return
+    try:
+        raaml_root = (repo_root / RAAML_YAML_DIR).resolve(strict=False)
+    except (OSError, ValueError, RuntimeError) as exc:
+        findings.append(
+            ValidationFinding(
+                loc,
+                "invalid_repo_path",
+                (
+                    f"RAAML directory '{RAAML_YAML_DIR}/' cannot be resolved: "
+                    f"{exc}."
+                ),
+            )
+        )
+        return
+    if not raaml_root.is_relative_to(repo_root):
+        findings.append(
+            ValidationFinding(
+                loc,
+                "path_outside_raaml_dir",
+                (
+                    f"RAAML directory '{RAAML_YAML_DIR}/' resolves outside "
+                    "target repository root."
+                ),
+            )
+        )
+        return
+    try:
+        resolved_soft = (repo_root / rel_path).resolve(strict=False)
+    except (OSError, ValueError, RuntimeError) as exc:
+        findings.append(
+            ValidationFinding(
+                loc,
+                "invalid_repo_path",
+                f"RAAML YAML path '{raw_path}' cannot be resolved: {exc}.",
+            )
+        )
+        return
+    if not resolved_soft.is_relative_to(
+        repo_root
+    ) or not resolved_soft.is_relative_to(raaml_root):
+        findings.append(
+            ValidationFinding(
+                loc,
+                "path_outside_raaml_dir",
+                (f"RAAML YAML path '{raw_path}' escapes '{RAAML_YAML_DIR}/'."),
+            )
+        )
+        return
+    try:
+        resolved = (repo_root / rel_path).resolve(strict=True)
+    except FileNotFoundError:
+        findings.append(
+            ValidationFinding(
+                loc,
+                "missing_repo_path",
+                f"RAAML YAML path '{raw_path}' does not exist in repository.",
+            )
+        )
+        return
+    except (OSError, ValueError, RuntimeError) as exc:
+        findings.append(
+            ValidationFinding(
+                loc,
+                "invalid_repo_path",
+                f"RAAML YAML path '{raw_path}' cannot be resolved: {exc}.",
+            )
+        )
+        return
+    if not resolved.is_relative_to(repo_root) or not resolved.is_relative_to(
+        raaml_root
+    ):
+        findings.append(
+            ValidationFinding(
+                loc,
+                "path_outside_raaml_dir",
+                (
+                    f"RAAML YAML path '{raw_path}' resolves outside "
+                    f"'{RAAML_YAML_DIR}/'."
+                ),
+            )
+        )
+        return
+    if not resolved.is_file():
+        findings.append(
+            ValidationFinding(
+                loc,
+                "invalid_raaml_yaml_path",
+                f"RAAML YAML path '{raw_path}' must be a regular file.",
+            )
+        )
+        return
+    if len(resolved.relative_to(raaml_root).parts) < 2:
+        findings.append(
+            ValidationFinding(
+                loc,
+                "invalid_raaml_yaml_path",
+                (
+                    f"RAAML YAML path '{raw_path}' must resolve inside a "
+                    f"directory in '{RAAML_YAML_DIR}/'."
+                ),
+            )
+        )
 
 
 def _check_symbol_field(
@@ -603,6 +813,19 @@ def _check_all_datetimes(
                     f".comments[{cidx}].created_at",
                     findings,
                 )
+    for idx, ra in enumerate(data.get("raaml_analyses", [])):
+        for aidx, app in enumerate(ra.get("approvals", [])):
+            _check_datetime_field(
+                app.get("decided_at"),
+                f"raaml_analyses[{idx}].approvals[{aidx}].decided_at",
+                findings,
+            )
+        for cidx, cmt in enumerate(ra.get("comments", [])):
+            _check_datetime_field(
+                cmt.get("created_at"),
+                f"raaml_analyses[{idx}].comments[{cidx}].created_at",
+                findings,
+            )
     evo = data["review_evolution"]
     _check_datetime_field(
         evo.get("frozen_at"), "review_evolution.frozen_at", findings
@@ -1354,6 +1577,88 @@ def _check_uncertainties_and_evolution(
                 ctarget.get("symbol"), f"{ctloc}.symbol", findings
             )
 
+        raaml_req = req["request"].get("raaml_request")
+        req_type = req["type"]
+        if req_type not in {"raaml_fta", "raaml_fmea"}:
+            if raaml_req is not None:
+                findings.append(
+                    ValidationFinding(
+                        f"{loc}.request.raaml_request",
+                        "unexpected_raaml_request",
+                        (
+                            f"Expansion '{eid}' of type '{req_type}' must not "
+                            "set request.raaml_request."
+                        ),
+                    )
+                )
+        elif isinstance(raaml_req, dict):
+            rloc = f"{loc}.request.raaml_request"
+            for field in (
+                "unwanted_event",
+                "component_name",
+                "rpn_scale_note",
+            ):
+                fval = raaml_req.get(field)
+                if isinstance(fval, str) and not fval.strip():
+                    findings.append(
+                        ValidationFinding(
+                            f"{rloc}.{field}",
+                            "blank_raaml_field",
+                            f"Expansion '{eid}' {field} must not be blank.",
+                        )
+                    )
+            for cidx, ctrl in enumerate(
+                raaml_req.get("controls_to_examine", [])
+            ):
+                if isinstance(ctrl, str) and not ctrl.strip():
+                    findings.append(
+                        ValidationFinding(
+                            f"{rloc}.controls_to_examine[{cidx}]",
+                            "blank_raaml_field",
+                            (
+                                f"Expansion '{eid}' control entry must not be "
+                                "blank."
+                            ),
+                        )
+                    )
+            if req_type == "raaml_fta":
+                if raaml_req.get("failure_modes"):
+                    findings.append(
+                        ValidationFinding(
+                            f"{rloc}.failure_modes",
+                            "unexpected_fmea_request_field",
+                            (
+                                f"FTA expansion '{eid}' must not set "
+                                "FMEA-only field 'failure_modes'."
+                            ),
+                        )
+                    )
+                if raaml_req.get("rpn_scale_note") is not None:
+                    findings.append(
+                        ValidationFinding(
+                            f"{rloc}.rpn_scale_note",
+                            "unexpected_fmea_request_field",
+                            (
+                                f"FTA expansion '{eid}' must not set "
+                                "FMEA-only field 'rpn_scale_note'."
+                            ),
+                        )
+                    )
+            elif (
+                req_type == "raaml_fmea"
+                and raaml_req.get("unwanted_event") is not None
+            ):
+                findings.append(
+                    ValidationFinding(
+                        f"{rloc}.unwanted_event",
+                        "unexpected_fta_request_field",
+                        (
+                            f"FMEA expansion '{eid}' must not set "
+                            "FTA-only field 'unwanted_event'."
+                        ),
+                    )
+                )
+
     rev_status = data["review"]["status"]
     evo_status = evo["status"]
     if rev_status == "frozen":
@@ -1721,7 +2026,7 @@ def _check_code_walkthroughs(
     exp_types_by_id: dict[str, str],
     diagram_ids: set[str],
     findings: list[ValidationFinding],
-) -> None:
+) -> set[str]:
     cw_ids: set[str] = set()
     for idx, cw in enumerate(data.get("code_walkthroughs", [])):
         cwid = cw["id"]
@@ -2022,6 +2327,303 @@ def _check_code_walkthroughs(
                         "entries with status 'approved'.",
                     )
                 )
+    return cw_ids
+
+
+def _check_raaml_analyses(
+    data: dict[str, Any],
+    decisions_by_id: dict[str, dict[str, Any]],
+    cw_ids: set[str],
+    exp_types_by_id: dict[str, str],
+    findings: list[ValidationFinding],
+) -> None:
+    raaml_list = data.get("raaml_analyses", [])
+    raaml_ids: set[str] = set()
+    for idx, ra in enumerate(raaml_list):
+        rid = ra["id"]
+        loc = f"raaml_analyses[{idx}]"
+        if rid in raaml_ids:
+            findings.append(
+                ValidationFinding(
+                    loc,
+                    "duplicate_raaml_analysis_id",
+                    f"Duplicate RAAML analysis ID '{rid}'.",
+                )
+            )
+        raaml_ids.add(rid)
+
+    for idx, ra in enumerate(raaml_list):
+        rid = ra["id"]
+        loc = f"raaml_analyses[{idx}]"
+        atype = ra["analysis_type"]
+
+        exp_ref = ra["expansion_request_id"]
+        expected_exp_type = RAAML_EXPANSION_TYPE_MAP[atype]
+        if exp_ref not in exp_types_by_id:
+            findings.append(
+                ValidationFinding(
+                    f"{loc}.expansion_request_id",
+                    "unknown_expansion_ref",
+                    (
+                        f"RAAML analysis '{rid}' references unknown expansion "
+                        f"request '{exp_ref}'."
+                    ),
+                )
+            )
+        elif exp_types_by_id[exp_ref] != expected_exp_type:
+            findings.append(
+                ValidationFinding(
+                    f"{loc}.expansion_request_id",
+                    "invalid_raaml_expansion_type",
+                    (
+                        f"RAAML analysis '{rid}' ({atype}) references "
+                        f"'{exp_ref}' with type '{exp_types_by_id[exp_ref]}', "
+                        f"not '{expected_exp_type}'."
+                    ),
+                )
+            )
+
+        yaml_path = ra["yaml_path"]
+        _check_raaml_yaml_path(yaml_path, f"{loc}.yaml_path", findings)
+
+        transfer_paths = ra.get("transfer_yaml_paths", [])
+        if atype == "fmea" and transfer_paths:
+            findings.append(
+                ValidationFinding(
+                    f"{loc}.transfer_yaml_paths",
+                    "unexpected_transfer_yaml_paths",
+                    (
+                        f"FMEA analysis '{rid}' must not set FTA-only "
+                        "transfer_yaml_paths."
+                    ),
+                )
+            )
+        else:
+            seen_transfers: set[str] = set()
+            for tidx, tpath in enumerate(transfer_paths):
+                tloc = f"{loc}.transfer_yaml_paths[{tidx}]"
+                _check_raaml_yaml_path(tpath, tloc, findings)
+                if tpath == yaml_path or tpath in seen_transfers:
+                    findings.append(
+                        ValidationFinding(
+                            tloc,
+                            "duplicate_transfer_yaml_path",
+                            (
+                                f"RAAML analysis '{rid}' repeats or "
+                                f"self-references transfer YAML '{tpath}'."
+                            ),
+                        )
+                    )
+                seen_transfers.add(tpath)
+
+        for tidx, ctarget in enumerate(ra.get("targets", [])):
+            tloc = f"{loc}.targets[{tidx}]"
+            if not ctarget["path"].strip():
+                findings.append(
+                    ValidationFinding(
+                        f"{tloc}.path",
+                        "blank_code_target_path",
+                        f"RAAML analysis '{rid}' code target path is blank.",
+                    )
+                )
+            _check_line_range(ctarget.get("lines"), f"{tloc}.lines", findings)
+            _check_symbol_field(
+                ctarget.get("symbol"), f"{tloc}.symbol", findings
+            )
+
+        for rel_id in ra.get("related_decisions", []):
+            if rel_id not in decisions_by_id:
+                findings.append(
+                    ValidationFinding(
+                        f"{loc}.related_decisions",
+                        "unknown_decision_ref",
+                        (
+                            f"RAAML analysis '{rid}' references unknown "
+                            f"decision '{rel_id}'."
+                        ),
+                    )
+                )
+
+        for lidx, elink in enumerate(ra.get("element_links", [])):
+            lloc = f"{loc}.element_links[{lidx}]"
+            if not elink["element_id"].strip():
+                findings.append(
+                    ValidationFinding(
+                        f"{lloc}.element_id",
+                        "blank_raaml_field",
+                        f"RAAML element_id in '{rid}' must not be blank.",
+                    )
+                )
+            if not elink["link_text"].strip():
+                findings.append(
+                    ValidationFinding(
+                        f"{lloc}.link_text",
+                        "blank_raaml_field",
+                        f"RAAML link_text in '{rid}' must not be blank.",
+                    )
+                )
+            tkind = elink["target_kind"]
+            tid = elink.get("target_id")
+            if tkind == "decision":
+                if tid not in decisions_by_id:
+                    findings.append(
+                        ValidationFinding(
+                            f"{lloc}.target_id",
+                            "unknown_decision_ref",
+                            (
+                                f"RAAML element link in '{rid}' targets "
+                                f"unknown decision '{tid}'."
+                            ),
+                        )
+                    )
+            elif tkind == "walkthrough":
+                if tid not in cw_ids:
+                    findings.append(
+                        ValidationFinding(
+                            f"{lloc}.target_id",
+                            "unknown_walkthrough_ref",
+                            (
+                                f"RAAML element link in '{rid}' targets "
+                                f"unknown walkthrough '{tid}'."
+                            ),
+                        )
+                    )
+            elif tkind == "raaml_analysis":
+                if tid == rid:
+                    findings.append(
+                        ValidationFinding(
+                            f"{lloc}.target_id",
+                            "self_reference",
+                            (
+                                f"RAAML element link in '{rid}' cannot target "
+                                "itself."
+                            ),
+                        )
+                    )
+                elif tid not in raaml_ids:
+                    findings.append(
+                        ValidationFinding(
+                            f"{lloc}.target_id",
+                            "unknown_raaml_ref",
+                            (
+                                f"RAAML element link in '{rid}' targets "
+                                f"unknown RAAML analysis '{tid}'."
+                            ),
+                        )
+                    )
+            elif tkind == "component":
+                ctarget = elink.get("code_target")
+                if isinstance(ctarget, dict):
+                    ctloc = f"{lloc}.code_target"
+                    if not ctarget["path"].strip():
+                        findings.append(
+                            ValidationFinding(
+                                f"{ctloc}.path",
+                                "blank_code_target_path",
+                                (
+                                    f"RAAML element link component path in "
+                                    f"'{rid}' is blank."
+                                ),
+                            )
+                        )
+                    _check_line_range(
+                        ctarget.get("lines"), f"{ctloc}.lines", findings
+                    )
+                    _check_symbol_field(
+                        ctarget.get("symbol"), f"{ctloc}.symbol", findings
+                    )
+
+        _check_comments_list(
+            ra.get("comments", []), f"{loc}.comments", findings
+        )
+        ra_app_ids: set[str] = set()
+        ra_approved_entries = 0
+        for aidx, app in enumerate(ra.get("approvals", [])):
+            aid = app["id"]
+            aloc = f"{loc}.approvals[{aidx}]"
+            if not isinstance(aid, str) or not aid.strip():
+                findings.append(
+                    ValidationFinding(
+                        f"{aloc}.id",
+                        "blank_approval_id",
+                        f"Approval ID in '{rid}' must not be blank.",
+                    )
+                )
+            if aid in ra_app_ids:
+                findings.append(
+                    ValidationFinding(
+                        aloc,
+                        "duplicate_approval_id",
+                        f"Duplicate approval ID '{aid}' in '{rid}'.",
+                    )
+                )
+            ra_app_ids.add(aid)
+            _check_actor(app.get("reviewer"), f"{aloc}.reviewer", findings)
+            if app["status"] == "approved":
+                ra_approved_entries += 1
+            elif app.get("approved_in_version") is not None:
+                findings.append(
+                    ValidationFinding(
+                        f"{aloc}.approved_in_version",
+                        "unexpected_approved_in_version",
+                        (
+                            f"RAAML approval '{aid}' must not set "
+                            "approved_in_version when not approved."
+                        ),
+                    )
+                )
+
+        ra_lc = ra.get("lifecycle")
+        if isinstance(ra_lc, dict):
+            ra_app_st = ra_lc["approval_status"]
+            if ra_app_st == "approved":
+                if ra_approved_entries == 0:
+                    findings.append(
+                        ValidationFinding(
+                            f"{loc}.approvals",
+                            "missing_raaml_approval",
+                            (
+                                f"Approved RAAML analysis '{rid}' requires at "
+                                "least one approval entry with status "
+                                "'approved'."
+                            ),
+                        )
+                    )
+            else:
+                if ra_lc.get("approved_in_version") is not None:
+                    findings.append(
+                        ValidationFinding(
+                            f"{loc}.lifecycle.approved_in_version",
+                            "unexpected_approved_in_version",
+                            (
+                                f"RAAML analysis '{rid}' is '{ra_app_st}' and "
+                                "must not set approved_in_version."
+                            ),
+                        )
+                    )
+                if ra_app_st != "superseded" and ra_approved_entries > 0:
+                    findings.append(
+                        ValidationFinding(
+                            f"{loc}.approvals",
+                            "unexpected_raaml_approval",
+                            (
+                                f"RAAML analysis '{rid}' is '{ra_app_st}' and "
+                                "cannot contain entries with status "
+                                "'approved'."
+                            ),
+                        )
+                    )
+        elif ra_approved_entries > 0:
+            findings.append(
+                ValidationFinding(
+                    f"{loc}.approvals",
+                    "unexpected_raaml_approval",
+                    (
+                        f"RAAML analysis '{rid}' has no lifecycle block and "
+                        "cannot contain entries with status 'approved'."
+                    ),
+                )
+            )
 
 
 def _check_integrity_and_history(
@@ -2208,6 +2810,36 @@ def _check_integrity_and_history(
                             f"'{aver}' is not in version_history.",
                         )
                     )
+
+    for idx, ra in enumerate(data.get("raaml_analyses", [])):
+        ra_lc = ra.get("lifecycle")
+        if isinstance(ra_lc, dict):
+            ra_ver = ra_lc.get("approved_in_version")
+            if ra_ver is not None and ra_ver not in seen_versions:
+                findings.append(
+                    ValidationFinding(
+                        f"raaml_analyses[{idx}].lifecycle.approved_in_version",
+                        "unknown_version_ref",
+                        (
+                            f"RAAML analysis '{ra['id']}' approved_in_version "
+                            f"'{ra_ver}' is not in version_history."
+                        ),
+                    )
+                )
+        for aidx, app in enumerate(ra.get("approvals", [])):
+            aver = app.get("approved_in_version")
+            if aver is not None and aver not in seen_versions:
+                findings.append(
+                    ValidationFinding(
+                        f"raaml_analyses[{idx}].approvals[{aidx}]"
+                        ".approved_in_version",
+                        "unknown_version_ref",
+                        (
+                            f"RAAML approval '{app['id']}' version '{aver}' "
+                            "is not in version_history."
+                        ),
+                    )
+                )
 
     for idx, req in enumerate(
         data["review_evolution"].get("expansion_requests", [])
@@ -2590,6 +3222,85 @@ def validate_transition(
                         )
                     )
 
+    curr_raaml = {ra["id"]: ra for ra in current.get("raaml_analyses", [])}
+    for prev_ra in previous.get("raaml_analyses", []):
+        rid = prev_ra["id"]
+        if rid not in curr_raaml:
+            findings.append(
+                ValidationFinding(
+                    f"raaml_analyses.{rid}",
+                    "dropped_raaml_analysis_id",
+                    (
+                        f"Prior RAAML analysis '{rid}' disappeared during "
+                        "regeneration."
+                    ),
+                )
+            )
+            continue
+        curr_ra = curr_raaml[rid]
+        if curr_ra["expansion_request_id"] != prev_ra["expansion_request_id"]:
+            findings.append(
+                ValidationFinding(
+                    f"raaml_analyses.{rid}.expansion_request_id",
+                    "provenance_not_preserved",
+                    (
+                        f"RAAML analysis '{rid}' changed expansion_request_id "
+                        f"from '{prev_ra['expansion_request_id']}' to "
+                        f"'{curr_ra['expansion_request_id']}'."
+                    ),
+                )
+            )
+        prev_ra_lc = prev_ra.get("lifecycle") or {}
+        curr_ra_lc = curr_ra.get("lifecycle") or {}
+        ra_superseded = curr_ra_lc.get("review_status") == "superseded"
+        ra_reapproval_ok = (
+            prev_ra_lc.get("approval_status") == "approved"
+            and curr_ra_lc.get("review_status") == "needs_reapproval"
+            and rid in reapproval_ids
+            and curr_ra_lc.get("approval_status") == "pending"
+            and curr_ra_lc.get("approved_in_version") is None
+        )
+        if not ra_superseded and (curr_ra.get("comments") or []) != (
+            prev_ra.get("comments") or []
+        ):
+            findings.append(
+                ValidationFinding(
+                    f"raaml_analyses.{rid}.comments",
+                    "raaml_answer_not_preserved",
+                    (
+                        f"RAAML analysis '{rid}' field 'comments' changed "
+                        "during regeneration."
+                    ),
+                )
+            )
+        if not ra_superseded and not ra_reapproval_ok:
+            if (curr_ra.get("approvals") or []) != (
+                prev_ra.get("approvals") or []
+            ):
+                findings.append(
+                    ValidationFinding(
+                        f"raaml_analyses.{rid}.approvals",
+                        "raaml_answer_not_preserved",
+                        (
+                            f"RAAML analysis '{rid}' field 'approvals' "
+                            "changed during regeneration."
+                        ),
+                    )
+                )
+            for lc_key in ("approval_status", "approved_in_version"):
+                if prev_ra_lc.get(lc_key) != curr_ra_lc.get(lc_key):
+                    findings.append(
+                        ValidationFinding(
+                            f"raaml_analyses.{rid}.lifecycle.{lc_key}",
+                            "raaml_approval_not_preserved",
+                            (
+                                f"RAAML analysis '{rid}' lifecycle '{lc_key}' "
+                                "changed without superseding or recorded "
+                                "reapproval."
+                            ),
+                        )
+                    )
+
     return findings
 
 
@@ -2620,8 +3331,11 @@ def validate_review_data(
     exp_types_by_id = _check_uncertainties_and_evolution(
         data, domain_sections, decisions_by_id, findings
     )
-    _check_code_walkthroughs(
+    cw_ids = _check_code_walkthroughs(
         data, decisions_by_id, exp_types_by_id, diagram_ids, findings
+    )
+    _check_raaml_analyses(
+        data, decisions_by_id, cw_ids, exp_types_by_id, findings
     )
     _check_integrity_and_history(data, findings)
     if repo_root is not None:
@@ -2708,7 +3422,8 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help=(
             "Target repository root to verify evidence, code_targets, "
-            "annotations, and conformance paths and line limits."
+            "annotations, raaml_analyses, and conformance paths and line "
+            "limits."
         ),
     )
     parser.add_argument(

@@ -21,37 +21,6 @@ normative model through `:traces:`.
 :columns: id; title; status; traces as "Traces to"; traces_back as "Traced by"
 ```
 
-### TSK_0020 — Write RAAML schema contract, ADR, and YAML layout
-
-```{task} Write RAAML schema contract, ADR, and YAML layout
----
-id: TSK_0020
-status: open
-traces: >-
-  SYS_SCHEMA_0001, SWR_SCHEMA_0001, SWR_SCHEMA_0003, SYS_EVOLUTION_0001,
-  ADR_0008
----
-
-Record `ADR_0012` for on-demand Fault Tree Analysis (FTA) and Failure Mode and
-Effects Analysis (FMEA) with the `raaml` skill. Keep canonical `fta-1.0` and
-`fmea-1.0` YAML files in clear directories in `docs/70-validation/raaml/`. Use
-layouts such as `fta/<event-or-subsystem>/` and
-`fmea/<component-or-subsystem>/`. Tell readers that `raaml` is based on OMG
-RAAML 1.1, and do not write that it has conformance. Update the layered
-specifications in `docs/`.
-
-Extend `assets/schemas/air-review.schema.json` with `raaml_fta` and `raaml_fmea`
-selections in `expansion_request.type`. Include structured fields for unwanted
-events, target components, directory names, failure modes, and controls. Add an
-optional top-level `raaml_analyses[]` (`AIR-RAAML-*`) array for connected YAML
-paths in `docs/70-validation/raaml/`. Record `expansion_request_id`,
-`related_decisions[]`, `targets[]`, `element_links[]` for diagram links,
-`lifecycle`, `approvals[]`, and `comments[]`. Add
-`assets/templates/validation-raaml-index.md`, update
-`scripts/validate_review.py` for path and link checks, and add unit tests in
-`tests/schema/`.
-```
-
 ### TSK_0021 — Build the RAAML validation, HTML generation, and link module
 
 ```{task} Build the RAAML validation, HTML generation, and link module
