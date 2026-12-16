@@ -20,6 +20,32 @@ Keep entries newest first without changes to their initial IDs or links.
 :columns: id; title; status; traces as "Traces to"; traces_back as "Traced by"
 ```
 
+### TSK_0013 — Add a C and C++ parser for component fingerprints
+
+```{task} Add a C and C++ parser for component fingerprints
+---
+id: TSK_0013
+status: done
+traces: >-
+  SYS_SCHEMA_0001, SWR_SCHEMA_0004, SYS_EVOLUTION_0001, SWR_EVOLUTION_0003,
+  COMP_EVOLUTION_0001
+---
+
+Completed 2026-12-16. Added the C and C++ `tree-sitter` parser in
+`tools/air/c_cpp_treesitter_parser.py` (`CTreeSitterParser` and
+`CppTreeSitterParser`). Replaced `_extract_brace_symbol` in
+`tools/air/code_fingerprint.py` with the new C and C++ parsers. Found functions,
+methods, `class`, `struct`, `union`, `enum`, `namespace`, `template`, `typedef`,
+`using`, and `#define` items with full symbol names.
+
+Calculated standard SHA-256 fingerprints and parsed comments, string literals,
+and `#ifdef` sections without syntax errors. Examined `tree-sitter`,
+`tree-sitter-c`, and `tree-sitter-cpp` in `requirements.txt` and
+`docs/THIRD-PARTY-NOTICES.md`. Updated `COMP_EVOLUTION_0001`, added
+`VER_EVOLUTION_0006`, and added unit and Git hook tests in
+`tests/evolution/test_c_cpp_treesitter_parser.py`.
+```
+
 ### TSK_0012 — Add a Python AST parser for component fingerprints
 
 ```{task} Add a Python AST parser for component fingerprints

@@ -70,3 +70,20 @@ inner `def`, `async def`, `class`, method, `@decorator`, and module constant
 items. They also verify that code changes above and below approved Python
 components keep active approvals unchanged.
 ```
+
+```{ver} Verify the C and C++ component parser and kept approvals
+:id: VER_EVOLUTION_0006
+:status: active
+:tags: integration
+:verifies: SWR_SCHEMA_0004, SWR_EVOLUTION_0003
+
+`CCppParserRegistryTests`, `CTreeSitterParserTests`, `CppTreeSitterParserTests`,
+and `CCppApprovalRetentionTests` in
+`tests/evolution/test_c_cpp_treesitter_parser.py` examine
+`tools/air/c_cpp_treesitter_parser.py` and `tools/air/code_fingerprint.py` for
+{need}`SWR_SCHEMA_0004` and {need}`SWR_EVOLUTION_0003`. They examine SHA-256
+fingerprints for C and C++ functions, methods, `class`, `struct`, `union`,
+`enum`, `namespace`, `template`, `typedef`, `using`, and `#define` items. They
+also examine comments, string literals, `#ifdef` sections, error paths, and kept
+approvals after line changes in C and C++ files.
+```

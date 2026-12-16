@@ -16,7 +16,6 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
-import re
 import subprocess
 import sys
 from pathlib import Path
@@ -26,6 +25,7 @@ _TOOLS_DIR = Path(__file__).resolve().parent
 if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
 
+from c_cpp_treesitter_parser import CppTreeSitterParser, CTreeSitterParser
 from component_parser import (
     DEFAULT_PARSER_REGISTRY,
     AmbiguousComponentError,
@@ -42,14 +42,18 @@ from component_parser import (
 from python_ast_parser import PythonAstParser
 
 register_parser(PythonAstParser())
+register_parser(CTreeSitterParser())
+register_parser(CppTreeSitterParser())
 
 __all__ = [
     "DEFAULT_PARSER_REGISTRY",
     "AmbiguousComponentError",
+    "CTreeSitterParser",
     "ComponentNotFoundError",
     "ComponentParseError",
     "ComponentParser",
     "ComponentSyntaxError",
+    "CppTreeSitterParser",
     "ParsedComponent",
     "ParserRegistry",
     "PythonAstParser",
@@ -294,54 +298,6 @@ def resolve_source_component(
     )
 
 
-def _extract_brace_symbol(text: str, symbol: str) -> str | None:
-    """Locate a C/C++/JS/Rust/Go/Java symbol block by matching braces."""
-    lines = text.replace("\r\n", "\n").splitlines()
-    norm = symbol.strip()
-    leaf = re.split(r"::|\.", norm)[-1]
-    if not leaf:
-        return None
-    esc_full = re.escape(norm)
-    esc_leaf = re.escape(leaf)
-    patterns = [
-        re.compile(rf"(?:^|[\s:*&]){esc_full}\s*(?:\([^;]*\)|[:{{])"),
-    ]
-    if esc_leaf != esc_full:
-        patterns.append(
-            re.compile(rf"(?:^|[\s:*&]){esc_leaf}\s*(?:\([^;]*\)|[:{{])")
-        )
-    start_idx: int | None = None
-    for def_re in patterns:
-        for idx, line in enumerate(lines):
-            stripped = line.strip()
-            if stripped.startswith(("//", "#", "/*", "*")):
-                continue
-            if def_re.search(line) and not stripped.endswith(";"):
-                start_idx = idx
-                break
-        if start_idx is not None:
-            break
-    if start_idx is None:
-        return None
-
-    depth = 0
-    seen_open = False
-    end_idx = start_idx
-    for idx in range(start_idx, len(lines)):
-        for ch in lines[idx]:
-            if ch == "{":
-                depth += 1
-                seen_open = True
-            elif ch == "}":
-                depth -= 1
-        end_idx = idx
-        if seen_open and depth <= 0:
-            break
-    if not seen_open:
-        return None
-    return "\n".join(lines[start_idx : end_idx + 1])
-
-
 def read_git_blob(repo_root: Path, spec: str) -> str | None:
     """Read a UTF-8 file from Git (for example ':path' or 'HEAD:path')."""
     proc = subprocess.run(
@@ -385,10 +341,6 @@ def compute_source_fingerprint(
                     raise
                 return None
             return component.sha256
-
-        snippet = _extract_brace_symbol(text, symbol)
-        if snippet is not None:
-            return _sha256_text(snippet)
 
     if lines and lines.strip():
         sliced = _extract_line_slice(text, lines)

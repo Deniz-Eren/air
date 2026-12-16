@@ -21,6 +21,14 @@ Changelog](https://keepachangelog.com).
 
 ### Added
 
+- Added the C and C++ `tree-sitter` parser
+  (`tools/air/c_cpp_treesitter_parser.py`) and replaced the brace-count method
+  in `tools/air/code_fingerprint.py`. The parser finds functions, methods,
+  `class`, `struct`, `union`, `enum`, `namespace`, `template`, `typedef`,
+  `using`, and `#define` items. It calculates standard SHA-256 fingerprints with
+  full symbol names and parses comments, string literals, and `#ifdef` sections
+  without syntax errors. Added `VER_EVOLUTION_0006` and unit and Git hook tests
+  in `tests/evolution/test_c_cpp_treesitter_parser.py`.
 - Added the component parser interface (`tools/air/component_parser.py`) and the
   full Python AST parser (`tools/air/python_ast_parser.py`) for
   `tools/air/code_fingerprint.py`. The parser finds top-level and inner `def`,

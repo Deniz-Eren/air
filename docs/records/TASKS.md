@@ -21,29 +21,6 @@ normative model through `:traces:`.
 :columns: id; title; status; traces as "Traces to"; traces_back as "Traced by"
 ```
 
-### TSK_0013 — Add a C and C++ parser for component fingerprints
-
-```{task} Add a C and C++ parser for component fingerprints
----
-id: TSK_0013
-status: open
-traces: >-
-  SYS_SCHEMA_0001, SWR_SCHEMA_0004, SYS_EVOLUTION_0001, SWR_EVOLUTION_0003,
-  COMP_EVOLUTION_0001
----
-
-Replace the brace-count method in `tools/air/code_fingerprint.py` with the
-selected C and C++ parser. Find C and C++ functions, methods, `class`, `struct`,
-`union`, `enum`, `namespace`, `template`, `typedef`, `using`, and `#define`
-items. Calculate standard SHA-256 fingerprints for each parsed component. Parse
-comments, string literals, and `#ifdef` sections without syntax errors.
-
-Record each third-party parser in `requirements.txt` and
-`docs/THIRD-PARTY-NOTICES.md`. Add automatic tests that change one C or C++
-component. Make sure that components with no changes keep the same fingerprints
-after line changes.
-```
-
 ### TSK_0014 — Connect parsed component fingerprints to approval verification
 
 ```{task} Connect parsed component fingerprints to approval verification

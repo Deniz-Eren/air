@@ -46,13 +46,13 @@ item.
 
 ## 4. Source-Code Symbol Fingerprints Across Languages
 
-- **Limitation:** `tools/air/code_fingerprint.py` extracts Python symbols with
-  the Python `ast` module. It extracts C, C++, JavaScript, TypeScript, Rust, Go,
-  and Java symbols with brace-pair heuristics. For other languages, it uses
-  explicit line ranges or whole-file SHA-256 hashes.
-- **Mitigation:** Always record exact `lines` ranges next to `symbol` in
-  evidence items and walkthrough targets. Source hashes then stay deterministic
-  across all languages.
+- **Limitation:** `tools/air/code_fingerprint.py` parses Python components with
+  the Python `ast` module. It parses C and C++ components with `tree-sitter`
+  (`tree-sitter-c` and `tree-sitter-cpp`). For other languages, it uses explicit
+  line ranges or full-file SHA-256 hashes.
+- **Mitigation:** Record accurate `lines` ranges next to `symbol` and
+  `component_kind` in evidence items and walkthrough targets. Source hashes then
+  stay the same across all languages.
 
 ## 5. Cryptographic Approval Signatures and Hook Environment
 
