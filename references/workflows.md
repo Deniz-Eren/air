@@ -66,11 +66,13 @@ For each significant design area discovered in Phase 1:
    and [questionnaire-design.md](questionnaire-design.md). Keep initial reviews
    at an architectural level and do not include `code_walkthroughs` without a
    `drill_down_code` request.
-4. Validate the YAML strictly:
+4. Validate the YAML strictly and verify cited paths and line limits in
+   `<target>`:
 
    ```bash
    "$SKILL/scripts/air-python" "$SKILL/scripts/validate_review.py" \
-     "<target>/docs/70-validation/air/air-review-v1.0.yaml"
+     "<target>/docs/70-validation/air/air-review-v1.0.yaml" \
+     --repo "<target>"
    ```
 
 5. When `<target>` is a Git repository, examine installed Git hooks first in
@@ -109,8 +111,13 @@ For each significant design area discovered in Phase 1:
 
    The generator pre-fills reviewer `{ name, email }` from Git user
    configuration and directs YAML outputs back to
-   `<target>/docs/70-validation/air/`. Add `--serve` (with optional `--port`) to
-   operate `build/air/` on `127.0.0.1` and write validated YAML directly into
+   `<target>/docs/70-validation/air/`. When `--repo` is set and
+   `--skip-validate` is not set, it runs `--repo` evidence and line-limit checks
+   automatically. It scans YAML tokens with `yaml.scan()` to reject `&`, `*`,
+   `<<`, `!`, and multi-document YAML files. It shows a notice for Mermaid
+   diagram headers not in `mermaid-offline.js` and stops with an error when
+   `--strict-app` is set. Add `--serve` (with optional `--port`) to operate
+   `build/air/` on `127.0.0.1` and write validated YAML directly into
    `<target>/docs/70-validation/air/` without file selection. Offline `file://`
    operation stays available in `<target>/build/air/index.html`.
 

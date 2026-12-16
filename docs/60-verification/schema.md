@@ -25,9 +25,11 @@ Schema strictness, unique IDs, and referential integrity for
 `artifact_scope` checks for {need}`SWR_CORE_0004`. It verifies standard
 component identity (`symbol`, `component_kind`, and `code_target.kind`) and
 single-range `lines` checks (`1 <= start <= end`) across all evidence, code
-target, and annotation records. It also verifies multi-reviewer approval
-traceability, freeze seals, and answer preservation for {need}`SWR_SCHEMA_0002`
-and {need}`SWR_SCHEMA_0004`.
+target, and annotation records. It also verifies `--repo <target>` repository
+containment, file presence, and line-limit checks across `evidence[]`,
+`code_targets[]`, `annotations[]`, and conformance records. It also verifies
+multi-reviewer approval traceability, freeze seals, and answer preservation for
+{need}`SWR_SCHEMA_0002` and {need}`SWR_SCHEMA_0004`.
 ```
 
 ```{ver} Verify docs/70-validation/air/ YAML storage layout

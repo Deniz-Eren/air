@@ -15,9 +15,12 @@ traces: ADR_0004, ADR_0006, ADR_0008, ADR_0009, ADR_0010, ADR_0011
 ---
 
 `scripts/validate_review.py` validates AIR Review YAML files against
-`assets/schemas/air-review.schema.json`. It also verifies unique IDs,
-referential integrity, decision states, review freeze rules, handover readiness,
-and answer-preserving version transitions for {need}`ARC_SCHEMA_0001`.
+`assets/schemas/air-review.schema.json`. It checks unique IDs, referential
+integrity, decision states, review freeze rules, handover readiness, and
+answer-preserving version transitions for {need}`ARC_SCHEMA_0001`. With `--repo
+<target>`, it makes sure paths in `evidence[]`, `code_targets[]`,
+`annotations[]`, and conformance records are in `<target>`. It also makes sure
+each `lines` range stays in the line limit of the target file.
 `tools/air/yaml_format.py` gives one standard YAML output layout that matches
 `assets/templates/app/yaml-codec.js` across all Python CLI tools.
 ```

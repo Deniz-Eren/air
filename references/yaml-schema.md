@@ -247,7 +247,7 @@ Validate a review YAML file with `scripts/validate_review.py` through
 
 ```bash
 "$SKILL/scripts/air-python" "$SKILL/scripts/validate_review.py" \
-  path/to/air-review.yaml
+  path/to/air-review.yaml --repo "<target>"
 ```
 
 Compute the canonical `content_sha256` digest before you seal a frozen or
@@ -267,6 +267,9 @@ Validate regeneration preservation against an earlier review version:
 
 Additional validator options:
 
+- `--repo <target>`: Make sure paths in `evidence[]`, `code_targets[]`,
+  `annotations[]`, and conformance records are in `<target>`. Make sure each
+  `lines` range stays in the line limit of the target file.
 - `--strict-completion`: Fails when an active decision has `pending` or
   `requires_investigation` disposition, `unreviewed`, `needs_investigation`, or
   `needs_reapproval` review status, or `pending` approval status.

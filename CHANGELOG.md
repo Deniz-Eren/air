@@ -21,6 +21,16 @@ Changelog](https://keepachangelog.com).
 
 ### Added
 
+- Added `--repo <target>` to `scripts/validate_review.py` to make sure given
+  paths in `evidence[]`, `code_targets[]`, `annotations[]`, and conformance
+  records are in `<target>`. Made sure each `lines` range stays in the line
+  limit of the target file. Connected automatic `--repo` checks in
+  `tools/air/generate_app.py` when `--repo` is set and `--skip-validate` is not
+  set. Added `yaml.scan()` token checks in `tools/air/generate_app.py` to reject
+  `&`, `*`, `<<`, `!`, and multi-document YAML files. Added notices for Mermaid
+  diagram headers not in `mermaid-offline.js` and `--strict-app` error stops,
+  with updated docs and automatic tests in
+  `tests/schema/test_validate_review.py` and `tests/app/test_html_app.py`.
 - Added the C and C++ `tree-sitter` parser
   (`tools/air/c_cpp_treesitter_parser.py`) and replaced the brace-count method
   in `tools/air/code_fingerprint.py`. The parser finds functions, methods,

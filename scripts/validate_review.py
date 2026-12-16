@@ -87,6 +87,17 @@ def _check_datetime_field(
         )
 
 
+def _parse_valid_line_range(value: Any) -> tuple[int, int] | None:
+    if not isinstance(value, str) or not LINE_RANGE_RE.fullmatch(value):
+        return None
+    parts = value.split("-")
+    start = int(parts[0])
+    end = int(parts[1]) if len(parts) == 2 else start
+    if end < start:
+        return None
+    return (start, end)
+
+
 def _check_line_range(
     value: Any, location: str, findings: list[ValidationFinding]
 ) -> None:
@@ -118,6 +129,226 @@ def _check_line_range(
                 ),
             )
         )
+
+
+def _check_repo_target(
+    entry: dict[str, Any],
+    loc: str,
+    repo_root: Path,
+    line_cache: dict[Path, int],
+    findings: list[ValidationFinding],
+    *,
+    check_blank: bool = True,
+) -> None:
+    raw_path = entry.get("path")
+    if not isinstance(raw_path, str) or not raw_path.strip():
+        if check_blank:
+            findings.append(
+                ValidationFinding(
+                    f"{loc}.path",
+                    "blank_evidence_path",
+                    "Repository path must not be blank.",
+                )
+            )
+        return
+
+    rel_path = Path(raw_path)
+    if rel_path.is_absolute():
+        findings.append(
+            ValidationFinding(
+                f"{loc}.path",
+                "path_outside_repo",
+                f"Path '{raw_path}' must be relative to the target repository.",
+            )
+        )
+        return
+
+    try:
+        resolved = (repo_root / rel_path).resolve(strict=False)
+    except (OSError, ValueError, RuntimeError) as exc:
+        findings.append(
+            ValidationFinding(
+                f"{loc}.path",
+                "invalid_repo_path",
+                f"Path '{raw_path}' cannot be resolved in repository: {exc}.",
+            )
+        )
+        return
+
+    if not resolved.is_relative_to(repo_root):
+        findings.append(
+            ValidationFinding(
+                f"{loc}.path",
+                "path_outside_repo",
+                f"Path '{raw_path}' escapes target repository root.",
+            )
+        )
+        return
+
+    try:
+        resolved = (repo_root / rel_path).resolve(strict=True)
+    except FileNotFoundError:
+        findings.append(
+            ValidationFinding(
+                f"{loc}.path",
+                "missing_repo_path",
+                f"Path '{raw_path}' does not exist in target repository.",
+            )
+        )
+        return
+    except (OSError, ValueError, RuntimeError) as exc:
+        findings.append(
+            ValidationFinding(
+                f"{loc}.path",
+                "invalid_repo_path",
+                f"Path '{raw_path}' cannot be resolved in repository: {exc}.",
+            )
+        )
+        return
+
+    if not resolved.is_relative_to(repo_root):
+        findings.append(
+            ValidationFinding(
+                f"{loc}.path",
+                "path_outside_repo",
+                f"Path '{raw_path}' escapes target repository root.",
+            )
+        )
+        return
+
+    lines_val = entry.get("lines")
+    parsed_range = _parse_valid_line_range(lines_val)
+    if parsed_range is None:
+        return
+
+    if not resolved.is_file():
+        findings.append(
+            ValidationFinding(
+                f"{loc}.lines",
+                "line_range_on_directory",
+                (
+                    f"Line range '{lines_val}' cannot apply to non-file path "
+                    f"'{raw_path}'."
+                ),
+            )
+        )
+        return
+
+    if resolved not in line_cache:
+        try:
+            text = resolved.read_text(encoding="utf-8", errors="replace")
+        except OSError as exc:
+            findings.append(
+                ValidationFinding(
+                    f"{loc}.path",
+                    "invalid_repo_path",
+                    f"Path '{raw_path}' cannot be read in repository: {exc}.",
+                )
+            )
+            return
+        line_cache[resolved] = len(text.splitlines())
+    line_count = line_cache[resolved]
+    _start, end = parsed_range
+    if end > line_count:
+        findings.append(
+            ValidationFinding(
+                f"{loc}.lines",
+                "line_range_out_of_bounds",
+                (
+                    f"Line range '{lines_val}' exceeds line limit of "
+                    f"'{raw_path}' ({line_count} lines)."
+                ),
+            )
+        )
+
+
+def _check_repo_evidence(
+    data: dict[str, Any],
+    repo_root: Path,
+    findings: list[ValidationFinding],
+) -> None:
+    line_cache: dict[Path, int] = {}
+
+    for didx, dom in enumerate(data.get("domains", [])):
+        for kidx, kc in enumerate(dom.get("knowledge_checks", [])):
+            for eidx, ev in enumerate(kc.get("evidence", [])):
+                _check_repo_target(
+                    ev,
+                    f"domains[{didx}].knowledge_checks[{kidx}]"
+                    f".evidence[{eidx}]",
+                    repo_root,
+                    line_cache,
+                    findings,
+                )
+
+    for didx, dec in enumerate(data.get("decisions", [])):
+        for eidx, ev in enumerate(dec.get("evidence", [])):
+            _check_repo_target(
+                ev,
+                f"decisions[{didx}].evidence[{eidx}]",
+                repo_root,
+                line_cache,
+                findings,
+            )
+
+    for uidx, unc in enumerate(data.get("uncertainty_register", [])):
+        for eidx, ev in enumerate(unc.get("evidence_examined", [])):
+            _check_repo_target(
+                ev,
+                f"uncertainty_register[{uidx}].evidence_examined[{eidx}]",
+                repo_root,
+                line_cache,
+                findings,
+            )
+
+    evo = data.get("review_evolution")
+    if isinstance(evo, dict):
+        for ridx, req in enumerate(evo.get("expansion_requests", [])):
+            target = req.get("target")
+            if isinstance(target, dict):
+                for cidx, ctarget in enumerate(target.get("code_targets", [])):
+                    _check_repo_target(
+                        ctarget,
+                        f"review_evolution.expansion_requests[{ridx}]"
+                        f".target.code_targets[{cidx}]",
+                        repo_root,
+                        line_cache,
+                        findings,
+                        check_blank=False,
+                    )
+
+    for widx, cw in enumerate(data.get("code_walkthroughs", [])):
+        for tidx, ctarget in enumerate(cw.get("targets", [])):
+            _check_repo_target(
+                ctarget,
+                f"code_walkthroughs[{widx}].targets[{tidx}]",
+                repo_root,
+                line_cache,
+                findings,
+                check_blank=False,
+            )
+        for aidx, ann in enumerate(cw.get("annotations", [])):
+            _check_repo_target(
+                ann,
+                f"code_walkthroughs[{widx}].annotations[{aidx}]",
+                repo_root,
+                line_cache,
+                findings,
+                check_blank=False,
+            )
+
+    imp = data.get("implementation_verification")
+    if isinstance(imp, dict):
+        for ridx, rec in enumerate(imp.get("conformance_records", [])):
+            for eidx, ev in enumerate(rec.get("evidence", [])):
+                _check_repo_target(
+                    ev,
+                    f"implementation_verification.conformance_records[{ridx}]"
+                    f".evidence[{eidx}]",
+                    repo_root,
+                    line_cache,
+                    findings,
+                )
 
 
 def _check_symbol_field(
@@ -2368,8 +2599,15 @@ def validate_review_data(
     *,
     previous_data: Any = None,
     strict_completion: bool = False,
+    repo: Path | None = None,
 ) -> list[ValidationFinding]:
-    """Run JSON Schema, semantic, and optional transition checks."""
+    """Run JSON Schema, semantic, repo evidence, and transition checks."""
+    repo_root: Path | None = None
+    if repo is not None:
+        repo_root = Path(repo).resolve()
+        if not repo_root.is_dir():
+            raise FileNotFoundError(f"Repository directory not found: {repo}")
+
     findings = _validate_json_schema(data, schema_path)
     if findings or not isinstance(data, dict):
         return findings
@@ -2386,6 +2624,8 @@ def validate_review_data(
         data, decisions_by_id, exp_types_by_id, diagram_ids, findings
     )
     _check_integrity_and_history(data, findings)
+    if repo_root is not None:
+        _check_repo_evidence(data, repo_root, findings)
 
     if strict_completion:
         for did, dec in decisions_by_id.items():
@@ -2463,6 +2703,15 @@ def main(argv: list[str] | None = None) -> int:
         help="Optional previous review YAML to check answer preservation.",
     )
     parser.add_argument(
+        "--repo",
+        type=Path,
+        default=None,
+        help=(
+            "Target repository root to verify evidence, code_targets, "
+            "annotations, and conformance paths and line limits."
+        ),
+    )
+    parser.add_argument(
         "--strict-completion",
         action="store_true",
         help="Fail if any decision is pending or requires_investigation.",
@@ -2493,6 +2742,7 @@ def main(argv: list[str] | None = None) -> int:
             args.schema,
             previous_data=prev_data,
             strict_completion=args.strict_completion,
+            repo=args.repo,
         )
     except (
         OSError,

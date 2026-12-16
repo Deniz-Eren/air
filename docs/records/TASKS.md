@@ -21,29 +21,6 @@ normative model through `:traces:`.
 :columns: id; title; status; traces as "Traces to"; traces_back as "Traced by"
 ```
 
-### TSK_0015 — Add checks for repository evidence and browser-compatible files
-
-```{task} Add checks for repository evidence and browser-compatible files
----
-id: TSK_0015
-status: open
-traces: >-
-  SYS_SCHEMA_0001, SWR_SCHEMA_0001, SYS_APP_0001, SWR_APP_0001
----
-
-Add `--repo <target>` to `scripts/validate_review.py` to make sure given paths
-in `evidence[]`, `code_targets[]`, `annotations[]`, and conformance records are
-in `<target>`. Make sure each given `lines` range stays in the line limit of the
-target file. When `--repo` is set and `--skip-validate` is not set, do this
-check automatically in `tools/air/generate_app.py`.
-
-Scan YAML tokens with `yaml.scan()` in `tools/air/generate_app.py` and reject
-YAML `&`, `*`, `<<`, `!`, and multi-document YAML files. Show a notice for
-Mermaid diagram headers not in the included `mermaid-offline.js` set. When
-`--strict-app` is set, stop with an error. Add automatic tests for each error
-and notice path.
-```
-
 ### TSK_0016 — Write skill rules and show relative CLI paths
 
 ```{task} Write skill rules and show relative CLI paths

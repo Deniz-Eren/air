@@ -23,6 +23,7 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 import yaml
 
@@ -3047,6 +3048,420 @@ class ValidateReviewTests(unittest.TestCase):
                 ),
                 f"expected invalid_line_range at {expected_loc}, got "
                 f"{findings}",
+            )
+
+    def test_repo_evidence_paths_and_line_limits_all_locations(self) -> None:
+        d = _make_approved_review()
+        dec0 = d["decisions"][0]
+        d["review_evolution"]["expansion_requests"].append(
+            {
+                "id": "AIR-EXP-092",
+                "type": "drill_down_code",
+                "kind": "expansion",
+                "priority": "low",
+                "target": {
+                    "domain": dec0["domain"],
+                    "section": dec0["section"],
+                    "question_id": dec0["id"],
+                    "code_targets": [
+                        {
+                            "path": "src/a.cpp",
+                            "symbol": "run",
+                            "lines": "1-10",
+                            "kind": "function",
+                        }
+                    ],
+                },
+                "request": {
+                    "title": "Drill down",
+                    "description": "Inspect run.",
+                    "drill_down_mode": "line_by_line",
+                },
+                "requested_actions": ["Inspect"],
+                "created_at": "2026-12-16T10:00:00Z",
+                "processing": {
+                    "status": "resolved",
+                    "agent_response": "Done.",
+                    "resolved_in_version": "1.0",
+                },
+                "review_impact": {
+                    "questionnaire_update_required": True,
+                    "existing_answers_must_be_preserved": True,
+                    "new_questions_require_approval": True,
+                },
+            }
+        )
+        d["code_walkthroughs"] = [
+            {
+                "id": "AIR-CW-092",
+                "title": "Run walkthrough",
+                "mode": "line_by_line",
+                "expansion_request_id": "AIR-EXP-092",
+                "summary": "Walkthrough.",
+                "targets": [
+                    {
+                        "path": "src/a.cpp",
+                        "symbol": "run",
+                        "lines": "1-10",
+                        "kind": "function",
+                    }
+                ],
+                "annotations": [
+                    {
+                        "id": "ANN-092",
+                        "path": "src/a.cpp",
+                        "symbol": "run",
+                        "component_kind": "function",
+                        "lines": "1-10",
+                        "code": "void run() {}",
+                        "explanation": "Runs.",
+                    }
+                ],
+            }
+        ]
+        d["implementation_verification"] = {
+            "status": "in_progress",
+            "verified_at": None,
+            "conformance_records": [
+                {
+                    "decision_id": dec0["id"],
+                    "status": "implemented",
+                    "evidence": [
+                        {
+                            "path": "src/a.cpp",
+                            "lines": "1-10",
+                            "symbol": "run",
+                            "component_kind": "function",
+                            "kind": "source",
+                            "summary": "Implemented.",
+                        }
+                    ],
+                    "notes": "Verified.",
+                }
+            ],
+        }
+        d["review"]["integrity"]["content_sha256"] = compute_content_sha256(d)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo = root / "target"
+            repo.mkdir()
+
+            # Create every cited file and src/a.cpp with exact line counts
+            cited_files = {
+                "CMakeLists.txt": 50,
+                "src/runtime/event_loop.cpp": 200,
+                "src/runtime/metrics.hpp": 100,
+                "src/parser/json_frame.cpp": 120,
+                "src/storage/sqlite_store.cpp": 140,
+                "docs/architecture.md": 60,
+                "docs/storage.md": 60,
+                "src/a.cpp": 10,
+                "src/empty.cpp": 0,
+            }
+            for rel, count in cited_files.items():
+                fp = repo / rel
+                fp.parent.mkdir(parents=True, exist_ok=True)
+                content = (
+                    "\n".join(f"// line {i}" for i in range(1, count + 1))
+                    + "\n"
+                    if count > 0
+                    else ""
+                )
+                fp.write_text(content, encoding="utf-8")
+
+            # Inside symlink and directory without lines are valid
+            (repo / "src" / "alias.cpp").symlink_to("a.cpp")
+            (repo / "src" / "loop_a.cpp").symlink_to("loop_b.cpp")
+            (repo / "src" / "loop_b.cpp").symlink_to("loop_a.cpp")
+            outside = root / "outside.txt"
+            outside.write_text("secret\n", encoding="utf-8")
+            (repo / "src" / "escape.cpp").symlink_to(outside)
+
+            # All valid paths and exact-bound line ranges (1-10 on 10-line file)
+            self.assertEqual(validate_review_data(d, repo=repo), [])
+
+            # Directory with lines=None and internal symlink pass
+            dir_ok = copy.deepcopy(d)
+            dir_ok["decisions"][0]["evidence"][0]["path"] = "src"
+            dir_ok["decisions"][0]["evidence"][0]["lines"] = None
+            dir_ok["code_walkthroughs"][0]["targets"][0]["path"] = (
+                "src/alias.cpp"
+            )
+            dir_ok["review"]["integrity"]["content_sha256"] = (
+                compute_content_sha256(dir_ok)
+            )
+            self.assertEqual(validate_review_data(dir_ok, repo=repo), [])
+
+            # Missing repository root raises FileNotFoundError and CLI returns 2
+            missing_repo = root / "no-such-repo"
+            with self.assertRaises(FileNotFoundError):
+                validate_review_data(d, repo=missing_repo)
+
+            yaml_path = root / "review.yaml"
+            yaml_path.write_text(
+                yaml.safe_dump(d, sort_keys=False), encoding="utf-8"
+            )
+            self.assertEqual(main([str(yaml_path), "--repo", str(repo)]), 0)
+            self.assertEqual(
+                main([str(yaml_path), "--repo", str(missing_repo)]),
+                2,
+            )
+
+            # Missing path fails at all 7 locations
+            missing_mutators = [
+                (
+                    "domains[0].knowledge_checks[0].evidence[0].path",
+                    lambda rev: rev["domains"][0]["knowledge_checks"][0][
+                        "evidence"
+                    ][0].__setitem__("path", "src/missing_kc.cpp"),
+                ),
+                (
+                    "decisions[0].evidence[0].path",
+                    lambda rev: rev["decisions"][0]["evidence"][0].__setitem__(
+                        "path", "src/missing_dec.cpp"
+                    ),
+                ),
+                (
+                    "uncertainty_register[0].evidence_examined[0].path",
+                    lambda rev: rev["uncertainty_register"][0][
+                        "evidence_examined"
+                    ][0].__setitem__("path", "docs/missing_unc.md"),
+                ),
+                (
+                    (
+                        "review_evolution.expansion_requests[1].target"
+                        ".code_targets[0].path"
+                    ),
+                    lambda rev: rev["review_evolution"]["expansion_requests"][
+                        1
+                    ]["target"]["code_targets"][0].__setitem__(
+                        "path", "src/missing_ct.cpp"
+                    ),
+                ),
+                (
+                    "code_walkthroughs[0].targets[0].path",
+                    lambda rev: rev["code_walkthroughs"][0]["targets"][
+                        0
+                    ].__setitem__("path", "src/missing_cw_target.cpp"),
+                ),
+                (
+                    "code_walkthroughs[0].annotations[0].path",
+                    lambda rev: rev["code_walkthroughs"][0]["annotations"][
+                        0
+                    ].__setitem__("path", "src/missing_ann.cpp"),
+                ),
+                (
+                    (
+                        "implementation_verification.conformance_records[0]"
+                        ".evidence[0].path"
+                    ),
+                    lambda rev: rev["implementation_verification"][
+                        "conformance_records"
+                    ][0]["evidence"][0].__setitem__(
+                        "path", "src/missing_conf.cpp"
+                    ),
+                ),
+            ]
+            for expected_loc, mutate in missing_mutators:
+                rev = copy.deepcopy(d)
+                mutate(rev)
+                rev["review"]["integrity"]["content_sha256"] = (
+                    compute_content_sha256(rev)
+                )
+                findings = validate_review_data(rev, repo=repo)
+                self.assertTrue(
+                    any(
+                        f.code == "missing_repo_path"
+                        and f.location == expected_loc
+                        for f in findings
+                    ),
+                    f"expected missing_repo_path at {expected_loc}, got "
+                    f"{findings}",
+                )
+
+            # Out-of-bounds line range fails at all 7 locations
+            oob_mutators = [
+                (
+                    "domains[0].knowledge_checks[0].evidence[0].lines",
+                    lambda rev: rev["domains"][0]["knowledge_checks"][0][
+                        "evidence"
+                    ][0].__setitem__("lines", "1-201"),
+                ),
+                (
+                    "decisions[0].evidence[0].lines",
+                    lambda rev: rev["decisions"][0]["evidence"][0].__setitem__(
+                        "lines", "51"
+                    ),
+                ),
+                (
+                    "uncertainty_register[0].evidence_examined[0].lines",
+                    lambda rev: rev["uncertainty_register"][0][
+                        "evidence_examined"
+                    ][0].__setitem__("lines", "1-61"),
+                ),
+                (
+                    (
+                        "review_evolution.expansion_requests[1].target"
+                        ".code_targets[0].lines"
+                    ),
+                    lambda rev: rev["review_evolution"]["expansion_requests"][
+                        1
+                    ]["target"]["code_targets"][0].__setitem__("lines", "1-11"),
+                ),
+                (
+                    "code_walkthroughs[0].targets[0].lines",
+                    lambda rev: rev["code_walkthroughs"][0]["targets"][
+                        0
+                    ].__setitem__("lines", "11-12"),
+                ),
+                (
+                    "code_walkthroughs[0].annotations[0].lines",
+                    lambda rev: rev["code_walkthroughs"][0]["annotations"][
+                        0
+                    ].__setitem__("lines", "5-11"),
+                ),
+                (
+                    (
+                        "implementation_verification.conformance_records[0]"
+                        ".evidence[0].lines"
+                    ),
+                    lambda rev: rev["implementation_verification"][
+                        "conformance_records"
+                    ][0]["evidence"][0].__setitem__("lines", "1-11"),
+                ),
+            ]
+            for expected_loc, mutate in oob_mutators:
+                rev = copy.deepcopy(d)
+                mutate(rev)
+                rev["review"]["integrity"]["content_sha256"] = (
+                    compute_content_sha256(rev)
+                )
+                findings = validate_review_data(rev, repo=repo)
+                self.assertTrue(
+                    any(
+                        f.code == "line_range_out_of_bounds"
+                        and f.location == expected_loc
+                        for f in findings
+                    ),
+                    f"expected line_range_out_of_bounds at {expected_loc}, "
+                    f"got {findings}",
+                )
+
+            # Empty (0-line) file fails line_range_out_of_bounds
+            empty_rev = copy.deepcopy(d)
+            empty_rev["decisions"][0]["evidence"][0]["path"] = "src/empty.cpp"
+            empty_rev["decisions"][0]["evidence"][0]["lines"] = "1"
+            empty_rev["review"]["integrity"]["content_sha256"] = (
+                compute_content_sha256(empty_rev)
+            )
+            self.assertIn(
+                "line_range_out_of_bounds",
+                {f.code for f in validate_review_data(empty_rev, repo=repo)},
+            )
+
+            # Directory with explicit line range fails line_range_on_directory
+            dir_lines = copy.deepcopy(d)
+            dir_lines["decisions"][0]["evidence"][0]["path"] = "src"
+            dir_lines["decisions"][0]["evidence"][0]["lines"] = "1-2"
+            dir_lines["review"]["integrity"]["content_sha256"] = (
+                compute_content_sha256(dir_lines)
+            )
+            self.assertIn(
+                "line_range_on_directory",
+                {f.code for f in validate_review_data(dir_lines, repo=repo)},
+            )
+
+            # Blank path fails blank_evidence_path
+            blank_rev = copy.deepcopy(d)
+            blank_rev["decisions"][0]["evidence"][0]["path"] = "   "
+            blank_rev["review"]["integrity"]["content_sha256"] = (
+                compute_content_sha256(blank_rev)
+            )
+            self.assertIn(
+                "blank_evidence_path",
+                {f.code for f in validate_review_data(blank_rev, repo=repo)},
+            )
+
+            # Absolute path, .. traversal, and escaping symlink fail
+            for bad_path in (
+                str(outside),
+                "../outside.txt",
+                "src/escape.cpp",
+            ):
+                esc_rev = copy.deepcopy(d)
+                esc_rev["decisions"][0]["evidence"][0]["path"] = bad_path
+                esc_rev["review"]["integrity"]["content_sha256"] = (
+                    compute_content_sha256(esc_rev)
+                )
+                self.assertIn(
+                    "path_outside_repo",
+                    {f.code for f in validate_review_data(esc_rev, repo=repo)},
+                    f"expected path_outside_repo for {bad_path!r}",
+                )
+
+            # Embedded NUL byte and symlink loop report invalid_repo_path
+            for bad_resolve in ("src/bad\x00.cpp", "src/loop_a.cpp"):
+                inv_rev = copy.deepcopy(d)
+                inv_rev["decisions"][0]["evidence"][0]["path"] = bad_resolve
+                inv_rev["review"]["integrity"]["content_sha256"] = (
+                    compute_content_sha256(inv_rev)
+                )
+                inv_findings = validate_review_data(inv_rev, repo=repo)
+                self.assertTrue(
+                    any(
+                        f.code == "invalid_repo_path"
+                        and f.location == "decisions[0].evidence[0].path"
+                        for f in inv_findings
+                    ),
+                    f"expected invalid_repo_path for {bad_resolve!r}, "
+                    f"got {inv_findings}",
+                )
+
+            # OSError while reading target file reports invalid_repo_path
+            orig_read_text = Path.read_text
+
+            def _deny_cmake(self_path: Path, *args: Any, **kwargs: Any) -> str:
+                if self_path.name == "CMakeLists.txt":
+                    raise PermissionError("read denied")
+                return orig_read_text(self_path, *args, **kwargs)
+
+            with mock.patch.object(Path, "read_text", _deny_cmake):
+                unreadable_findings = validate_review_data(d, repo=repo)
+            self.assertTrue(
+                any(
+                    f.code == "invalid_repo_path"
+                    and f.location == "decisions[0].evidence[0].path"
+                    for f in unreadable_findings
+                ),
+                f"expected invalid_repo_path on read error, got "
+                f"{unreadable_findings}",
+            )
+
+            # CLI --repo --json exits 1 with structured findings
+            bad_cli_rev = copy.deepcopy(d)
+            bad_cli_rev["decisions"][0]["evidence"][0]["path"] = (
+                "src/does_not_exist.cpp"
+            )
+            bad_cli_rev["review"]["integrity"]["content_sha256"] = (
+                compute_content_sha256(bad_cli_rev)
+            )
+            bad_yaml = root / "bad-repo-review.yaml"
+            bad_yaml.write_text(
+                yaml.safe_dump(bad_cli_rev, sort_keys=False), encoding="utf-8"
+            )
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc_bad = main([str(bad_yaml), "--repo", str(repo), "--json"])
+            self.assertEqual(rc_bad, 1)
+            report = json.loads(buf.getvalue())
+            self.assertFalse(report["valid"])
+            self.assertTrue(
+                any(
+                    f["code"] == "missing_repo_path"
+                    and f["location"] == "decisions[0].evidence[0].path"
+                    for f in report["findings"]
+                )
             )
 
 

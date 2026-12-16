@@ -13,13 +13,18 @@ traces: ADR_0005, ADR_0007, ADR_0008, ADR_0009, ADR_0010
 ---
 
 `tools/air/generate_app.py` and `assets/templates/app/` satisfy
-{need}`ARC_APP_0001`. The generator checks canonical YAML, reads Git user
-configuration for reviewer `{ name, email }`, and writes disposable browser
-assets into `build/air/`. The client application draws Mermaid diagrams offline,
-preselects the current implementation separately from recommendations, and
-segregates `project_content`, `project_integration`, and `project_scaffolding`.
-It shows feedback notices for read-only system skills and supports
-multi-reviewer approvals, comments, and freeze edit locks. It also supports
-`AIR-EXP-*` drill-down requests, offline `code_walkthroughs`, and YAML outputs
-into `docs/70-validation/air/`.
+{need}`ARC_APP_0001`. The generator checks canonical YAML (with `--repo`
+evidence checks when `--repo` is set and `--skip-validate` is not set) and scans
+tokens with `yaml.scan()` to reject `&`, `*`, `<<`, `!`, and multi-document
+files. It shows notices for Mermaid headers not in `mermaid-offline.js` (and
+stops on `--strict-app`), reads Git reviewer `{ name, email }`, and writes
+disposable browser assets into `build/air/`.
+
+The client application draws Mermaid diagrams offline, preselects the current
+implementation separately from recommendations, and segregates
+`project_content`, `project_integration`, and `project_scaffolding`. It shows
+feedback notices for read-only system skills and supports multi-reviewer
+approvals, comments, and freeze edit locks. It also supports `AIR-EXP-*`
+drill-down requests, offline `code_walkthroughs`, and YAML outputs into
+`docs/70-validation/air/`.
 ```

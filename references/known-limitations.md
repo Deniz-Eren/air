@@ -27,9 +27,11 @@ item.
   `stateDiagram-v2`. Other Mermaid diagram types (such as `classDiagram` or
   `erDiagram`) output a readable source-preview SVG fallback.
 - **Mitigation:** Author review diagrams with `flowchart`, `sequenceDiagram`, or
-  `stateDiagram-v2` for native offline SVG output. If another Mermaid diagram
-  type is necessary, load a vendored `mermaid` script onto `globalThis.mermaid`.
-  `mermaid-offline.js` then delegates SVG output to it automatically.
+  `stateDiagram-v2` for native offline SVG output. `tools/air/generate_app.py`
+  shows a notice for Mermaid headers not in this set and stops with an error
+  when `--strict-app` is set. If another Mermaid diagram type is necessary, load
+  a vendored `mermaid` script onto `globalThis.mermaid`. `mermaid-offline.js`
+  then delegates SVG output to it automatically.
 
 ## 3. Browser YAML Codec Subset and Canonical YAML Layout
 
@@ -39,10 +41,13 @@ item.
   unquoted scalars, and flow collections). It does not support YAML anchors,
   aliases, merge keys (`<<`), custom tags, or multi-document streams.
 - **Mitigation:** Keep AIR review files within the canonical JSON-compatible
-  YAML subset. Python CLI tools (`tools/air/yaml_format.py`) and
-  `assets/templates/app/yaml-codec.js` write one standard YAML layout and do not
-  wrap lines at 80 columns so `diff` shows only human changes. Validate every
-  exported file with `scripts/validate_review.py` (which parses with PyYAML).
+  YAML subset. `tools/air/generate_app.py` scans YAML tokens with `yaml.scan()`
+  and rejects `&`, `*`, `<<`, `!`, and multi-document YAML files. Python CLI
+  tools (`tools/air/yaml_format.py`) and `assets/templates/app/yaml-codec.js`
+  write one standard YAML layout and do not wrap lines at 80 columns so `diff`
+  shows only human changes. Validate every exported file with
+  `scripts/validate_review.py` (with `--repo <target>` to verify cited paths and
+  line limits).
 
 ## 4. Source-Code Component Fingerprints Across Languages
 

@@ -456,6 +456,26 @@ class EvolutionWorkflowTests(unittest.TestCase):
             repo = Path(tmp) / "target-repo"
             air_dir = repo / "docs" / "70-validation" / "air"
             air_dir.mkdir(parents=True)
+            for rel_stub, num_lines in (
+                ("CMakeLists.txt", 50),
+                ("src/runtime/event_loop.cpp", 200),
+                ("src/runtime/metrics.hpp", 100),
+                ("src/parser/json_frame.cpp", 120),
+                ("src/storage/sqlite_store.cpp", 140),
+                ("src/system_architecture/arch-002.cpp", 40),
+                ("src/system_architecture/arch-003.cpp", 40),
+                ("src/resource_management/res-001.cpp", 40),
+                ("docs/architecture.md", 60),
+                ("docs/storage.md", 60),
+                ("docs/storage-policy.md", 40),
+            ):
+                stub_path = repo / rel_stub
+                stub_path.parent.mkdir(parents=True, exist_ok=True)
+                stub_path.write_text(
+                    "\n".join(f"// line {i}" for i in range(1, num_lines + 1))
+                    + "\n",
+                    encoding="utf-8",
+                )
             v10_path = air_dir / "air-review-v1.0.yaml"
             v10_path.write_text(
                 yaml.safe_dump(merged_v10, sort_keys=False), encoding="utf-8"

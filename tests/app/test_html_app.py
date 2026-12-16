@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import io
 import json
 import os
 import re
@@ -38,7 +39,12 @@ sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tools" / "air"))
 
 import generate_app as generate_app_mod
-from generate_app import create_review_server, generate_app
+from generate_app import (
+    check_browser_yaml_compatibility,
+    create_review_server,
+    find_unsupported_mermaid_diagrams,
+    generate_app,
+)
 from generate_app import main as generate_app_main
 from validate_review import compute_content_sha256, validate_review_data
 
@@ -1050,7 +1056,9 @@ class HtmlAppGeneratorTests(unittest.TestCase):
                 (repo / "build" / "air").resolve(),
                 val_dir.resolve(),
                 port=0,
+                repo=None,
                 skip_validate=False,
+                strict_app=False,
             )
             self.assertTrue((val_dir / "index.md").is_file())
 
@@ -1058,6 +1066,556 @@ class HtmlAppGeneratorTests(unittest.TestCase):
                 [str(yaml_path), "--serve", "--port", "70000"]
             )
             self.assertEqual(rc_bad_port, 1)
+
+            # Verify --repo and --strict-app are forwarded to serve_app
+            for rel, count in (
+                ("CMakeLists.txt", 50),
+                ("src/runtime/event_loop.cpp", 200),
+                ("src/runtime/metrics.hpp", 100),
+                ("src/parser/json_frame.cpp", 120),
+                ("src/storage/sqlite_store.cpp", 140),
+                ("docs/architecture.md", 60),
+                ("docs/storage.md", 60),
+            ):
+                fp = repo / rel
+                fp.parent.mkdir(parents=True, exist_ok=True)
+                fp.write_text(
+                    "\n".join(f"// line {i}" for i in range(1, count + 1))
+                    + "\n",
+                    encoding="utf-8",
+                )
+            with mock.patch.object(
+                generate_app_mod, "serve_app", return_value=0
+            ) as mocked_serve_strict:
+                rc_strict = generate_app_main(
+                    [
+                        str(yaml_path),
+                        "--repo",
+                        str(repo),
+                        "--strict-app",
+                        "--serve",
+                        "--port",
+                        "8088",
+                    ]
+                )
+            self.assertEqual(rc_strict, 0)
+            mocked_serve_strict.assert_called_once_with(
+                (repo / "build" / "air").resolve(),
+                val_dir.resolve(),
+                port=8088,
+                repo=repo,
+                skip_validate=False,
+                strict_app=True,
+            )
+
+    def test_generator_auto_validates_repo_evidence_when_repo_set(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "evidence-repo"
+            val_dir = repo / "docs" / "70-validation" / "air"
+            val_dir.mkdir(parents=True)
+            yaml_path = val_dir / "air-review-v1.0.yaml"
+            shutil.copyfile(SAMPLE_YAML, yaml_path)
+
+            # Without cited files, --repo fails automatically when validating
+            err_buf = io.StringIO()
+            with contextlib.redirect_stderr(err_buf):
+                rc_missing = generate_app_main(
+                    [str(yaml_path), "--repo", str(repo)]
+                )
+            self.assertEqual(rc_missing, 1)
+            self.assertIn("missing_repo_path", err_buf.getvalue())
+            self.assertFalse((repo / "build" / "air" / "index.html").exists())
+
+            # With --skip-validate, --repo check is skipped
+            rc_skip = generate_app_main(
+                [str(yaml_path), "--repo", str(repo), "--skip-validate"]
+            )
+            self.assertEqual(rc_skip, 0)
+            self.assertTrue((repo / "build" / "air" / "index.html").is_file())
+
+            # Populate cited files with valid line counts -> passes
+            cited_files = {
+                "CMakeLists.txt": 50,
+                "src/runtime/event_loop.cpp": 200,
+                "src/runtime/metrics.hpp": 100,
+                "src/parser/json_frame.cpp": 120,
+                "src/storage/sqlite_store.cpp": 140,
+                "docs/architecture.md": 60,
+                "docs/storage.md": 60,
+            }
+            for rel, count in cited_files.items():
+                fp = repo / rel
+                fp.parent.mkdir(parents=True, exist_ok=True)
+                fp.write_text(
+                    "\n".join(f"// line {i}" for i in range(1, count + 1))
+                    + "\n",
+                    encoding="utf-8",
+                )
+
+            out_ok = Path(tmp) / "out-ok"
+            rc_ok = generate_app_main(
+                [
+                    str(yaml_path),
+                    "--repo",
+                    str(repo),
+                    "--output",
+                    str(out_ok),
+                ]
+            )
+            self.assertEqual(rc_ok, 0)
+            self.assertTrue((out_ok / "index.html").is_file())
+
+            # Shorten CMakeLists.txt below cited line range -> fails
+            (repo / "CMakeLists.txt").write_text("line1\n", encoding="utf-8")
+            with self.assertRaises(ValueError) as ctx:
+                generate_app(yaml_path, repo=repo, output_dir=Path(tmp) / "bad")
+            self.assertIn("line_range_out_of_bounds", str(ctx.exception))
+
+            # Non-existent --repo directory fails with exit code 1
+            missing_repo = Path(tmp) / "no-such-repo"
+            err_missing_repo = io.StringIO()
+            with contextlib.redirect_stderr(err_missing_repo):
+                rc_missing_repo = generate_app_main(
+                    [str(yaml_path), "--repo", str(missing_repo)]
+                )
+            self.assertEqual(rc_missing_repo, 1)
+            self.assertIn(
+                "Repository directory not found", err_missing_repo.getvalue()
+            )
+
+    def test_generator_rejects_browser_incompatible_yaml_tokens(self) -> None:
+        # Allowed single-document YAML with ---/..., symbols inside strings
+        allowed_cases = [
+            '---\na: 1\nb: "use << & * ! in text"\n...\n',
+            "mermaid: |\n  flowchart TD\n  A --- B\n  B --> C\n",
+            'child:\n  "<<": "literal quoted key"\n',
+        ]
+        for raw in allowed_cases:
+            self.assertEqual(check_browser_yaml_compatibility(raw), [])
+
+        # Rejected YAML features: &, *, <<, !, %TAG, and multi-document files
+        rejected_cases = [
+            ("anchor", "base: &def_anchor\n  x: 1\n", "YAML anchor"),
+            (
+                "alias",
+                "base: &def_anchor\n  x: 1\nref: *def_anchor\n",
+                "YAML alias",
+            ),
+            ("merge_block", "child:\n  <<: {x: 1}\n", "YAML merge key"),
+            ("merge_flow", "child: {<<: {x: 1}}\n", "YAML merge key"),
+            ("tag_custom", "x: !custom 123\n", "YAML tag"),
+            ("tag_builtin", "x: !!str 123\n", "YAML tag"),
+            (
+                "tag_directive",
+                "%TAG !e! tag:example.com,2000:\n---\nx: !e!item 1\n",
+                "YAML directive ('%TAG')",
+            ),
+            (
+                "yaml_directive",
+                "%YAML 1.2\n---\na: 1\n",
+                "YAML directive ('%YAML')",
+            ),
+            ("multi_doc_sep", "a: 1\n---\nb: 2\n", "Multi-document YAML"),
+            (
+                "multi_doc_two_starts",
+                "---\na: 1\n---\nb: 2\n",
+                "Multi-document YAML",
+            ),
+            (
+                "multi_doc_after_end",
+                "a: 1\n...\nb: 2\n",
+                "Multi-document YAML",
+            ),
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            for label, raw_yaml, expected_msg in rejected_cases:
+                errs = check_browser_yaml_compatibility(raw_yaml)
+                self.assertTrue(
+                    any(expected_msg in e for e in errs),
+                    f"{label}: expected '{expected_msg}', got {errs}",
+                )
+                ypath = Path(tmp) / f"{label}.yaml"
+                ypath.write_text(raw_yaml, encoding="utf-8")
+                out_dir = Path(tmp) / f"out-{label}"
+                with self.assertRaises(ValueError) as ctx:
+                    generate_app(ypath, output_dir=out_dir, skip_validate=True)
+                self.assertIn(expected_msg, str(ctx.exception))
+                self.assertFalse((out_dir / "index.html").exists())
+
+                err_buf = io.StringIO()
+                with contextlib.redirect_stderr(err_buf):
+                    rc = generate_app_main(
+                        [
+                            str(ypath),
+                            "--output",
+                            str(out_dir),
+                            "--skip-validate",
+                        ]
+                    )
+                self.assertEqual(rc, 1)
+                self.assertIn(expected_msg, err_buf.getvalue())
+
+    def test_generator_mermaid_header_notices_and_strict_app(self) -> None:
+        base_data = yaml.safe_load(SAMPLE_YAML.read_text(encoding="utf-8"))
+        # Sample review uses only supported headers -> zero notices
+        self.assertEqual(find_unsupported_mermaid_diagrams(base_data), [])
+
+        # All supported headers pass with --strict-app
+        supported_data = copy.deepcopy(base_data)
+        supported_data["project"]["diagrams"] = [
+            {
+                "id": "DIAG-FLOW",
+                "title": "Flow",
+                "type": "system_architecture",
+                "mermaid": "flowchart TD\n  A --> B",
+            },
+            {
+                "id": "DIAG-GRAPH",
+                "title": "Graph",
+                "type": "component",
+                "mermaid": "graph LR\n  A --> B",
+            },
+            {
+                "id": "DIAG-SEQ",
+                "title": "Seq",
+                "type": "sequence",
+                "mermaid": "sequenceDiagram\n  A->>B: ping",
+            },
+            {
+                "id": "DIAG-STATE",
+                "title": "State",
+                "type": "state_machine",
+                "mermaid": "stateDiagram\n  [*] --> Idle",
+            },
+            {
+                "id": "DIAG-STATE2",
+                "title": "State v2",
+                "type": "state_machine",
+                "mermaid": "stateDiagram-v2\n  [*] --> Active",
+            },
+        ]
+        self.assertEqual(find_unsupported_mermaid_diagrams(supported_data), [])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ok_yaml = Path(tmp) / "supported.yaml"
+            ok_yaml.write_text(
+                yaml.safe_dump(supported_data, sort_keys=False),
+                encoding="utf-8",
+            )
+            ok_out = Path(tmp) / "ok-out"
+            err_buf = io.StringIO()
+            with contextlib.redirect_stderr(err_buf):
+                rc_ok = generate_app_main(
+                    [str(ok_yaml), "--output", str(ok_out), "--strict-app"]
+                )
+            self.assertEqual(rc_ok, 0)
+            self.assertEqual(err_buf.getvalue(), "")
+            self.assertTrue((ok_out / "index.html").is_file())
+
+            # Inject unsupported headers at all 4 diagram locations
+            bad_data = copy.deepcopy(base_data)
+            bad_data["project"]["diagrams"][0]["mermaid"] = (
+                "classDiagram\n  class Engine"
+            )
+            bad_data["decisions"][1]["diagrams"][0]["mermaid"] = (
+                "erDiagram\n  ORDER ||--o{ LINE : has"
+            )
+            bad_data["decisions"][1]["architecture_comparison"]["existing"][
+                "diagram_mermaid"
+            ] = "gantt\n  title Plan"
+            bad_data["review_evolution"]["expansion_requests"].append(
+                {
+                    "id": "AIR-EXP-099",
+                    "type": "drill_down_code",
+                    "kind": "expansion",
+                    "priority": "low",
+                    "target": {
+                        "domain": bad_data["decisions"][0]["domain"],
+                        "section": bad_data["decisions"][0]["section"],
+                        "question_id": bad_data["decisions"][0]["id"],
+                        "code_targets": [{"path": "CMakeLists.txt"}],
+                    },
+                    "request": {
+                        "title": "Drill",
+                        "description": "Check.",
+                        "drill_down_mode": "architectural_structure",
+                    },
+                    "requested_actions": ["Inspect"],
+                    "created_at": "2026-12-16T10:00:00Z",
+                    "processing": {
+                        "status": "resolved",
+                        "agent_response": "Done.",
+                        "resolved_in_version": "1.0",
+                    },
+                    "review_impact": {
+                        "questionnaire_update_required": True,
+                        "existing_answers_must_be_preserved": True,
+                        "new_questions_require_approval": True,
+                    },
+                }
+            )
+            bad_data["code_walkthroughs"] = [
+                {
+                    "id": "AIR-CW-099",
+                    "title": "Walkthrough",
+                    "mode": "architectural_structure",
+                    "expansion_request_id": "AIR-EXP-099",
+                    "summary": "Summary.",
+                    "targets": [{"path": "CMakeLists.txt"}],
+                    "diagrams": [
+                        {
+                            "id": "DIAG-CW-099",
+                            "title": "Unsupported",
+                            "type": "other",
+                            "mermaid": "stateDiagram-v3\n  [*] --> Done",
+                        }
+                    ],
+                }
+            ]
+
+            notices = find_unsupported_mermaid_diagrams(bad_data)
+            self.assertEqual(len(notices), 4)
+            joined = "\n".join(notices)
+            self.assertIn("project.diagrams[0].mermaid", joined)
+            self.assertIn("classDiagram", joined)
+            self.assertIn("decisions[1].diagrams[0].mermaid", joined)
+            self.assertIn("erDiagram", joined)
+            self.assertIn(
+                "decisions[1].architecture_comparison.existing.diagram_mermaid",
+                joined,
+            )
+            self.assertIn("gantt", joined)
+            self.assertIn("code_walkthroughs[0].diagrams[0].mermaid", joined)
+            self.assertIn("stateDiagram-v3", joined)
+
+            bad_yaml = Path(tmp) / "unsupported.yaml"
+            bad_yaml.write_text(
+                yaml.safe_dump(bad_data, sort_keys=False), encoding="utf-8"
+            )
+
+            # Default mode: prints notices to stderr and still generates app
+            notice_out = Path(tmp) / "notice-out"
+            collected: list[str] = []
+            stderr_default = io.StringIO()
+            with contextlib.redirect_stderr(stderr_default):
+                idx_path = generate_app(
+                    bad_yaml, output_dir=notice_out, notices=collected
+                )
+            self.assertTrue(idx_path.is_file())
+            self.assertEqual(len(collected), 4)
+            self.assertIn("notice:", stderr_default.getvalue())
+            self.assertIn("classDiagram", stderr_default.getvalue())
+
+            cli_notice_out = Path(tmp) / "cli-notice-out"
+            stderr_cli = io.StringIO()
+            with contextlib.redirect_stderr(stderr_cli):
+                rc_notice = generate_app_main(
+                    [str(bad_yaml), "--output", str(cli_notice_out)]
+                )
+            self.assertEqual(rc_notice, 0)
+            self.assertIn("notice:", stderr_cli.getvalue())
+            self.assertTrue((cli_notice_out / "index.html").is_file())
+
+            # --strict-app mode: stops with error and writes no output
+            strict_out = Path(tmp) / "strict-out"
+            with self.assertRaises(ValueError) as ctx:
+                generate_app(bad_yaml, output_dir=strict_out, strict_app=True)
+            self.assertIn("--strict-app", str(ctx.exception))
+            self.assertFalse((strict_out / "index.html").exists())
+
+            stderr_strict = io.StringIO()
+            with contextlib.redirect_stderr(stderr_strict):
+                rc_strict = generate_app_main(
+                    [
+                        str(bad_yaml),
+                        "--output",
+                        str(strict_out),
+                        "--strict-app",
+                    ]
+                )
+            self.assertEqual(rc_strict, 1)
+            self.assertIn("error:", stderr_strict.getvalue())
+            self.assertIn("--strict-app", stderr_strict.getvalue())
+            self.assertFalse((strict_out / "index.html").exists())
+
+    def test_serve_post_rejects_incompatible_yaml_and_strict_mermaid(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "srv-strict"
+            val_dir = repo / "docs" / "70-validation" / "air"
+            val_dir.mkdir(parents=True)
+            for rel, count in (
+                ("CMakeLists.txt", 50),
+                ("src/runtime/event_loop.cpp", 200),
+                ("src/runtime/metrics.hpp", 100),
+                ("src/parser/json_frame.cpp", 120),
+                ("src/storage/sqlite_store.cpp", 140),
+                ("docs/architecture.md", 60),
+                ("docs/storage.md", 60),
+            ):
+                fp = repo / rel
+                fp.parent.mkdir(parents=True, exist_ok=True)
+                fp.write_text(
+                    "\n".join(f"// line {i}" for i in range(1, count + 1))
+                    + "\n",
+                    encoding="utf-8",
+                )
+            yaml_path = val_dir / "air-review-v1.0.yaml"
+            shutil.copyfile(SAMPLE_YAML, yaml_path)
+            app_dir = generate_app(yaml_path, repo=repo).parent
+
+            server, token = create_review_server(
+                app_dir, val_dir, port=0, repo=repo, strict_app=True
+            )
+            port = server.server_address[1]
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                # Browser-incompatible YAML anchor rejected with 400
+                req_anchor = urllib.request.Request(
+                    f"http://127.0.0.1:{port}/api/save",
+                    data=json.dumps(
+                        {
+                            "filename": "air-review-v1.0.yaml",
+                            "yaml": "base: &a\n  x: 1\nref: *a\n",
+                        }
+                    ).encode("utf-8"),
+                    headers={
+                        "Content-Type": "application/json",
+                        "X-AIR-Token": token,
+                    },
+                    method="POST",
+                )
+                with self.assertRaises(urllib.error.HTTPError) as ctx:
+                    urllib.request.urlopen(req_anchor)
+                self.assertEqual(ctx.exception.code, 400)
+                body = json.loads(ctx.exception.read().decode("utf-8"))
+                self.assertIn("Browser-incompatible YAML", body["error"])
+
+                # Missing repository evidence path rejected with 400
+                missing_ev = yaml.safe_load(
+                    SAMPLE_YAML.read_text(encoding="utf-8")
+                )
+                missing_ev["decisions"][0]["evidence"][0]["path"] = (
+                    "src/missing_in_serve.cpp"
+                )
+                req_missing = urllib.request.Request(
+                    f"http://127.0.0.1:{port}/api/save",
+                    data=json.dumps(
+                        {
+                            "filename": "air-review-v1.0.yaml",
+                            "yaml": yaml.safe_dump(missing_ev, sort_keys=False),
+                        }
+                    ).encode("utf-8"),
+                    headers={
+                        "Content-Type": "application/json",
+                        "X-AIR-Token": token,
+                    },
+                    method="POST",
+                )
+                with self.assertRaises(urllib.error.HTTPError) as ctx_miss:
+                    urllib.request.urlopen(req_missing)
+                self.assertEqual(ctx_miss.exception.code, 400)
+                body_miss = json.loads(
+                    ctx_miss.exception.read().decode("utf-8")
+                )
+                self.assertIn("missing_repo_path", body_miss["error"])
+
+                # Out-of-bounds line range rejected with 400
+                oob_ev = yaml.safe_load(SAMPLE_YAML.read_text(encoding="utf-8"))
+                oob_ev["decisions"][0]["evidence"][0]["lines"] = "1-99"
+                req_oob = urllib.request.Request(
+                    f"http://127.0.0.1:{port}/api/save",
+                    data=json.dumps(
+                        {
+                            "filename": "air-review-v1.0.yaml",
+                            "yaml": yaml.safe_dump(oob_ev, sort_keys=False),
+                        }
+                    ).encode("utf-8"),
+                    headers={
+                        "Content-Type": "application/json",
+                        "X-AIR-Token": token,
+                    },
+                    method="POST",
+                )
+                with self.assertRaises(urllib.error.HTTPError) as ctx_oob:
+                    urllib.request.urlopen(req_oob)
+                self.assertEqual(ctx_oob.exception.code, 400)
+                body_oob = json.loads(ctx_oob.exception.read().decode("utf-8"))
+                self.assertIn("line_range_out_of_bounds", body_oob["error"])
+
+                # Unsupported Mermaid diagram rejected when strict_app=True
+                bad_mermaid = yaml.safe_load(
+                    SAMPLE_YAML.read_text(encoding="utf-8")
+                )
+                bad_mermaid["project"]["diagrams"][0]["mermaid"] = (
+                    "classDiagram\n  class Foo"
+                )
+                req_mmd = urllib.request.Request(
+                    f"http://127.0.0.1:{port}/api/save",
+                    data=json.dumps(
+                        {
+                            "filename": "air-review-v1.0.yaml",
+                            "yaml": yaml.safe_dump(
+                                bad_mermaid, sort_keys=False
+                            ),
+                        }
+                    ).encode("utf-8"),
+                    headers={
+                        "Content-Type": "application/json",
+                        "X-AIR-Token": token,
+                    },
+                    method="POST",
+                )
+                with self.assertRaises(urllib.error.HTTPError) as ctx2:
+                    urllib.request.urlopen(req_mmd)
+                self.assertEqual(ctx2.exception.code, 400)
+                body2 = json.loads(ctx2.exception.read().decode("utf-8"))
+                self.assertIn("--strict-app", body2["error"])
+            finally:
+                server.shutdown()
+                server.server_close()
+                thread.join(timeout=5)
+
+            # Missing repo directory triggers OSError -> HTTP 400
+            srv_bad, tok_bad = create_review_server(
+                app_dir,
+                val_dir,
+                port=0,
+                repo=Path(tmp) / "deleted-repo",
+            )
+            port_bad = srv_bad.server_address[1]
+            t_bad = threading.Thread(target=srv_bad.serve_forever, daemon=True)
+            t_bad.start()
+            try:
+                req_os = urllib.request.Request(
+                    f"http://127.0.0.1:{port_bad}/api/save",
+                    data=json.dumps(
+                        {
+                            "filename": "air-review-v1.0.yaml",
+                            "yaml": SAMPLE_YAML.read_text(encoding="utf-8"),
+                        }
+                    ).encode("utf-8"),
+                    headers={
+                        "Content-Type": "application/json",
+                        "X-AIR-Token": tok_bad,
+                    },
+                    method="POST",
+                )
+                with self.assertRaises(urllib.error.HTTPError) as ctx_os:
+                    urllib.request.urlopen(req_os)
+                self.assertEqual(ctx_os.exception.code, 400)
+                body_os = json.loads(ctx_os.exception.read().decode("utf-8"))
+                self.assertIn(
+                    "Repository directory not found", body_os["error"]
+                )
+            finally:
+                srv_bad.shutdown()
+                srv_bad.server_close()
+                t_bad.join(timeout=5)
 
 
 class ClientJsRuntimeTests(unittest.TestCase):

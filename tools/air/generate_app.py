@@ -46,6 +46,21 @@ SERVE_HOST = "127.0.0.1"
 SAVE_ENDPOINT = "/api/save"
 MAX_SAVE_BYTES = 20 * 1024 * 1024
 SAFE_YAML_FILENAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*\.ya?ml$")
+MERMAID_SUPPORTED_HEADERS = (
+    "flowchart",
+    "graph",
+    "sequenceDiagram",
+    "stateDiagram",
+    "stateDiagram-v2",
+)
+MERMAID_SUPPORTED_HEADER_RE = re.compile(
+    r"^(?:"
+    r"(?:flowchart|graph)(?:\s+(?:LR|RL|TD|TB|AUTO))?"
+    r"|sequenceDiagram"
+    r"|stateDiagram(?:-v2)?"
+    r")(?:\s*(?:%%.*)?$)",
+    re.IGNORECASE,
+)
 MIME_TYPES = {
     ".html": "text/html; charset=utf-8",
     ".css": "text/css; charset=utf-8",
@@ -62,6 +77,209 @@ STATIC_ASSETS = (
     "state.js",
     "app.js",
 )
+
+
+def check_browser_yaml_compatibility(yaml_text: str) -> list[str]:
+    """Scan YAML tokens and reject syntax unsupported by yaml-codec.js."""
+    errors: list[str] = []
+    doc_starts = 0
+    saw_content = False
+    saw_doc_end = False
+    multi_doc_reported = False
+    expect_key = False
+
+    for token in yaml.scan(yaml_text):
+        line = token.start_mark.line + 1
+
+        if isinstance(token, yaml.StreamStartToken):
+            continue
+        if isinstance(token, yaml.StreamEndToken):
+            break
+
+        if isinstance(token, yaml.DirectiveToken):
+            errors.append(
+                f"Line {line}: YAML directive ('%{token.name}') is not "
+                "supported by the browser YAML codec."
+            )
+            if (saw_content or saw_doc_end) and not multi_doc_reported:
+                errors.append(
+                    f"Line {line}: Multi-document YAML files are not "
+                    "supported by the browser YAML codec."
+                )
+                multi_doc_reported = True
+            expect_key = False
+            continue
+
+        if isinstance(token, yaml.DocumentStartToken):
+            doc_starts += 1
+            if (
+                doc_starts > 1 or saw_content or saw_doc_end
+            ) and not multi_doc_reported:
+                errors.append(
+                    f"Line {line}: Multi-document YAML files are not "
+                    "supported by the browser YAML codec."
+                )
+                multi_doc_reported = True
+            expect_key = False
+            continue
+
+        if isinstance(token, yaml.DocumentEndToken):
+            if saw_doc_end and not multi_doc_reported:
+                errors.append(
+                    f"Line {line}: Multi-document YAML files are not "
+                    "supported by the browser YAML codec."
+                )
+                multi_doc_reported = True
+            saw_doc_end = True
+            expect_key = False
+            continue
+
+        if saw_doc_end and not multi_doc_reported:
+            errors.append(
+                f"Line {line}: Multi-document YAML files are not supported "
+                "by the browser YAML codec."
+            )
+            multi_doc_reported = True
+
+        saw_content = True
+
+        if isinstance(token, yaml.AnchorToken):
+            errors.append(
+                f"Line {line}: YAML anchor '&{token.value}' is not supported "
+                "by the browser YAML codec."
+            )
+            continue
+
+        if isinstance(token, yaml.AliasToken):
+            errors.append(
+                f"Line {line}: YAML alias '*{token.value}' is not supported "
+                "by the browser YAML codec."
+            )
+            expect_key = False
+            continue
+
+        if isinstance(token, yaml.TagToken):
+            handle, suffix = token.value
+            tag_name = f"{handle or ''}{suffix or ''}"
+            errors.append(
+                f"Line {line}: YAML tag '{tag_name}' is not supported by the "
+                "browser YAML codec."
+            )
+            continue
+
+        if isinstance(token, yaml.KeyToken):
+            expect_key = True
+            continue
+
+        if (
+            expect_key
+            and isinstance(token, yaml.ScalarToken)
+            and token.value == "<<"
+            and token.style is None
+        ):
+            errors.append(
+                f"Line {line}: YAML merge key '<<' is not supported by the "
+                "browser YAML codec."
+            )
+            expect_key = False
+            continue
+
+        expect_key = False
+
+    return errors
+
+
+def _check_mermaid_source(
+    source: Any, location: str, diag_id: str | None, notices: list[str]
+) -> None:
+    if not isinstance(source, str):
+        return
+    raw = source.strip()
+    header = raw.replace("\r\n", "\n").split("\n", 1)[0].strip() if raw else ""
+    if header and MERMAID_SUPPORTED_HEADER_RE.match(header):
+        return
+    label = f"{location} ({diag_id})" if diag_id else location
+    shown = header if header else "<empty>"
+    supported = ", ".join(MERMAID_SUPPORTED_HEADERS)
+    notices.append(
+        f"{label}: Mermaid diagram header '{shown}' is not in the included "
+        f"mermaid-offline.js set ({supported}); offline HTML will show a "
+        "source-preview SVG fallback."
+    )
+
+
+def find_unsupported_mermaid_diagrams(yaml_data: dict[str, Any]) -> list[str]:
+    """Return notices for Mermaid headers outside mermaid-offline.js support."""
+    notices: list[str] = []
+
+    project = yaml_data.get("project")
+    if isinstance(project, dict):
+        diagrams = project.get("diagrams")
+        if isinstance(diagrams, list):
+            for idx, diag in enumerate(diagrams):
+                if isinstance(diag, dict):
+                    _check_mermaid_source(
+                        diag.get("mermaid"),
+                        f"project.diagrams[{idx}].mermaid",
+                        diag.get("id")
+                        if isinstance(diag.get("id"), str)
+                        else None,
+                        notices,
+                    )
+
+    decisions = yaml_data.get("decisions")
+    if isinstance(decisions, list):
+        for didx, dec in enumerate(decisions):
+            if not isinstance(dec, dict):
+                continue
+            diagrams = dec.get("diagrams")
+            if isinstance(diagrams, list):
+                for gidx, diag in enumerate(diagrams):
+                    if isinstance(diag, dict):
+                        _check_mermaid_source(
+                            diag.get("mermaid"),
+                            f"decisions[{didx}].diagrams[{gidx}].mermaid",
+                            diag.get("id")
+                            if isinstance(diag.get("id"), str)
+                            else None,
+                            notices,
+                        )
+            comp = dec.get("architecture_comparison")
+            if isinstance(comp, dict):
+                for key in ("existing", "recommended", "alternative"):
+                    profile = comp.get(key)
+                    if (
+                        isinstance(profile, dict)
+                        and profile.get("diagram_mermaid") is not None
+                    ):
+                        _check_mermaid_source(
+                            profile.get("diagram_mermaid"),
+                            f"decisions[{didx}].architecture_comparison."
+                            f"{key}.diagram_mermaid",
+                            None,
+                            notices,
+                        )
+
+    walkthroughs = yaml_data.get("code_walkthroughs")
+    if isinstance(walkthroughs, list):
+        for widx, cw in enumerate(walkthroughs):
+            if not isinstance(cw, dict):
+                continue
+            diagrams = cw.get("diagrams")
+            if isinstance(diagrams, list):
+                for gidx, diag in enumerate(diagrams):
+                    if isinstance(diag, dict):
+                        _check_mermaid_source(
+                            diag.get("mermaid"),
+                            f"code_walkthroughs[{widx}].diagrams[{gidx}]"
+                            ".mermaid",
+                            diag.get("id")
+                            if isinstance(diag.get("id"), str)
+                            else None,
+                            notices,
+                        )
+
+    return notices
 
 
 def _load_validator():
@@ -242,7 +460,9 @@ def create_review_server(
     validation_dir: Path,
     *,
     port: int = 0,
+    repo: Path | None = None,
     skip_validate: bool = False,
+    strict_app: bool = False,
     token: str | None = None,
 ) -> tuple[ThreadingHTTPServer, str]:
     """Create a loopback-only (127.0.0.1) HTTP server for direct YAML saves."""
@@ -406,6 +626,26 @@ def create_review_server(
                 return
 
             try:
+                compat_errors = check_browser_yaml_compatibility(yaml_text)
+            except yaml.YAMLError as exc:
+                self._send_json(
+                    400, {"ok": False, "error": f"Malformed YAML: {exc}"}
+                )
+                return
+            if compat_errors:
+                self._send_json(
+                    400,
+                    {
+                        "ok": False,
+                        "error": (
+                            "Browser-incompatible YAML: "
+                            + "; ".join(compat_errors)
+                        ),
+                    },
+                )
+                return
+
+            try:
                 parsed = yaml.safe_load(yaml_text)
             except yaml.YAMLError as exc:
                 self._send_json(
@@ -421,7 +661,11 @@ def create_review_server(
 
             if not skip_validate:
                 validator = _load_validator()
-                findings = validator.validate_review_data(parsed)
+                try:
+                    findings = validator.validate_review_data(parsed, repo=repo)
+                except OSError as exc:
+                    self._send_json(400, {"ok": False, "error": str(exc)})
+                    return
                 if findings:
                     details = "; ".join(
                         f"{f.location} [{f.code}]: {f.message}"
@@ -429,6 +673,21 @@ def create_review_server(
                     )
                     err_msg = f"Review YAML validation failed: {details}"
                     self._send_json(400, {"ok": False, "error": err_msg})
+                    return
+
+            if strict_app:
+                mermaid_notices = find_unsupported_mermaid_diagrams(parsed)
+                if mermaid_notices:
+                    self._send_json(
+                        400,
+                        {
+                            "ok": False,
+                            "error": (
+                                "Unsupported Mermaid diagram headers "
+                                "(--strict-app): " + "; ".join(mermaid_notices)
+                            ),
+                        },
+                    )
                     return
 
             with write_lock:
@@ -453,11 +712,18 @@ def serve_app(
     validation_dir: Path,
     *,
     port: int = 0,
+    repo: Path | None = None,
     skip_validate: bool = False,
+    strict_app: bool = False,
 ) -> int:
     """Serve the generated AIR review app on 127.0.0.1 until interrupted."""
     server, _token = create_review_server(
-        app_dir, validation_dir, port=port, skip_validate=skip_validate
+        app_dir,
+        validation_dir,
+        port=port,
+        repo=repo,
+        skip_validate=skip_validate,
+        strict_app=strict_app,
     )
     bound_host, bound_port = server.server_address[:2]
     print(f"Serving AIR review app at http://{bound_host}:{bound_port}/")
@@ -481,6 +747,8 @@ def generate_app(
     reviewer_email: str | None = None,
     skip_validate: bool = False,
     ensure_val_dir: bool = False,
+    strict_app: bool = False,
+    notices: list[str] | None = None,
 ) -> Path:
     """Generate offline HTML review app into `<target>/build/air/`."""
     yaml_path = review_yaml.resolve()
@@ -488,6 +756,16 @@ def generate_app(
         raise FileNotFoundError(f"Review YAML not found: {yaml_path}")
 
     yaml_text = yaml_path.read_text(encoding="utf-8")
+    try:
+        compat_errors = check_browser_yaml_compatibility(yaml_text)
+    except yaml.YAMLError as exc:
+        raise ValueError(f"Malformed YAML in {yaml_path}: {exc}") from exc
+    if compat_errors:
+        raise ValueError(
+            "Browser-incompatible YAML in "
+            f"{yaml_path}: {'; '.join(compat_errors)}"
+        )
+
     try:
         yaml_data = yaml.safe_load(yaml_text)
     except yaml.YAMLError as exc:
@@ -497,12 +775,24 @@ def generate_app(
 
     if not skip_validate:
         validator = _load_validator()
-        findings = validator.validate_review_data(yaml_data)
+        findings = validator.validate_review_data(yaml_data, repo=repo)
         if findings:
             details = "; ".join(
                 f"{f.location} [{f.code}]: {f.message}" for f in findings
             )
             raise ValueError(f"Review YAML validation failed: {details}")
+
+    mermaid_notices = find_unsupported_mermaid_diagrams(yaml_data)
+    if mermaid_notices:
+        if strict_app:
+            raise ValueError(
+                "Unsupported Mermaid diagram headers (--strict-app): "
+                + "; ".join(mermaid_notices)
+            )
+        if notices is not None:
+            notices.extend(mermaid_notices)
+        for note in mermaid_notices:
+            print(f"notice: {note}", file=sys.stderr)
 
     target_repo = (
         repo.resolve() if repo is not None else infer_repo_root(yaml_path)
@@ -611,6 +901,14 @@ def main(argv: list[str] | None = None) -> int:
         help="Skip schema validation before generating HTML.",
     )
     parser.add_argument(
+        "--strict-app",
+        action="store_true",
+        help=(
+            "Stop with an error when Mermaid diagram headers are not in the "
+            "included mermaid-offline.js set."
+        ),
+    )
+    parser.add_argument(
         "--serve",
         action="store_true",
         help=(
@@ -635,8 +933,9 @@ def main(argv: list[str] | None = None) -> int:
             reviewer_email=args.reviewer_email,
             skip_validate=args.skip_validate,
             ensure_val_dir=args.ensure_validation_dir or args.serve,
+            strict_app=args.strict_app,
         )
-    except (FileNotFoundError, TypeError, ValueError) as exc:
+    except (OSError, TypeError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
 
@@ -656,7 +955,9 @@ def main(argv: list[str] | None = None) -> int:
                 index_path.parent,
                 val_dir,
                 port=args.port,
+                repo=args.repo,
                 skip_validate=args.skip_validate,
+                strict_app=args.strict_app,
             )
         except (OSError, ValueError) as exc:
             print(f"error: {exc}", file=sys.stderr)

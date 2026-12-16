@@ -132,11 +132,13 @@ assume the current stack or architecture must stay unchanged.
    (starter:
    [questionnaire-starter.yaml](assets/templates/questionnaire-starter.yaml)).
 3. Validate the YAML strictly against
-   [air-review.schema.json](assets/schemas/air-review.schema.json):
+   [air-review.schema.json](assets/schemas/air-review.schema.json) and verify
+   repository paths and line ranges in `<target>`:
 
    ```bash
    "$SKILL/scripts/air-python" "$SKILL/scripts/validate_review.py" \
-     "<target>/docs/70-validation/air/air-review-v1.0.yaml"
+     "<target>/docs/70-validation/air/air-review-v1.0.yaml" \
+     --repo "<target>"
    ```
 
 4. When `<target>` uses Git, examine its Git hooks first in read-only mode:
@@ -173,7 +175,12 @@ assume the current stack or architecture must stay unchanged.
    ```
 
    This command pre-fills reviewer `{ name, email }` from `git config user.name`
-   and `git config user.email`. The human opens `<target>/build/air/index.html`
+   and `git config user.email`. When `--repo` is set and `--skip-validate` is
+   not set, the generator runs `--repo` evidence and line-limit checks
+   automatically. It scans YAML tokens with `yaml.scan()` to reject `&`, `*`,
+   `<<`, `!`, and multi-document YAML files. It shows a notice for Mermaid
+   headers not in `mermaid-offline.js` and stops with an error when
+   `--strict-app` is set. The human opens `<target>/build/air/index.html`
    locally through `file://` and writes YAML back to
    `<target>/docs/70-validation/air/` with `Save` (`Ctrl+S`) or `Export YAML`.
    Add `--serve` (with optional `--port`) to operate `build/air/` on `127.0.0.1`

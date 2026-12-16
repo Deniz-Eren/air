@@ -20,6 +20,33 @@ Keep entries newest first without changes to their initial IDs or links.
 :columns: id; title; status; traces as "Traces to"; traces_back as "Traced by"
 ```
 
+### TSK_0015 — Add checks for repository evidence and browser-compatible files
+
+```{task} Add checks for repository evidence and browser-compatible files
+---
+id: TSK_0015
+status: done
+traces: >-
+  SYS_SCHEMA_0001, SWR_SCHEMA_0001, SYS_APP_0001, SWR_APP_0001
+---
+
+Completed 2026-12-16. Added `--repo <target>` to `scripts/validate_review.py` to
+make sure given paths in `evidence[]`, `code_targets[]`, `annotations[]`, and
+conformance records are in `<target>`. Made sure each `lines` range stays in the
+line limit of the target file. Connected automatic `--repo` checks in
+`tools/air/generate_app.py` when `--repo` is set and `--skip-validate` is not
+set.
+
+Added `yaml.scan()` browser-compatibility checks in `tools/air/generate_app.py`
+to reject `&`, `*`, `<<`, `!`, and multi-document YAML files. Added notices for
+Mermaid diagram headers not in `mermaid-offline.js` and `--strict-app` to stop
+with an error. Updated `SKILL.md`, `references/yaml-schema.md`,
+`references/workflows.md`, `references/known-limitations.md`,
+`COMP_SCHEMA_0001`, `COMP_APP_0001`, `VER_SCHEMA_0002`, and `VER_APP_0005`.
+Added automatic tests for each error and notice path in
+`tests/schema/test_validate_review.py` and `tests/app/test_html_app.py`.
+```
+
 ### TSK_0014 — Connect parsed component fingerprints to approval verification
 
 ```{task} Connect parsed component fingerprints to approval verification
