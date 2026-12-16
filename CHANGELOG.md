@@ -21,6 +21,13 @@ Changelog](https://keepachangelog.com).
 
 ### Added
 
+- Added open tasks (`TSK_0020` to `TSK_0026`) in `docs/records/TASKS.md` for
+  on-demand Fault Tree Analysis (FTA) and Failure Mode and Effects Analysis
+  (FMEA) with the `raaml` skill. These tasks include canonical YAML layouts in
+  `docs/70-validation/raaml/`, expansion workflows, regeneration, and tools that
+  merge reviewer YAML. They also add HTML diagram generation with element links,
+  a new HTML section, approval fingerprints, review report sections, and a
+  lifecycle sample.
 - Added `--repo <target>` to `scripts/validate_review.py` to make sure given
   paths in `evidence[]`, `code_targets[]`, `annotations[]`, and conformance
   records are in `<target>`. Made sure each `lines` range stays in the line
