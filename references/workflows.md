@@ -109,7 +109,10 @@ For each significant design area discovered in Phase 1:
 
    The generator pre-fills reviewer `{ name, email }` from Git user
    configuration and directs YAML outputs back to
-   `<target>/docs/70-validation/air/`.
+   `<target>/docs/70-validation/air/`. Add `--serve` (with optional `--port`) to
+   operate `build/air/` on `127.0.0.1` and write validated YAML directly into
+   `<target>/docs/70-validation/air/` without file selection. Offline `file://`
+   operation stays available in `<target>/build/air/index.html`.
 
 ### Sphinx (`docs-traceability-setup`) and STE Integration
 
@@ -207,10 +210,14 @@ which can trigger STE checks. Select one of these two setups:
 
 ## Phase 4: Human Review
 
-1. Tell the human to open `<target>/build/air/index.html` in a browser.
+1. Tell the human to open `<target>/build/air/index.html` in a browser, or start
+   `tools/air/generate_app.py --serve` on `127.0.0.1` to write YAML directly.
 2. The human reviews diagrams, evidence, and trade-offs, selects dispositions,
-   writes per-reviewer `comments` and `approvals` with `{ name, email }`, and
-   exports updated YAML into `<target>/docs/70-validation/air/`.
+   and writes per-reviewer `comments` and `approvals` with `{ name, email }`.
+   They then write updated YAML into `<target>/docs/70-validation/air/` with the
+   top-bar `Save` button (`Ctrl+S`) or `Export YAML`. Supported browsers keep
+   the selected `FileSystemFileHandle` after you write a file or open it with
+   `showOpenFilePicker` (and in `IndexedDB` when the browser lets them do it).
 3. Browser local storage is only a crash-recovery aid, not permanent storage.
 4. **Multiple reviewers:** Different reviewers can keep separate YAML files in
    `<target>/docs/70-validation/air/`. Combine them into one file while you keep

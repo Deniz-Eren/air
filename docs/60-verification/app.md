@@ -56,9 +56,11 @@ It also confirms offline views for `code_walkthroughs` for {need}`SWR_APP_0004`.
 `HtmlAppGeneratorTests` in `tests/app/test_html_app.py` tests
 `tools/air/generate_app.py` and `assets/templates/app/`. It examines YAML
 checks, Git reviewer pre-fill, offline output in `build/air/`, and
-`docs/70-validation/air/` output paths. It also examines `[hidden]` CSS rules
-and small `#freeze-banner` CSS rules for {need}`SYS_APP_0001`,
-{need}`SWR_APP_0001`, {need}`SWR_APP_0002`, and {need}`SWR_APP_0003`.
+`docs/70-validation/air/` output paths. It examines `--serve` HTTP output on
+`127.0.0.1`, token and path guards, and offline `file://` isolation. It also
+examines `[hidden]` CSS rules and small `#freeze-banner` CSS rules for
+{need}`SYS_APP_0001`, {need}`SWR_APP_0001`, {need}`SWR_APP_0002`, and
+{need}`SWR_APP_0003`.
 ```
 
 ```{ver} Verify client YAML codec, drill-down, freeze, and Mermaid
@@ -72,7 +74,8 @@ and small `#freeze-banner` CSS rules for {need}`SYS_APP_0001`,
 round-trip validity, SHA-256 parity, preselection rules, category segregation,
 and multi-reviewer records. It tests `drill_down_code` requests,
 `code_walkthroughs` approvals, freeze edit locks, and offline SVG output. It
-also examines banner DOM display in active and frozen conditions for
-{need}`SWR_APP_0001`, {need}`SWR_APP_0003`, {need}`SWR_APP_0004`, and
-{need}`SWR_APP_0005`.
+tests kept `FileSystemFileHandle` output (`Save`, `Ctrl+S`,
+`showSaveFilePicker`, `showOpenFilePicker`, `IndexedDB`, and HTTP output) and
+banner display for {need}`SWR_APP_0001`, {need}`SWR_APP_0003`,
+{need}`SWR_APP_0004`, and {need}`SWR_APP_0005`.
 ```

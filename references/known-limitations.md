@@ -6,14 +6,18 @@ item.
 
 ## 1. Browser Filesystem Access and Local Storage
 
-- **Limitation:** A standalone HTML application in a browser cannot overwrite
-  local disk files without user action. Browser `localStorage` belongs to one
-  origin and browser profile, and private modes or storage limits can erase it.
+- **Limitation:** A standalone offline HTML application (`file://`) in a browser
+  cannot overwrite local disk files without user action. Browser `localStorage`
+  and `IndexedDB` belong to one origin and browser profile, and private modes or
+  opaque `file://` origins can restrict or erase them.
 - **Mitigation:** Export canonical YAML files into
-  `<target>/docs/70-validation/air/` with the download control. Supported
-  browsers also supply the optional File System Access API
-  (`showSaveFilePicker`). Use `localStorage` only as a temporary crash-recovery
-  aid.
+  `<target>/docs/70-validation/air/` with the download control, or use the
+  optional File System Access API (`showSaveFilePicker`, `showOpenFilePicker`).
+  The application keeps the selected `FileSystemFileHandle` (and stores it in
+  `IndexedDB` when the browser lets it do so) so `Save` and `Ctrl+S` write
+  directly. To write directly to disk without file selection, start
+  `tools/air/generate_app.py --serve` on `127.0.0.1`. Use `localStorage` only as
+  a temporary crash-recovery aid.
 
 ## 2. Offline Mermaid SVG Output Subset
 

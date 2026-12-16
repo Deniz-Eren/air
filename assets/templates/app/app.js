@@ -18,6 +18,9 @@
   const AirMermaid = window.AirMermaid;
   const AirState = window.AirState;
   const BOOT = window.AIR_BOOTSTRAP || {};
+  const FILE_PICKER_ID = "air-review-yaml";
+  const HANDLE_DB_NAME = "air_review_handles";
+  const HANDLE_STORE_NAME = "file_handles";
 
   const ui = {
     model: null,
@@ -30,10 +33,342 @@
     categoryFilter: "all",
     searchQuery: "",
     dirty: false,
+    saving: false,
     lastAutosaveAt: null,
+    lastSavedTarget: "",
     pendingDraft: null,
     fileHandle: null,
   };
+
+  function hasServerSave() {
+    const loc = window.location;
+    const proto = loc && typeof loc.protocol === "string" ? loc.protocol : "";
+    return Boolean(
+      BOOT.saveEndpoint &&
+        typeof window.fetch === "function" &&
+        (proto === "http:" || proto === "https:")
+    );
+  }
+
+  function fileHandleKey(model) {
+    const id = (model && model.review && model.review.id) || "AIR";
+    const ver = (model && model.review && model.review.version) || "1.0";
+    return "air_file_handle::" + id + "::" + ver;
+  }
+
+  function openHandleDb() {
+    return new Promise(function (resolve) {
+      const idb = window.indexedDB;
+      if (!idb || typeof idb.open !== "function") {
+        resolve(null);
+        return;
+      }
+      try {
+        const req = idb.open(HANDLE_DB_NAME, 1);
+        req.onupgradeneeded = function () {
+          const db = req.result;
+          if (db && !db.objectStoreNames.contains(HANDLE_STORE_NAME)) {
+            db.createObjectStore(HANDLE_STORE_NAME);
+          }
+        };
+        req.onsuccess = function () {
+          resolve(req.result || null);
+        };
+        req.onerror = function () {
+          resolve(null);
+        };
+        req.onblocked = function () {
+          resolve(null);
+        };
+      } catch (_err) {
+        resolve(null);
+      }
+    });
+  }
+
+  async function persistFileHandle(handle) {
+    if (!ui.model || !handle) {
+      return false;
+    }
+    const db = await openHandleDb();
+    if (!db) {
+      return false;
+    }
+    const key = fileHandleKey(ui.model);
+    return new Promise(function (resolve) {
+      try {
+        const tx = db.transaction(HANDLE_STORE_NAME, "readwrite");
+        const store = tx.objectStore(HANDLE_STORE_NAME);
+        store.put(handle, key);
+        tx.oncomplete = function () {
+          try {
+            db.close();
+          } catch (_err) {
+            // Ignore close errors.
+          }
+          resolve(true);
+        };
+        tx.onerror = function () {
+          try {
+            db.close();
+          } catch (_err) {
+            // Ignore close errors.
+          }
+          resolve(false);
+        };
+        tx.onabort = function () {
+          try {
+            db.close();
+          } catch (_err) {
+            // Ignore close errors.
+          }
+          resolve(false);
+        };
+      } catch (_err) {
+        try {
+          db.close();
+        } catch (_e2) {
+          // Ignore close errors.
+        }
+        resolve(false);
+      }
+    });
+  }
+
+  async function restoreFileHandle(model) {
+    if (!model) {
+      return null;
+    }
+    const db = await openHandleDb();
+    if (!db) {
+      return null;
+    }
+    const key = fileHandleKey(model);
+    return new Promise(function (resolve) {
+      try {
+        const tx = db.transaction(HANDLE_STORE_NAME, "readonly");
+        const store = tx.objectStore(HANDLE_STORE_NAME);
+        const req = store.get(key);
+        req.onsuccess = function () {
+          const val = req.result || null;
+          try {
+            db.close();
+          } catch (_err) {
+            // Ignore close errors.
+          }
+          resolve(val);
+        };
+        req.onerror = function () {
+          try {
+            db.close();
+          } catch (_err) {
+            // Ignore close errors.
+          }
+          resolve(null);
+        };
+      } catch (_err) {
+        try {
+          db.close();
+        } catch (_e2) {
+          // Ignore close errors.
+        }
+        resolve(null);
+      }
+    });
+  }
+
+  function restoreHandleForCurrentModel() {
+    if (!ui.model || ui.fileHandle || hasServerSave()) {
+      return;
+    }
+    const expectedKey = fileHandleKey(ui.model);
+    restoreFileHandle(ui.model).then(function (handle) {
+      if (
+        handle &&
+        !ui.fileHandle &&
+        ui.model &&
+        fileHandleKey(ui.model) === expectedKey
+      ) {
+        ui.fileHandle = handle;
+        if (handle.name) {
+          ui.sourceFilename = handle.name;
+        }
+        updateTopbar();
+      }
+    });
+  }
+
+  function resolveDirectSaveFilename(mode) {
+    if (mode === "frozen" || (!mode && AirState.isFrozen(ui.model))) {
+      return AirState.defaultExportFilename(ui.model, ui.reviewer, "frozen");
+    }
+    if (mode === "reviewer") {
+      return AirState.defaultExportFilename(ui.model, ui.reviewer, "reviewer");
+    }
+    if (!hasServerSave() && ui.fileHandle && ui.fileHandle.name) {
+      return ui.fileHandle.name;
+    }
+    if (ui.sourceFilename) {
+      return ui.sourceFilename;
+    }
+    return AirState.defaultExportFilename(ui.model, ui.reviewer, "default");
+  }
+
+  function buildSavePickerOptions(suggestedName) {
+    const opts = {
+      id: FILE_PICKER_ID,
+      suggestedName: suggestedName,
+      types: [
+        {
+          description: "AIR Review YAML",
+          accept: { "text/yaml": [".yaml", ".yml"] },
+        },
+      ],
+    };
+    if (ui.fileHandle) {
+      opts.startIn = ui.fileHandle;
+    }
+    return opts;
+  }
+
+  function buildOpenPickerOptions() {
+    const opts = {
+      id: FILE_PICKER_ID,
+      multiple: false,
+      types: [
+        {
+          description: "AIR Review YAML",
+          accept: { "text/yaml": [".yaml", ".yml"] },
+        },
+      ],
+    };
+    if (ui.fileHandle) {
+      opts.startIn = ui.fileHandle;
+    }
+    return opts;
+  }
+
+  async function ensureWritePermission(handle) {
+    if (!handle) {
+      return false;
+    }
+    if (typeof handle.queryPermission === "function") {
+      const opts = { mode: "readwrite" };
+      let state = await handle.queryPermission(opts);
+      if (state === "granted") {
+        return true;
+      }
+      if (typeof handle.requestPermission === "function") {
+        state = await handle.requestPermission(opts);
+        return state === "granted";
+      }
+      return false;
+    }
+    return true;
+  }
+
+  function markSaved(targetLabel, toastMsg) {
+    ui.lastAutosaveAt = new Date().toISOString();
+    ui.lastSavedTarget = targetLabel || "";
+    ui.dirty = false;
+    updateTopbar();
+    if (toastMsg) {
+      showToast(toastMsg);
+    }
+  }
+
+  async function writeYamlToHandle(handle, yamlText) {
+    const allowed = await ensureWritePermission(handle);
+    if (!allowed) {
+      throw new Error("Write permission denied for selected file.");
+    }
+    const writable = await handle.createWritable();
+    await writable.write(yamlText);
+    await writable.close();
+    ui.fileHandle = handle;
+    if (handle.name) {
+      ui.sourceFilename = handle.name;
+    }
+    await persistFileHandle(handle);
+    const label = handle.name || "selected file";
+    markSaved(label, "Saved " + label);
+  }
+
+  async function saveViaServer(filename, yamlText) {
+    const headers = { "Content-Type": "application/json;charset=utf-8" };
+    if (BOOT.saveToken) {
+      headers["X-AIR-Token"] = BOOT.saveToken;
+    }
+    const resp = await window.fetch(BOOT.saveEndpoint, {
+      method: "POST",
+      headers: headers,
+      body: JSON.stringify({ filename: filename, yaml: yamlText }),
+    });
+    let data = null;
+    try {
+      data = await resp.json();
+    } catch (_err) {
+      data = null;
+    }
+    if (!resp.ok || (data && data.ok === false)) {
+      const msg =
+        (data && data.error) || "HTTP save failed (" + resp.status + ").";
+      throw new Error(msg);
+    }
+    const savedName = (data && data.filename) || filename;
+    const savedPath =
+      (data && data.path) ||
+      AirState.targetOutputPath(savedName, ui.targetYamlDir);
+    ui.fileHandle = null;
+    ui.sourceFilename = savedName;
+    markSaved(savedPath, "Saved " + savedPath);
+  }
+
+  async function saveCurrentReview() {
+    if (!ui.model || ui.saving) {
+      return;
+    }
+    ui.saving = true;
+    try {
+      const yamlText = AirState.exportYaml(ui.model);
+      if (hasServerSave()) {
+        const fname = resolveDirectSaveFilename();
+        try {
+          await saveViaServer(fname, yamlText);
+        } catch (err) {
+          showToast("Save failed: " + err.message);
+        }
+        return;
+      }
+      if (ui.fileHandle) {
+        try {
+          await writeYamlToHandle(ui.fileHandle, yamlText);
+        } catch (err) {
+          if (err && err.name !== "AbortError") {
+            showToast("Save failed: " + err.message);
+          }
+        }
+        return;
+      }
+      if (typeof window.showSaveFilePicker === "function") {
+        const fname = resolveDirectSaveFilename();
+        try {
+          const handle = await window.showSaveFilePicker(
+            buildSavePickerOptions(fname)
+          );
+          await writeYamlToHandle(handle, yamlText);
+        } catch (err) {
+          if (err && err.name !== "AbortError") {
+            showToast("Save failed: " + err.message);
+          }
+        }
+        return;
+      }
+      openExportModal();
+    } finally {
+      ui.saving = false;
+    }
+  }
 
   function $(id) {
     return document.getElementById(id);
@@ -152,12 +487,36 @@
 
     const saveEl = $("autosave-status");
     if (ui.lastAutosaveAt) {
-      saveEl.textContent =
-        (ui.dirty ? "Autosaved (export pending) " : "Exported ") +
-        ui.lastAutosaveAt.slice(11, 19) +
-        "Z";
+      const prefix = ui.dirty
+        ? "Autosaved (export pending) "
+        : ui.lastSavedTarget
+          ? "Saved " + ui.lastSavedTarget + " "
+          : "Exported ";
+      saveEl.textContent = prefix + ui.lastAutosaveAt.slice(11, 19) + "Z";
+    } else if (hasServerSave()) {
+      saveEl.textContent = "Direct save: " + ui.targetYamlDir + "/";
+    } else if (ui.fileHandle && ui.fileHandle.name) {
+      saveEl.textContent = "Linked: " + ui.fileHandle.name;
     } else {
       saveEl.textContent = "Loaded v" + rev.version;
+    }
+
+    const saveBtn = $("btn-save");
+    if (saveBtn) {
+      if (hasServerSave()) {
+        saveBtn.title =
+          "Save directly to " +
+          AirState.targetOutputPath(
+            resolveDirectSaveFilename(),
+            ui.targetYamlDir
+          ) +
+          " (Ctrl+S)";
+      } else if (ui.fileHandle && ui.fileHandle.name) {
+        saveBtn.title =
+          "Save directly to " + ui.fileHandle.name + " (Ctrl+S)";
+      } else {
+        saveBtn.title = "Save YAML directly (Ctrl+S)";
+      }
     }
 
     $("freeze-banner").hidden = !AirState.isFrozen(ui.model);
@@ -1847,13 +2206,13 @@
 
   function openExportModal(mode) {
     const yamlText = AirState.exportYaml(ui.model);
-    const fname = AirState.defaultExportFilename(
-      ui.model,
-      ui.reviewer,
-      mode || (AirState.isFrozen(ui.model) ? "frozen" : "default")
-    );
+    const fname = resolveDirectSaveFilename(mode);
     const targetPath = AirState.targetOutputPath(fname, ui.targetYamlDir);
     const hasFsApi = typeof window.showSaveFilePicker === "function";
+    const serverMode = hasServerSave();
+    const fsBtnLabel = serverMode
+      ? "Save As..."
+      : "Save to docs/70-validation/air/...";
 
     const body =
       '<div class="callout-path"><strong>Target YAML path:</strong> ' +
@@ -1865,17 +2224,24 @@
       esc(fname) +
       '" /></div>' +
       '<div class="inline-list" style="margin-bottom:12px">' +
+      (serverMode
+        ? '<button id="btn-server-save" class="btn btn-success" ' +
+          'type="button">Save to docs/70-validation/air/...</button>'
+        : "") +
       '<button id="btn-dl-yaml" class="btn btn-primary" type="button">' +
       "Download YAML</button>" +
       (hasFsApi
-        ? '<button id="btn-fs-save" class="btn btn-success" type="button">' +
-          "Save to docs/70-validation/air/...</button>"
+        ? '<button id="btn-fs-save" class="btn ' +
+          (serverMode ? "btn-secondary" : "btn-success") +
+          '" type="button">' +
+          fsBtnLabel +
+          "</button>"
         : "") +
       '<button id="btn-copy-yaml" class="btn btn-secondary" type="button">' +
       "Copy YAML</button>" +
       '<button id="btn-reviewer-fname" class="btn btn-secondary btn-small" ' +
       'type="button">Use Per-Reviewer Filename</button></div>' +
-      "<pre id=\"export-preview\" style=\"max-height:340px\">" +
+      '<pre id="export-preview" style="max-height:340px">' +
       esc(yamlText) +
       "</pre>";
 
@@ -1889,6 +2255,17 @@
       );
     };
 
+    if (serverMode && $("btn-server-save")) {
+      $("btn-server-save").onclick = async function () {
+        const name = $("export-fname").value.trim() || fname;
+        try {
+          await saveViaServer(name, yamlText);
+        } catch (err) {
+          showToast("Save failed: " + err.message);
+        }
+      };
+    }
+
     $("btn-dl-yaml").onclick = function () {
       const name = $("export-fname").value.trim() || fname;
       const blob = new Blob([yamlText], { type: "text/yaml;charset=utf-8" });
@@ -1900,10 +2277,8 @@
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
-      ui.lastAutosaveAt = new Date().toISOString();
-      ui.dirty = false;
-      updateTopbar();
-      showToast(
+      markSaved(
+        name,
         "Downloaded " + name + " — move into " + ui.targetYamlDir + "/"
       );
     };
@@ -1912,23 +2287,10 @@
       $("btn-fs-save").onclick = async function () {
         const name = $("export-fname").value.trim() || fname;
         try {
-          const handle = await window.showSaveFilePicker({
-            suggestedName: name,
-            types: [
-              {
-                description: "AIR Review YAML",
-                accept: { "text/yaml": [".yaml", ".yml"] },
-              },
-            ],
-          });
-          const writable = await handle.createWritable();
-          await writable.write(yamlText);
-          await writable.close();
-          ui.fileHandle = handle;
-          ui.lastAutosaveAt = new Date().toISOString();
-          ui.dirty = false;
-          updateTopbar();
-          showToast("Saved YAML via File System Access API.");
+          const handle = await window.showSaveFilePicker(
+            buildSavePickerOptions(name)
+          );
+          await writeYamlToHandle(handle, yamlText);
         } catch (err) {
           if (err && err.name !== "AbortError") {
             showToast("Save failed: " + err.message);
@@ -2425,7 +2787,43 @@
     $("reviewer-name").addEventListener("input", syncReviewer);
     $("reviewer-email").addEventListener("input", syncReviewer);
 
-    $("btn-import").addEventListener("click", function () {
+    $("btn-import").addEventListener("click", async function () {
+      if (typeof window.showOpenFilePicker === "function") {
+        let handle = null;
+        try {
+          const handles = await window.showOpenFilePicker(
+            buildOpenPickerOptions()
+          );
+          handle = handles && handles[0];
+        } catch (err) {
+          if (err && err.name === "AbortError") {
+            return;
+          }
+          $("file-import").click();
+          return;
+        }
+        if (!handle) {
+          return;
+        }
+        try {
+          const file = await handle.getFile();
+          const text = await file.text();
+          ui.pendingDraft = null;
+          $("recovery-banner").hidden = true;
+          loadYamlString(String(text || ""), file.name || handle.name);
+          ui.fileHandle = handle;
+          ui.lastAutosaveAt = null;
+          ui.lastSavedTarget = "";
+          ui.dirty = false;
+          await persistFileHandle(handle);
+          updateTopbar();
+          checkAutosavedDraft();
+          showToast("Imported " + (file.name || handle.name || "YAML"));
+        } catch (err) {
+          showToast("Import error: " + err.message);
+        }
+        return;
+      }
       $("file-import").click();
     });
 
@@ -2440,7 +2838,11 @@
           ui.pendingDraft = null;
           $("recovery-banner").hidden = true;
           loadYamlString(String(reader.result || ""), file.name);
+          ui.fileHandle = null;
+          ui.lastAutosaveAt = null;
+          ui.lastSavedTarget = "";
           ui.dirty = false;
+          updateTopbar();
           checkAutosavedDraft();
           showToast("Imported " + file.name);
         } catch (err) {
@@ -2465,11 +2867,32 @@
       );
     });
 
+    const saveBtn = $("btn-save");
+    if (saveBtn) {
+      saveBtn.addEventListener("click", function () {
+        saveCurrentReview();
+      });
+    }
+
     $("btn-export").addEventListener("click", function () {
       if (!ui.model) {
         return;
       }
       openExportModal();
+    });
+
+    window.addEventListener("keydown", function (ev) {
+      if (
+        (ev.ctrlKey || ev.metaKey) &&
+        !ev.altKey &&
+        !ev.shiftKey &&
+        String(ev.key || "").toLowerCase() === "s"
+      ) {
+        ev.preventDefault();
+        if (!ev.repeat) {
+          saveCurrentReview();
+        }
+      }
     });
 
     $("modal-close").addEventListener("click", closeModal);
@@ -2517,6 +2940,7 @@
       try {
         loadYamlString(BOOT.reviewYaml, BOOT.sourceFilename);
         checkAutosavedDraft();
+        restoreHandleForCurrentModel();
       } catch (err) {
         $("main-content").innerHTML =
           '<div class="card"><p>Failed to parse bundled YAML: ' +

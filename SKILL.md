@@ -174,7 +174,11 @@ assume the current stack or architecture must stay unchanged.
 
    This command pre-fills reviewer `{ name, email }` from `git config user.name`
    and `git config user.email`. The human opens `<target>/build/air/index.html`
-   locally and exports updated YAML back to `<target>/docs/70-validation/air/`.
+   locally through `file://` and writes YAML back to
+   `<target>/docs/70-validation/air/` with `Save` (`Ctrl+S`) or `Export YAML`.
+   Add `--serve` (with optional `--port`) to operate `build/air/` on `127.0.0.1`
+   and write validated YAML directly into `<target>/docs/70-validation/air/`
+   without file selection.
 
 ### Phase 4: Human Review
 

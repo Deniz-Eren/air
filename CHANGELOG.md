@@ -21,6 +21,16 @@ Changelog](https://keepachangelog.com).
 
 ### Added
 
+- Added kept `FileSystemFileHandle` output in `assets/templates/app/app.js` and
+  a top-bar `Save` button (`Ctrl+S`) in `assets/templates/app/index.html`. Kept
+  selected handles after the application writes a file or opens one with
+  `showOpenFilePicker`. Passed a stable `id` and `startIn` to
+  `showSaveFilePicker`, and stored handles in `IndexedDB` when the browser lets
+  the application do it. Added optional `--serve` and `--port` flags on
+  `127.0.0.1` in `tools/air/generate_app.py` to write validated YAML directly
+  into `docs/70-validation/air/`. Offline `file://` mode stays available, with
+  automated tests in `tests/app/test_html_app.py` (`VER_APP_0005`,
+  `VER_APP_0006`).
 - Added `tools/air/yaml_format.py` and aligned
   `assets/templates/app/yaml-codec.js` so all Python CLI tools and the HTML
   application write one standard YAML layout. The layout does not wrap lines at

@@ -21,31 +21,6 @@ normative model through `:traces:`.
 :columns: id; title; status; traces as "Traces to"; traces_back as "Traced by"
 ```
 
-### TSK_0019 — Keep selected YAML file to export in the HTML application
-
-```{task} Keep selected YAML file to export in the HTML application
----
-id: TSK_0019
-status: open
-traces: >-
-  SYS_APP_0001, SWR_APP_0001, SWR_APP_0003, ICD_APP_0001
----
-
-Update `assets/templates/app/app.js` and `assets/templates/app/index.html` to
-keep the selected `FileSystemFileHandle` after the application writes a file.
-Also keep that value after `showOpenFilePicker` opens a file. Add a top-bar
-`Save` button and a `Ctrl+S` command that write directly to that selected file.
-Give `showSaveFilePicker` a stable `id` and `startIn: ui.fileHandle` to keep the
-last directory selected. When the browser lets the application do it, keep
-`FileSystemFileHandle` values in `IndexedDB`.
-
-Add an optional `--serve` flag on `127.0.0.1` in `tools/air/generate_app.py`.
-That mode writes YAML directly to `docs/70-validation/air/` and does not open a
-file window. Keep offline `file://` operation available. Add automatic tests for
-target file output, `showSaveFilePicker` parameters, and HTTP output paths on
-`127.0.0.1`.
-```
-
 ### TSK_0011 — Write parsed fingerprint model and schema rules for components
 
 ```{task} Write parsed fingerprint model and schema rules for components

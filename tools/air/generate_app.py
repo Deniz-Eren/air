@@ -18,11 +18,18 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import hmac
 import json
 import os
+import re
+import secrets
 import shutil
 import subprocess
 import sys
+import tempfile
+import threading
+import urllib.parse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
@@ -35,6 +42,19 @@ VALIDATION_INDEX_TEMPLATE = (
 )
 APP_TEMPLATE_VERSION = "1.0.0"
 TARGET_YAML_DIR = "docs/70-validation/air"
+SERVE_HOST = "127.0.0.1"
+SAVE_ENDPOINT = "/api/save"
+MAX_SAVE_BYTES = 20 * 1024 * 1024
+SAFE_YAML_FILENAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*\.ya?ml$")
+MIME_TYPES = {
+    ".html": "text/html; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".js": "application/javascript; charset=utf-8",
+    ".json": "application/json; charset=utf-8",
+    ".svg": "image/svg+xml",
+    ".yaml": "text/yaml; charset=utf-8",
+    ".yml": "text/yaml; charset=utf-8",
+}
 STATIC_ASSETS = (
     "styles.css",
     "yaml-codec.js",
@@ -135,6 +155,323 @@ def _safe_js_json(payload: Any) -> str:
     return raw.replace("<", "\\u003c").replace(">", "\\u003e")
 
 
+def _write_review_data_js(out_dir: Path, bootstrap: dict[str, Any]) -> None:
+    data_js = (
+        "// Generated disposable AIR review payload — do not commit.\n"
+        f"window.AIR_BOOTSTRAP = {_safe_js_json(bootstrap)};\n"
+    )
+    (out_dir / "review-data.js").write_text(data_js, encoding="utf-8")
+
+
+def validate_save_filename(filename: str) -> str:
+    """Validate one canonical YAML filename for docs/70-validation/air/."""
+    if not isinstance(filename, str):
+        raise TypeError("Filename must be a string.")
+    name = filename.strip()
+    if (
+        not name
+        or "/" in name
+        or "\\" in name
+        or ".." in name
+        or not SAFE_YAML_FILENAME_RE.match(name)
+    ):
+        raise ValueError(
+            "Filename must be a plain .yaml or .yml name without path parts."
+        )
+    return name
+
+
+def resolve_save_target(validation_dir: Path, filename: str) -> Path:
+    """Resolve and verify target path strictly inside docs/70-validation/air."""
+    safe_name = validate_save_filename(filename)
+    validation_dir.mkdir(parents=True, exist_ok=True)
+    val_root = validation_dir.resolve()
+    candidate = val_root / safe_name
+    if candidate.is_symlink():
+        raise ValueError("Refusing to write through a symbolic link.")
+    resolved = candidate.resolve(strict=False)
+    if resolved.parent != val_root:
+        raise ValueError("Target YAML path escapes docs/70-validation/air/.")
+    return resolved
+
+
+def _atomic_write_text(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=".air-save-", suffix=".tmp", dir=str(path.parent)
+    )
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        os.replace(tmp_path, path)
+    except Exception:
+        if tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
+        raise
+
+
+def _sync_bundled_review_data(
+    app_dir: Path, filename: str, yaml_text: str
+) -> None:
+    """Keep offline review-data.js aligned with the latest saved YAML."""
+    data_path = app_dir / "review-data.js"
+    if not data_path.is_file():
+        return
+    raw = data_path.read_text(encoding="utf-8")
+    match = re.search(
+        r"window\.AIR_BOOTSTRAP\s*=\s*(\{.*\});", raw, flags=re.DOTALL
+    )
+    if not match:
+        return
+    try:
+        bootstrap = json.loads(match.group(1))
+    except json.JSONDecodeError:
+        return
+    if not isinstance(bootstrap, dict):
+        return
+    bootstrap.pop("saveEndpoint", None)
+    bootstrap.pop("saveToken", None)
+    bootstrap["sourceFilename"] = filename
+    bootstrap["reviewYaml"] = yaml_text
+    _write_review_data_js(app_dir, bootstrap)
+
+
+def create_review_server(
+    app_dir: Path,
+    validation_dir: Path,
+    *,
+    port: int = 0,
+    skip_validate: bool = False,
+    token: str | None = None,
+) -> tuple[ThreadingHTTPServer, str]:
+    """Create a loopback-only (127.0.0.1) HTTP server for direct YAML saves."""
+    if not isinstance(port, int) or port < 0 or port > 65535:
+        raise ValueError("Port must be an integer between 0 and 65535.")
+
+    app_root = app_dir.resolve()
+    val_root = validation_dir.resolve()
+    val_root.mkdir(parents=True, exist_ok=True)
+    session_token = token if token is not None else secrets.token_hex(16)
+    write_lock = threading.Lock()
+
+    class _AirReviewHandler(BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args: Any) -> None:
+            return
+
+        def _send_json(self, status: int, payload: dict[str, Any]) -> None:
+            body = (json.dumps(payload, ensure_ascii=True) + "\n").encode(
+                "utf-8"
+            )
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _send_bytes(
+            self, status: int, content_type: str, body: bytes
+        ) -> None:
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _host_allowed(self) -> bool:
+            host_hdr = (self.headers.get("Host") or "").strip()
+            if not host_hdr:
+                return True
+            host_only = host_hdr.split(":", 1)[0]
+            return host_only == SERVE_HOST
+
+        def do_GET(self) -> None:
+            if not self._host_allowed():
+                self._send_json(
+                    403, {"ok": False, "error": "Host header not allowed."}
+                )
+                return
+
+            req_path = urllib.parse.urlsplit(self.path).path
+            if req_path in ("", "/"):
+                req_path = "/index.html"
+
+            if req_path == "/review-data.js":
+                data_file = app_root / "review-data.js"
+                if not data_file.is_file():
+                    self._send_json(
+                        404, {"ok": False, "error": "review-data.js not found."}
+                    )
+                    return
+                with write_lock:
+                    base_js = data_file.read_text(encoding="utf-8")
+                injected = (
+                    f"{base_js}"
+                    f"window.AIR_BOOTSTRAP.saveEndpoint = "
+                    f"{json.dumps(SAVE_ENDPOINT)};\n"
+                    f"window.AIR_BOOTSTRAP.saveToken = "
+                    f"{json.dumps(session_token)};\n"
+                ).encode()
+                self._send_bytes(
+                    200, "application/javascript; charset=utf-8", injected
+                )
+                return
+
+            rel = urllib.parse.unquote(req_path.lstrip("/"))
+            if not rel or ".." in Path(rel).parts:
+                self._send_json(404, {"ok": False, "error": "Not found."})
+                return
+            candidate = app_root / rel
+            if candidate.is_symlink():
+                self._send_json(404, {"ok": False, "error": "Not found."})
+                return
+            try:
+                resolved = candidate.resolve(strict=True)
+                resolved.relative_to(app_root)
+            except (FileNotFoundError, ValueError):
+                self._send_json(404, {"ok": False, "error": "Not found."})
+                return
+            if not resolved.is_file():
+                self._send_json(404, {"ok": False, "error": "Not found."})
+                return
+            ctype = MIME_TYPES.get(
+                resolved.suffix.lower(), "application/octet-stream"
+            )
+            self._send_bytes(200, ctype, resolved.read_bytes())
+
+        def do_POST(self) -> None:
+            if not self._host_allowed():
+                self._send_json(
+                    403, {"ok": False, "error": "Host header not allowed."}
+                )
+                return
+
+            req_path = urllib.parse.urlsplit(self.path).path
+            if req_path != SAVE_ENDPOINT:
+                self._send_json(404, {"ok": False, "error": "Not found."})
+                return
+
+            provided = (self.headers.get("X-AIR-Token") or "").strip()
+            if not hmac.compare_digest(provided, session_token):
+                self._send_json(
+                    403, {"ok": False, "error": "Invalid save token."}
+                )
+                return
+
+            raw_len = self.headers.get("Content-Length")
+            try:
+                length = int(raw_len) if raw_len is not None else -1
+            except ValueError:
+                length = -1
+            if length <= 0:
+                self._send_json(
+                    400, {"ok": False, "error": "Missing request body."}
+                )
+                return
+            if length > MAX_SAVE_BYTES:
+                self._send_json(
+                    413, {"ok": False, "error": "YAML payload is too large."}
+                )
+                return
+
+            raw_body = self.rfile.read(length)
+            try:
+                payload = json.loads(raw_body.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                self._send_json(
+                    400, {"ok": False, "error": f"Invalid JSON body: {exc}"}
+                )
+                return
+            if not isinstance(payload, dict):
+                self._send_json(
+                    400, {"ok": False, "error": "JSON body must be an object."}
+                )
+                return
+
+            yaml_text = payload.get("yaml")
+            if not isinstance(yaml_text, str) or not yaml_text.strip():
+                self._send_json(
+                    400, {"ok": False, "error": "Field 'yaml' is required."}
+                )
+                return
+
+            try:
+                target = resolve_save_target(
+                    val_root, payload.get("filename", "")
+                )
+            except (TypeError, ValueError) as exc:
+                self._send_json(400, {"ok": False, "error": str(exc)})
+                return
+
+            try:
+                parsed = yaml.safe_load(yaml_text)
+            except yaml.YAMLError as exc:
+                self._send_json(
+                    400, {"ok": False, "error": f"Malformed YAML: {exc}"}
+                )
+                return
+            if not isinstance(parsed, dict):
+                self._send_json(
+                    400,
+                    {"ok": False, "error": "Review YAML root must be a map."},
+                )
+                return
+
+            if not skip_validate:
+                validator = _load_validator()
+                findings = validator.validate_review_data(parsed)
+                if findings:
+                    details = "; ".join(
+                        f"{f.location} [{f.code}]: {f.message}"
+                        for f in findings
+                    )
+                    err_msg = f"Review YAML validation failed: {details}"
+                    self._send_json(400, {"ok": False, "error": err_msg})
+                    return
+
+            with write_lock:
+                _atomic_write_text(target, yaml_text)
+                _sync_bundled_review_data(app_root, target.name, yaml_text)
+
+            self._send_json(
+                200,
+                {
+                    "ok": True,
+                    "filename": target.name,
+                    "path": f"{TARGET_YAML_DIR}/{target.name}",
+                },
+            )
+
+    server = ThreadingHTTPServer((SERVE_HOST, port), _AirReviewHandler)
+    return server, session_token
+
+
+def serve_app(
+    app_dir: Path,
+    validation_dir: Path,
+    *,
+    port: int = 0,
+    skip_validate: bool = False,
+) -> int:
+    """Serve the generated AIR review app on 127.0.0.1 until interrupted."""
+    server, _token = create_review_server(
+        app_dir, validation_dir, port=port, skip_validate=skip_validate
+    )
+    bound_host, bound_port = server.server_address[:2]
+    print(f"Serving AIR review app at http://{bound_host}:{bound_port}/")
+    print(f"Direct YAML saves write into: {TARGET_YAML_DIR}/")
+    print("Press Ctrl+C to stop.")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+    return 0
+
+
 def generate_app(
     review_yaml: Path,
     *,
@@ -223,11 +560,7 @@ def generate_app(
         "gitReviewer": git_reviewer,
         "reviewYaml": yaml_text,
     }
-    data_js = (
-        "// Generated disposable AIR review payload — do not commit.\n"
-        f"window.AIR_BOOTSTRAP = {_safe_js_json(bootstrap)};\n"
-    )
-    (out_dir / "review-data.js").write_text(data_js, encoding="utf-8")
+    _write_review_data_js(out_dir, bootstrap)
 
     return out_dir / "index.html"
 
@@ -277,6 +610,20 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Skip schema validation before generating HTML.",
     )
+    parser.add_argument(
+        "--serve",
+        action="store_true",
+        help=(
+            "Serve build/air/ on 127.0.0.1 and save exported YAML directly "
+            "into docs/70-validation/air/ without a file dialog."
+        ),
+    )
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=0,
+        help="TCP port for --serve on 127.0.0.1 (0 selects a free port).",
+    )
     args = parser.parse_args(argv)
 
     try:
@@ -287,7 +634,7 @@ def main(argv: list[str] | None = None) -> int:
             reviewer_name=args.reviewer_name,
             reviewer_email=args.reviewer_email,
             skip_validate=args.skip_validate,
-            ensure_val_dir=args.ensure_validation_dir,
+            ensure_val_dir=args.ensure_validation_dir or args.serve,
         )
     except (FileNotFoundError, TypeError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
@@ -295,6 +642,26 @@ def main(argv: list[str] | None = None) -> int:
 
     print(f"Generated offline AIR review app: {index_path}")
     print(f"Target YAML directory: {TARGET_YAML_DIR}/")
+
+    if args.serve:
+        yaml_path = args.review_yaml.resolve()
+        target_repo = (
+            args.repo.resolve()
+            if args.repo is not None
+            else infer_repo_root(yaml_path)
+        )
+        val_dir = ensure_validation_dir(target_repo)
+        try:
+            return serve_app(
+                index_path.parent,
+                val_dir,
+                port=args.port,
+                skip_validate=args.skip_validate,
+            )
+        except (OSError, ValueError) as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
+
     return 0
 
 

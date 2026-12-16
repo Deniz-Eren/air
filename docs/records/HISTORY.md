@@ -20,6 +20,30 @@ Keep entries newest first without changes to their initial IDs or links.
 :columns: id; title; status; traces as "Traces to"; traces_back as "Traced by"
 ```
 
+### TSK_0019 — Keep selected YAML file to export in the HTML application
+
+```{task} Keep selected YAML file to export in the HTML application
+---
+id: TSK_0019
+status: done
+traces: >-
+  SYS_APP_0001, SWR_APP_0001, SWR_APP_0003, ICD_APP_0001
+---
+
+Completed 2026-12-16. Updated `assets/templates/app/index.html` and
+`assets/templates/app/app.js` to add a top-bar `Save` button (`#btn-save`) and a
+`Ctrl+S` command. Kept `FileSystemFileHandle` after the application writes a
+file or opens a file with `showOpenFilePicker`. Stored handles in `IndexedDB`
+when the browser lets the application do it, and passed a stable `id` and
+`startIn: ui.fileHandle` to `showSaveFilePicker`. Added optional `--serve` and
+`--port` flags on `127.0.0.1` in `tools/air/generate_app.py` to write validated
+YAML directly into `docs/70-validation/air/` while offline `file://` operation
+stays available. Updated `SKILL.md`, `references/workflows.md`,
+`docs/60-verification/app.md`, and `references/known-limitations.md`, and added
+HTTP and Node.js DOM tests in `tests/app/test_html_app.py` (`VER_APP_0005`,
+`VER_APP_0006`).
+```
+
 ### TSK_0018 — Repair `[hidden]` banner CSS and make `#freeze-banner` small
 
 ```{task} Repair `[hidden]` banner CSS and make `#freeze-banner` small

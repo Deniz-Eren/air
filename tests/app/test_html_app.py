@@ -23,9 +23,13 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
+import urllib.error
+import urllib.request
 from html.parser import HTMLParser
 from pathlib import Path
+from unittest import mock
 
 import yaml
 
@@ -33,7 +37,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tools" / "air"))
 
-from generate_app import generate_app
+import generate_app as generate_app_mod
+from generate_app import create_review_server, generate_app
 from generate_app import main as generate_app_main
 from validate_review import compute_content_sha256, validate_review_data
 
@@ -599,7 +604,12 @@ class HtmlAppGeneratorTests(unittest.TestCase):
         app_js = (APP_TPL_DIR / "app.js").read_text(encoding="utf-8")
         for token in (
             "localStorage",
+            "indexedDB",
             "showSaveFilePicker",
+            "showOpenFilePicker",
+            "startIn",
+            "btn-save",
+            "saveEndpoint",
             "data-drilldown-ev",
             "openDrillDownModal",
             "code_walkthroughs",
@@ -620,6 +630,7 @@ class HtmlAppGeneratorTests(unittest.TestCase):
 
         index_html = (APP_TPL_DIR / "index.html").read_text(encoding="utf-8")
         for tab in (
+            'id="btn-save"',
             'role="tab"',
             'aria-selected="true"',
             'aria-selected="false"',
@@ -735,6 +746,318 @@ class HtmlAppGeneratorTests(unittest.TestCase):
         # Inline content wrapped in a single element avoids flex-item splits.
         self.assertEqual(freeze_el["child_tags"], ["span"])
         self.assertEqual(freeze_el["direct_text"], [])
+
+    def test_serve_mode_http_saves_to_validation_dir_and_keeps_offline(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "target-proj"
+            val_dir = repo / "docs" / "70-validation" / "air"
+            val_dir.mkdir(parents=True)
+            yaml_path = val_dir / "air-review-v1.0.yaml"
+            shutil.copyfile(SAMPLE_YAML, yaml_path)
+
+            index_path = generate_app(yaml_path, ensure_val_dir=True)
+            out_dir = index_path.parent
+
+            # Offline bundle on disk must never contain server endpoints/tokens.
+            disk_boot = (out_dir / "review-data.js").read_text(encoding="utf-8")
+            self.assertNotIn("saveEndpoint", disk_boot)
+            self.assertNotIn("saveToken", disk_boot)
+
+            server, token = create_review_server(out_dir, val_dir, port=0)
+            host, port = server.server_address[:2]
+            self.assertEqual(host, "127.0.0.1")
+            self.assertGreater(port, 0)
+            base_url = f"http://{host}:{port}"
+
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                with urllib.request.urlopen(f"{base_url}/") as resp:
+                    self.assertEqual(resp.status, 200)
+                    html = resp.read().decode("utf-8")
+                    self.assertIn('id="btn-save"', html)
+
+                with urllib.request.urlopen(
+                    f"{base_url}/review-data.js"
+                ) as resp:
+                    self.assertEqual(resp.status, 200)
+                    served_boot = resp.read().decode("utf-8")
+                    self.assertIn(
+                        'window.AIR_BOOTSTRAP.saveEndpoint = "/api/save";',
+                        served_boot,
+                    )
+                    self.assertIn(
+                        f'window.AIR_BOOTSTRAP.saveToken = "{token}";',
+                        served_boot,
+                    )
+
+                # Valid POST /api/save writes directly into validation dir.
+                updated_data = yaml.safe_load(
+                    yaml_path.read_text(encoding="utf-8")
+                )
+                updated_data["project"]["summary"] = (
+                    "Saved directly via 127.0.0.1 HTTP serve mode."
+                )
+                updated_yaml = yaml.safe_dump(updated_data, sort_keys=False)
+                req = urllib.request.Request(
+                    f"{base_url}/api/save",
+                    data=json.dumps(
+                        {
+                            "filename": "air-review-v1.0.yaml",
+                            "yaml": updated_yaml,
+                        }
+                    ).encode("utf-8"),
+                    headers={
+                        "Content-Type": "application/json; charset=utf-8",
+                        "X-AIR-Token": token,
+                    },
+                    method="POST",
+                )
+                with urllib.request.urlopen(req) as resp:
+                    self.assertEqual(resp.status, 200)
+                    body = json.loads(resp.read().decode("utf-8"))
+                    self.assertEqual(
+                        body,
+                        {
+                            "ok": True,
+                            "filename": "air-review-v1.0.yaml",
+                            "path": (
+                                "docs/70-validation/air/air-review-v1.0.yaml"
+                            ),
+                        },
+                    )
+                self.assertEqual(
+                    yaml_path.read_text(encoding="utf-8"), updated_yaml
+                )
+
+                # Disk review-data.js refreshes YAML while staying offline-safe.
+                refreshed_disk = (out_dir / "review-data.js").read_text(
+                    encoding="utf-8"
+                )
+                self.assertIn(
+                    "Saved directly via 127.0.0.1 HTTP serve mode.",
+                    refreshed_disk,
+                )
+                self.assertNotIn("saveEndpoint", refreshed_disk)
+                self.assertNotIn("saveToken", refreshed_disk)
+
+                # Reject missing or invalid token with 403.
+                bad_tok = urllib.request.Request(
+                    f"{base_url}/api/save",
+                    data=json.dumps(
+                        {
+                            "filename": "air-review-v1.0.yaml",
+                            "yaml": updated_yaml,
+                        }
+                    ).encode("utf-8"),
+                    headers={
+                        "Content-Type": "application/json",
+                        "X-AIR-Token": "wrong-token",
+                    },
+                    method="POST",
+                )
+                with self.assertRaises(urllib.error.HTTPError) as ctx:
+                    urllib.request.urlopen(bad_tok)
+                self.assertEqual(ctx.exception.code, 403)
+
+                # Reject non-127.0.0.1 Host header on GET and POST (DNS guard).
+                bad_host = urllib.request.Request(
+                    f"{base_url}/",
+                    headers={"Host": "evil.example"},
+                    method="GET",
+                )
+                with self.assertRaises(urllib.error.HTTPError) as ctx:
+                    urllib.request.urlopen(bad_host)
+                self.assertEqual(ctx.exception.code, 403)
+
+                bad_post_host = urllib.request.Request(
+                    f"{base_url}/api/save",
+                    data=json.dumps(
+                        {
+                            "filename": "air-review-v1.0.yaml",
+                            "yaml": updated_yaml,
+                        }
+                    ).encode("utf-8"),
+                    headers={
+                        "Host": "evil.example",
+                        "Content-Type": "application/json",
+                        "X-AIR-Token": token,
+                    },
+                    method="POST",
+                )
+                with self.assertRaises(urllib.error.HTTPError) as ctx:
+                    urllib.request.urlopen(bad_post_host)
+                self.assertEqual(ctx.exception.code, 403)
+
+                # Reject oversized POST payload with 413.
+                with mock.patch.object(generate_app_mod, "MAX_SAVE_BYTES", 64):
+                    big_req = urllib.request.Request(
+                        f"{base_url}/api/save",
+                        data=b"x" * 128,
+                        headers={
+                            "Content-Type": "application/json",
+                            "X-AIR-Token": token,
+                        },
+                        method="POST",
+                    )
+                    with self.assertRaises(urllib.error.HTTPError) as ctx:
+                        urllib.request.urlopen(big_req)
+                    self.assertEqual(ctx.exception.code, 413)
+
+                # Reject path traversal and non-YAML filenames with 400.
+                for bad_name in (
+                    "../escape.yaml",
+                    "nested/file.yaml",
+                    "/tmp/abs.yaml",
+                    "notes.txt",
+                    "..yaml",
+                ):
+                    bad_req = urllib.request.Request(
+                        f"{base_url}/api/save",
+                        data=json.dumps(
+                            {"filename": bad_name, "yaml": updated_yaml}
+                        ).encode("utf-8"),
+                        headers={
+                            "Content-Type": "application/json",
+                            "X-AIR-Token": token,
+                        },
+                        method="POST",
+                    )
+                    with self.assertRaises(urllib.error.HTTPError) as ctx:
+                        urllib.request.urlopen(bad_req)
+                    self.assertEqual(ctx.exception.code, 400)
+                self.assertFalse((repo / "docs" / "escape.yaml").exists())
+
+                # Reject writing through a symbolic link inside validation dir.
+                outside = Path(tmp) / "outside.yaml"
+                outside.write_text("original\n", encoding="utf-8")
+                symlink_path = val_dir / "linked.yaml"
+                symlink_path.symlink_to(outside)
+                sym_req = urllib.request.Request(
+                    f"{base_url}/api/save",
+                    data=json.dumps(
+                        {"filename": "linked.yaml", "yaml": updated_yaml}
+                    ).encode("utf-8"),
+                    headers={
+                        "Content-Type": "application/json",
+                        "X-AIR-Token": token,
+                    },
+                    method="POST",
+                )
+                with self.assertRaises(urllib.error.HTTPError) as ctx:
+                    urllib.request.urlopen(sym_req)
+                self.assertEqual(ctx.exception.code, 400)
+                self.assertEqual(
+                    outside.read_text(encoding="utf-8"), "original\n"
+                )
+
+                # Reject schema-invalid YAML when validation is enabled.
+                inv_req = urllib.request.Request(
+                    f"{base_url}/api/save",
+                    data=json.dumps(
+                        {
+                            "filename": "air-review-v1.0.yaml",
+                            "yaml": "schema_version: '1.0.0'\n",
+                        }
+                    ).encode("utf-8"),
+                    headers={
+                        "Content-Type": "application/json",
+                        "X-AIR-Token": token,
+                    },
+                    method="POST",
+                )
+                with self.assertRaises(urllib.error.HTTPError) as ctx:
+                    urllib.request.urlopen(inv_req)
+                self.assertEqual(ctx.exception.code, 400)
+
+                # Reject empty body, invalid JSON, non-object JSON, blank yaml,
+                # malformed YAML, and non-map YAML with 400.
+                for raw_payload in (
+                    b"",
+                    b"{not-valid-json",
+                    b"[]",
+                    json.dumps(
+                        {"filename": "air-review-v1.0.yaml", "yaml": "   "}
+                    ).encode("utf-8"),
+                    json.dumps(
+                        {
+                            "filename": "air-review-v1.0.yaml",
+                            "yaml": "review: [unclosed\n",
+                        }
+                    ).encode("utf-8"),
+                    json.dumps(
+                        {
+                            "filename": "air-review-v1.0.yaml",
+                            "yaml": "- item1\n- item2\n",
+                        }
+                    ).encode("utf-8"),
+                ):
+                    bad_body_req = urllib.request.Request(
+                        f"{base_url}/api/save",
+                        data=raw_payload,
+                        headers={
+                            "Content-Type": "application/json",
+                            "X-AIR-Token": token,
+                        },
+                        method="POST",
+                    )
+                    with self.assertRaises(urllib.error.HTTPError) as ctx:
+                        urllib.request.urlopen(bad_body_req)
+                    self.assertEqual(ctx.exception.code, 400)
+
+                # Reject unknown POST endpoints, traversal, and GET symlinks.
+                unknown_post = urllib.request.Request(
+                    f"{base_url}/api/unknown",
+                    data=b"{}",
+                    headers={"X-AIR-Token": token},
+                    method="POST",
+                )
+                with self.assertRaises(urllib.error.HTTPError) as ctx:
+                    urllib.request.urlopen(unknown_post)
+                self.assertEqual(ctx.exception.code, 404)
+
+                with self.assertRaises(urllib.error.HTTPError) as ctx:
+                    urllib.request.urlopen(f"{base_url}/../index.md")
+                self.assertEqual(ctx.exception.code, 404)
+
+                secret_outside = Path(tmp) / "secret.txt"
+                secret_outside.write_text("secret\n", encoding="utf-8")
+                (out_dir / "leak.txt").symlink_to(secret_outside)
+                with self.assertRaises(urllib.error.HTTPError) as ctx:
+                    urllib.request.urlopen(f"{base_url}/leak.txt")
+                self.assertEqual(ctx.exception.code, 404)
+            finally:
+                server.shutdown()
+                server.server_close()
+                thread.join(timeout=5)
+
+    def test_serve_cli_flag_and_invalid_port_handling(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "cli-serve"
+            val_dir = repo / "docs" / "70-validation" / "air"
+            val_dir.mkdir(parents=True)
+            yaml_path = val_dir / "air-review-v1.0.yaml"
+            shutil.copyfile(SAMPLE_YAML, yaml_path)
+
+            with mock.patch.object(
+                generate_app_mod, "serve_app", return_value=0
+            ) as mocked_serve:
+                rc = generate_app_main([str(yaml_path), "--serve"])
+            self.assertEqual(rc, 0)
+            mocked_serve.assert_called_once_with(
+                (repo / "build" / "air").resolve(),
+                val_dir.resolve(),
+                port=0,
+                skip_validate=False,
+            )
+            self.assertTrue((val_dir / "index.md").is_file())
+
+            rc_bad_port = generate_app_main(
+                [str(yaml_path), "--serve", "--port", "70000"]
+            )
+            self.assertEqual(rc_bad_port, 1)
 
 
 class ClientJsRuntimeTests(unittest.TestCase):
@@ -2396,6 +2719,11 @@ class ClientJsRuntimeTests(unittest.TestCase):
                   if (!listeners[type]) listeners[type] = [];
                   listeners[type].push(fn);
                 },
+                dispatchEvent(type, ev) {
+                  for (const fn of listeners[type] || []) {
+                    fn(ev || { target: el, preventDefault() {} });
+                  }
+                },
                 click() {
                   for (const fn of listeners.click || []) {
                     fn({ target: el, preventDefault() {} });
@@ -2618,6 +2946,906 @@ class ClientJsRuntimeTests(unittest.TestCase):
                 "recoveryDisplay": "none",
             },
         )
+
+    def test_app_js_persistent_file_handle_save_ctrl_s_idb_and_http(
+        self,
+    ) -> None:
+        sample_yaml = SAMPLE_YAML.read_text(encoding="utf-8")
+        imported_data = yaml.safe_load(sample_yaml)
+        imported_data["project"]["summary"] = (
+            "Opened via showOpenFilePicker handle."
+        )
+        imported_yaml = yaml.safe_dump(imported_data, sort_keys=False)
+
+        res = _run_node(
+            """
+            const fs = require("fs");
+            const vm = require("vm");
+            const AirYaml = require("./assets/templates/app/yaml-codec.js");
+            const AirMermaid = require(
+              "./assets/templates/app/mermaid-offline.js"
+            );
+            const AirState = require("./assets/templates/app/state.js");
+
+            const input = JSON.parse(fs.readFileSync(0, "utf8"));
+            const indexHtml = fs.readFileSync(
+              "./assets/templates/app/index.html",
+              "utf8"
+            );
+            const appJs = fs.readFileSync(
+              "./assets/templates/app/app.js",
+              "utf8"
+            );
+
+            function parseTags(html) {
+              const out = [];
+              const re = /<([a-zA-Z][a-zA-Z0-9-]*)([^>]*)>/g;
+              let m;
+              while ((m = re.exec(html)) !== null) {
+                const tag = m[1].toLowerCase();
+                const rawAttrs = m[2];
+                const attrs = {};
+                const attrRe = /([a-zA-Z0-9_-]+)(?:="([^"]*)")?/g;
+                let am;
+                while ((am = attrRe.exec(rawAttrs)) !== null) {
+                  attrs[am[1]] = am[2] !== undefined ? am[2] : "";
+                }
+                out.push({ tag, attrs });
+              }
+              return out;
+            }
+
+            function makeElement(tag, attrs, onInnerHtml) {
+              const listeners = {};
+              const dataset = {};
+              for (const [k, v] of Object.entries(attrs || {})) {
+                if (k.startsWith("data-")) {
+                  const camel = k
+                    .slice(5)
+                    .replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+                  dataset[camel] = v;
+                }
+              }
+              const classes = new Set(
+                ((attrs && attrs.class) || "").split(/\\s+/).filter(Boolean)
+              );
+              let innerHtmlVal = "";
+              const el = {
+                tagName: tag.toUpperCase(),
+                id: (attrs && attrs.id) || "",
+                hidden: Boolean(attrs && Object.hasOwn(attrs, "hidden")),
+                textContent: "",
+                title: (attrs && attrs.title) || "",
+                value: (attrs && attrs.value) || "",
+                onclick: null,
+                dataset,
+                attrs: Object.assign({}, attrs),
+                get className() {
+                  return Array.from(classes).join(" ");
+                },
+                set className(v) {
+                  classes.clear();
+                  for (const c of String(v || "").split(/\\s+/)) {
+                    if (c) classes.add(c);
+                  }
+                },
+                classList: {
+                  toggle(c, force) {
+                    if (force === undefined) {
+                      if (classes.has(c)) classes.delete(c);
+                      else classes.add(c);
+                    } else if (force) {
+                      classes.add(c);
+                    } else {
+                      classes.delete(c);
+                    }
+                  },
+                  contains(c) {
+                    return classes.has(c);
+                  },
+                },
+                get innerHTML() {
+                  return innerHtmlVal;
+                },
+                set innerHTML(v) {
+                  innerHtmlVal = String(v || "");
+                  if (onInnerHtml) onInnerHtml(el, innerHtmlVal);
+                },
+                setAttribute(k, v) {
+                  el.attrs[k] = String(v);
+                },
+                addEventListener(type, fn) {
+                  if (!listeners[type]) listeners[type] = [];
+                  listeners[type].push(fn);
+                },
+                dispatchEvent(type, ev) {
+                  for (const fn of listeners[type] || []) {
+                    fn(ev || { target: el, preventDefault() {} });
+                  }
+                },
+                click() {
+                  if (typeof el.onclick === "function") {
+                    el.onclick({ target: el, preventDefault() {} });
+                  }
+                  for (const fn of listeners.click || []) {
+                    fn({ target: el, preventDefault() {} });
+                  }
+                },
+                querySelectorAll() {
+                  return [];
+                },
+                querySelector() {
+                  return null;
+                },
+              };
+              return el;
+            }
+
+            function makeMockIndexedDb(backingStores, shouldThrow) {
+              return {
+                open(dbName) {
+                  if (shouldThrow) {
+                    const err = new Error("IndexedDB blocked");
+                    err.name = "SecurityError";
+                    throw err;
+                  }
+                  const req = {
+                    result: null,
+                    onupgradeneeded: null,
+                    onsuccess: null,
+                    onerror: null,
+                    onblocked: null,
+                  };
+                  if (!backingStores[dbName]) {
+                    backingStores[dbName] = {};
+                  }
+                  const stores = backingStores[dbName];
+                  const db = {
+                    objectStoreNames: {
+                      contains(name) {
+                        return Object.hasOwn(stores, name);
+                      },
+                    },
+                    createObjectStore(name) {
+                      if (!Object.hasOwn(stores, name)) {
+                        stores[name] = new Map();
+                      }
+                      return stores[name];
+                    },
+                    transaction(storeName) {
+                      const tx = {
+                        oncomplete: null,
+                        onerror: null,
+                        onabort: null,
+                        objectStore(name) {
+                          const map = stores[name] || new Map();
+                          stores[name] = map;
+                          return {
+                            put(val, key) {
+                              map.set(key, val);
+                              queueMicrotask(() => {
+                                if (tx.oncomplete) tx.oncomplete();
+                              });
+                            },
+                            get(key) {
+                              const getReq = {
+                                result: undefined,
+                                onsuccess: null,
+                                onerror: null,
+                              };
+                              queueMicrotask(() => {
+                                getReq.result = map.get(key);
+                                if (getReq.onsuccess) getReq.onsuccess();
+                              });
+                              return getReq;
+                            },
+                          };
+                        },
+                      };
+                      return tx;
+                    },
+                    close() {},
+                  };
+                  queueMicrotask(() => {
+                    req.result = db;
+                    if (req.onupgradeneeded) req.onupgradeneeded();
+                    if (req.onsuccess) req.onsuccess();
+                  });
+                  return req;
+                },
+              };
+            }
+
+            function makeHandle(name, opts) {
+              const writes = [];
+              let permState = (opts && opts.initialPerm) || "granted";
+              const requestPermResult =
+                (opts && opts.requestPermResult) || "granted";
+              const permCalls = [];
+              let createWritableCalls = 0;
+              return {
+                name,
+                writes,
+                permCalls,
+                get createWritableCalls() {
+                  return createWritableCalls;
+                },
+                async queryPermission(p) {
+                  permCalls.push(["query", p && p.mode]);
+                  return permState;
+                },
+                async requestPermission(p) {
+                  permCalls.push(["request", p && p.mode]);
+                  permState = requestPermResult;
+                  return permState;
+                },
+                async getFile() {
+                  return {
+                    name,
+                    async text() {
+                      return (opts && opts.fileText) || "";
+                    },
+                  };
+                },
+                async createWritable() {
+                  createWritableCalls += 1;
+                  let buf = "";
+                  return {
+                    async write(chunk) {
+                      buf += String(chunk);
+                    },
+                    async close() {
+                      writes.push(buf);
+                    },
+                  };
+                },
+              };
+            }
+
+            async function flush() {
+              for (let i = 0; i < 12; i += 1) {
+                await new Promise((r) => setImmediate(r));
+              }
+            }
+
+            function boot(cfg) {
+              const staticEls = [];
+              const byId = new Map();
+              const mainById = new Map();
+              const modalById = new Map();
+
+              function indexDynamic(container, html) {
+                const targetMap =
+                  container.id === "main-content"
+                    ? mainById
+                    : container.id === "modal-body"
+                      ? modalById
+                      : null;
+                if (!targetMap) return;
+                targetMap.clear();
+                for (const item of parseTags(html)) {
+                  if (item.attrs.id) {
+                    targetMap.set(
+                      item.attrs.id,
+                      makeElement(item.tag, item.attrs)
+                    );
+                  }
+                }
+              }
+
+              for (const item of parseTags(indexHtml)) {
+                const el = makeElement(item.tag, item.attrs, indexDynamic);
+                staticEls.push(el);
+                if (el.id) byId.set(el.id, el);
+              }
+
+              const storage = new Map();
+              const localStorage = {
+                getItem: (k) => (storage.has(k) ? storage.get(k) : null),
+                setItem: (k, v) => storage.set(k, String(v)),
+                removeItem: (k) => storage.delete(k),
+              };
+              const winListeners = {};
+              const doc = {
+                readyState: "complete",
+                getElementById(id) {
+                  return (
+                    modalById.get(id) ||
+                    mainById.get(id) ||
+                    byId.get(id) ||
+                    null
+                  );
+                },
+                querySelectorAll(sel) {
+                  if (sel === ".nav-item") {
+                    return staticEls.filter((e) =>
+                      e.classList.contains("nav-item")
+                    );
+                  }
+                  if (sel === "[data-cat-filter]") {
+                    return staticEls.filter(
+                      (e) => e.dataset.catFilter !== undefined
+                    );
+                  }
+                  return [];
+                },
+                addEventListener() {},
+              };
+
+              const win = {
+                AirYaml,
+                AirMermaid,
+                AirState,
+                AIR_BOOTSTRAP: Object.assign(
+                  {
+                    reviewYaml: cfg.reviewYaml,
+                    sourceFilename:
+                      cfg.sourceFilename || "air-review-v1.0.yaml",
+                    targetYamlDir: "docs/70-validation/air",
+                    gitReviewer: {
+                      name: "Ada Lovelace",
+                      email: "ada@example.org",
+                    },
+                  },
+                  cfg.bootExtra || {}
+                ),
+                location: cfg.location || { protocol: "file:" },
+                localStorage,
+                indexedDB: cfg.indexedDB,
+                showSaveFilePicker: cfg.showSaveFilePicker,
+                showOpenFilePicker: cfg.showOpenFilePicker,
+                fetch: cfg.fetch,
+                addEventListener(type, fn) {
+                  if (!winListeners[type]) winListeners[type] = [];
+                  winListeners[type].push(fn);
+                },
+                dispatchWindowEvent(type, ev) {
+                  for (const fn of winListeners[type] || []) {
+                    fn(ev);
+                  }
+                },
+                setTimeout: () => 1,
+                clearTimeout: () => {},
+              };
+
+              const sandbox = {
+                console,
+                Date,
+                JSON,
+                Math,
+                Number,
+                Object,
+                Array,
+                String,
+                Boolean,
+                Error,
+                Promise,
+                FileReader: cfg.FileReader,
+                encodeURIComponent,
+                decodeURIComponent,
+                document: doc,
+                window: win,
+              };
+              vm.runInNewContext(appJs, sandbox);
+              return { doc, win };
+            }
+
+            (async () => {
+              // 1. Save picker parameters, handle reuse on Save & Ctrl+S, IDB.
+              const idbBacking = {};
+              const handle1 = makeHandle("air-review-v1.0.yaml");
+              const handle2 = makeHandle("air-review-v1.0-copy.yaml");
+              const savePickerCalls = [];
+              let pickIdx = 0;
+              const s1 = boot({
+                reviewYaml: input.sampleYaml,
+                indexedDB: makeMockIndexedDb(idbBacking, false),
+                async showSaveFilePicker(opts) {
+                  savePickerCalls.push(opts);
+                  pickIdx += 1;
+                  return pickIdx === 1 ? handle1 : handle2;
+                },
+              });
+              await flush();
+
+              s1.doc.getElementById("btn-export").click();
+              s1.doc.getElementById("btn-fs-save").click();
+              await flush();
+
+              // Top-bar Save writes directly to kept handle1 without picker.
+              s1.doc.getElementById("btn-save").click();
+              await flush();
+
+              // Ctrl+S writes directly to kept handle1 and prevents default.
+              let ctrlSPrevented = false;
+              s1.win.dispatchWindowEvent("keydown", {
+                ctrlKey: true,
+                metaKey: false,
+                altKey: false,
+                shiftKey: false,
+                key: "s",
+                preventDefault() {
+                  ctrlSPrevented = true;
+                },
+              });
+              await flush();
+
+              // Subsequent Save As passes id and startIn: handle1.
+              s1.doc.getElementById("btn-export").click();
+              s1.doc.getElementById("btn-fs-save").click();
+              await flush();
+
+              const idbMap = idbBacking.air_review_handles.file_handles;
+              const idbKey = "air_file_handle::AIR-REV-001::1.0";
+              const storedHandleName =
+                idbMap.get(idbKey) && idbMap.get(idbKey).name;
+
+              // 2. showOpenFilePicker keeps handle and persists to IndexedDB.
+              const idbOpen = {};
+              const openedHandle = makeHandle("air-review-v1.0-alice.yaml", {
+                fileText: input.importedYaml,
+              });
+              const openPickerCalls = [];
+              let openSavePickerCount = 0;
+              const s2 = boot({
+                reviewYaml: input.sampleYaml,
+                indexedDB: makeMockIndexedDb(idbOpen, false),
+                async showOpenFilePicker(opts) {
+                  openPickerCalls.push(opts);
+                  return [openedHandle];
+                },
+                async showSaveFilePicker() {
+                  openSavePickerCount += 1;
+                  return openedHandle;
+                },
+              });
+              await flush();
+              s2.doc.getElementById("btn-import").click();
+              await flush();
+              s2.doc.getElementById("btn-save").click();
+              await flush();
+
+              // 3. Reload restores handle from IndexedDB & requests permission.
+              const restoredHandle = makeHandle(
+                "air-review-v1.0-restored.yaml",
+                {
+                  initialPerm: "prompt",
+                }
+              );
+              const idbRestore = {
+                air_review_handles: {
+                  file_handles: new Map([[idbKey, restoredHandle]]),
+                },
+              };
+              let restoreSavePickerCount = 0;
+              const s3 = boot({
+                reviewYaml: input.sampleYaml,
+                indexedDB: makeMockIndexedDb(idbRestore, false),
+                async showSaveFilePicker() {
+                  restoreSavePickerCount += 1;
+                  return restoredHandle;
+                },
+              });
+              await flush();
+              s3.doc.getElementById("btn-save").click();
+              await flush();
+
+              // 4. Blocked IndexedDB (file://) still keeps handle in memory.
+              const memHandle = makeHandle("air-review-v1.0.yaml");
+              let memPickerCount = 0;
+              const s4 = boot({
+                reviewYaml: input.sampleYaml,
+                indexedDB: makeMockIndexedDb({}, true),
+                async showSaveFilePicker() {
+                  memPickerCount += 1;
+                  return memHandle;
+                },
+              });
+              await flush();
+              s4.doc.getElementById("btn-save").click();
+              await flush();
+              s4.doc.getElementById("btn-save").click();
+              await flush();
+
+              // 5. Local --serve HTTP mode writes directly without file picker,
+              //    and stale ui.fileHandle never shadows #btn-server-save name.
+              const fetchCalls = [];
+              let httpPickerCount = 0;
+              let failNextFetch = false;
+              const serverOpenedHandle = makeHandle("imported-stale.yaml", {
+                fileText: input.importedYaml,
+              });
+              const s5 = boot({
+                reviewYaml: input.sampleYaml,
+                location: { protocol: "http:", hostname: "127.0.0.1" },
+                bootExtra: {
+                  saveEndpoint: "/api/save",
+                  saveToken: "tok-abc",
+                },
+                async showOpenFilePicker() {
+                  return [serverOpenedHandle];
+                },
+                async showSaveFilePicker() {
+                  httpPickerCount += 1;
+                  return makeHandle("unused.yaml");
+                },
+                async fetch(url, opts) {
+                  const parsedBody = JSON.parse(opts.body);
+                  fetchCalls.push({
+                    url,
+                    method: opts.method,
+                    token: opts.headers["X-AIR-Token"],
+                    filename: parsedBody.filename,
+                    hasYaml: parsedBody.yaml.includes("pulse-telemetry"),
+                  });
+                  if (failNextFetch) {
+                    failNextFetch = false;
+                    return {
+                      ok: false,
+                      status: 400,
+                      async json() {
+                        return { ok: false, error: "Bad filename" };
+                      },
+                    };
+                  }
+                  return {
+                    ok: true,
+                    status: 200,
+                    async json() {
+                      return {
+                        ok: true,
+                        filename: parsedBody.filename,
+                        path: "docs/70-validation/air/" + parsedBody.filename,
+                      };
+                    },
+                  };
+                },
+              });
+              await flush();
+              s5.doc.getElementById("btn-save").click();
+              await flush();
+              s5.win.dispatchWindowEvent("keydown", {
+                ctrlKey: true,
+                metaKey: false,
+                altKey: false,
+                shiftKey: false,
+                key: "s",
+                preventDefault() {},
+              });
+              await flush();
+              // Import via showOpenFilePicker, then save custom name to server.
+              s5.doc.getElementById("btn-import").click();
+              await flush();
+              s5.doc.getElementById("btn-export").click();
+              s5.doc.getElementById("export-fname").value =
+                "air-review-v1.0-custom.yaml";
+              s5.doc.getElementById("btn-server-save").click();
+              await flush();
+              s5.doc.getElementById("btn-save").click();
+              await flush();
+              failNextFetch = true;
+              s5.doc.getElementById("btn-save").click();
+              await flush();
+              const httpErrorToast = s5.doc.getElementById("toast").textContent;
+
+              // 6. Offline file:// ignores saveEndpoint and uses file picker.
+              let offlineFetchCount = 0;
+              let offlinePickerCount = 0;
+              const s6 = boot({
+                reviewYaml: input.sampleYaml,
+                location: { protocol: "file:" },
+                bootExtra: { saveEndpoint: "/api/save", saveToken: "x" },
+                async fetch() {
+                  offlineFetchCount += 1;
+                  return { ok: true, status: 200, async json() { return {}; } };
+                },
+                async showSaveFilePicker() {
+                  offlinePickerCount += 1;
+                  return makeHandle("offline.yaml");
+                },
+              });
+              await flush();
+              s6.doc.getElementById("btn-save").click();
+              await flush();
+
+              // 7. Permission denied skips createWritable and reports toast.
+              const deniedHandle = makeHandle("denied.yaml", {
+                initialPerm: "prompt",
+                requestPermResult: "denied",
+              });
+              const s7 = boot({
+                reviewYaml: input.sampleYaml,
+                indexedDB: makeMockIndexedDb(
+                  {
+                    air_review_handles: {
+                      file_handles: new Map([[idbKey, deniedHandle]]),
+                    },
+                  },
+                  false
+                ),
+              });
+              await flush();
+              s7.doc.getElementById("btn-save").click();
+              await flush();
+              const deniedToast = s7.doc.getElementById("toast").textContent;
+
+              // 8. Without File System Access API, Save opens export modal.
+              const s8 = boot({
+                reviewYaml: input.sampleYaml,
+                location: { protocol: "file:" },
+              });
+              await flush();
+              s8.doc.getElementById("btn-save").click();
+              await flush();
+              const noFsModalHidden =
+                s8.doc.getElementById("modal-backdrop").hidden;
+              const noFsHasDownloadBtn = Boolean(
+                s8.doc.getElementById("btn-dl-yaml")
+              );
+
+              // 9. showOpenFilePicker AbortError cancels; SecurityError falls
+              //    back to #file-import.click().
+              let openErrMode = "abort";
+              const s9 = boot({
+                reviewYaml: input.sampleYaml,
+                async showOpenFilePicker() {
+                  const err = new Error("open failed");
+                  err.name =
+                    openErrMode === "abort" ? "AbortError" : "SecurityError";
+                  throw err;
+                },
+              });
+              await flush();
+              let fileInputClicks = 0;
+              const origFileClick = s9.doc.getElementById("file-import").click;
+              s9.doc.getElementById("file-import").click = function () {
+                fileInputClicks += 1;
+                return origFileClick.call(this);
+              };
+              s9.doc.getElementById("btn-import").click();
+              await flush();
+              const clicksAfterAbort = fileInputClicks;
+              openErrMode = "security";
+              s9.doc.getElementById("btn-import").click();
+              await flush();
+              const clicksAfterSecurity = fileInputClicks;
+
+              // 10. Import after save resets #autosave-status to Linked; failed
+              //     fallback #file-import preserves active ui.fileHandle.
+              const prevHandle = makeHandle("first.yaml");
+              const nextHandle = makeHandle("second.yaml", {
+                fileText: input.importedYaml,
+              });
+              class MockFileReader {
+                readAsText(file) {
+                  this.result = file._content;
+                  if (typeof this.onload === "function") {
+                    this.onload();
+                  }
+                }
+              }
+              const s10 = boot({
+                reviewYaml: input.sampleYaml,
+                FileReader: MockFileReader,
+                async showSaveFilePicker() {
+                  return prevHandle;
+                },
+                async showOpenFilePicker() {
+                  return [nextHandle];
+                },
+              });
+              await flush();
+              s10.doc.getElementById("btn-save").click();
+              await flush();
+              // Now import nextHandle via showOpenFilePicker.
+              s10.doc.getElementById("btn-import").click();
+              await flush();
+              const statusAfterImport =
+                s10.doc.getElementById("autosave-status").textContent;
+              // Trigger malformed fallback #file-import: must keep nextHandle.
+              s10.doc.getElementById("file-import").dispatchEvent("change", {
+                target: {
+                  files: [{ name: "broken.yaml", _content: "bad: [yaml" }],
+                  value: "broken.yaml",
+                },
+              });
+              await flush();
+              s10.doc.getElementById("btn-save").click();
+              await flush();
+              const writesAfterBadFallbackImport = nextHandle.writes.length;
+
+              // 11. Held Ctrl+S (repeat: true) calls preventDefault without
+              //     saving, and overlapping Save clicks wait for in-flight.
+              let resolvePendingFetch = null;
+              let inflightFetchCount = 0;
+              const s11 = boot({
+                reviewYaml: input.sampleYaml,
+                location: { protocol: "http:", hostname: "127.0.0.1" },
+                bootExtra: {
+                  saveEndpoint: "/api/save",
+                  saveToken: "tok-guard",
+                },
+                fetch() {
+                  inflightFetchCount += 1;
+                  return new Promise((resolve) => {
+                    resolvePendingFetch = () =>
+                      resolve({
+                        ok: true,
+                        status: 200,
+                        async json() {
+                          return {
+                            ok: true,
+                            filename: "air-review-v1.0.yaml",
+                            path: "docs/70-validation/air/air-review-v1.0.yaml",
+                          };
+                        },
+                      });
+                  });
+                },
+              });
+              await flush();
+              let repeatPrevented = false;
+              s11.win.dispatchWindowEvent("keydown", {
+                ctrlKey: true,
+                metaKey: false,
+                altKey: false,
+                shiftKey: false,
+                repeat: true,
+                key: "s",
+                preventDefault() {
+                  repeatPrevented = true;
+                },
+              });
+              await flush();
+              const fetchCountAfterRepeat = inflightFetchCount;
+              // Trigger two concurrent saves before first fetch resolves.
+              s11.doc.getElementById("btn-save").click();
+              s11.doc.getElementById("btn-save").click();
+              await flush();
+              const fetchCountWhileInflight = inflightFetchCount;
+              resolvePendingFetch();
+              await flush();
+              // After completion, a new Save is allowed again.
+              s11.doc.getElementById("btn-save").click();
+              await flush();
+              const fetchCountAfterRelease = inflightFetchCount;
+              resolvePendingFetch();
+              await flush();
+
+              console.log(
+                JSON.stringify({
+                  firstPickerId: savePickerCalls[0].id,
+                  firstPickerSuggested: savePickerCalls[0].suggestedName,
+                  firstPickerHasStartIn: Object.hasOwn(
+                    savePickerCalls[0],
+                    "startIn"
+                  ),
+                  secondPickerId: savePickerCalls[1].id,
+                  secondPickerStartInMatchesHandle1:
+                    savePickerCalls[1].startIn === handle1,
+                  savePickerCount: savePickerCalls.length,
+                  handle1Writes: handle1.writes.length,
+                  handle2Writes: handle2.writes.length,
+                  ctrlSPrevented,
+                  storedHandleName,
+                  openPickerId: openPickerCalls[0].id,
+                  openSavePickerCount,
+                  openedWrites: openedHandle.writes.length,
+                  openedWriteHasSummary:
+                    openedHandle.writes[0] &&
+                    openedHandle.writes[0].includes(
+                      "Opened via showOpenFilePicker handle."
+                    ),
+                  restoreSavePickerCount,
+                  restoredWrites: restoredHandle.writes.length,
+                  restoredPermCalls: restoredHandle.permCalls,
+                  memPickerCount,
+                  memWrites: memHandle.writes.length,
+                  httpPickerCount,
+                  fetchCalls,
+                  httpErrorToast,
+                  offlineFetchCount,
+                  offlinePickerCount,
+                  deniedCreateWritableCalls: deniedHandle.createWritableCalls,
+                  deniedToast,
+                  noFsModalHidden,
+                  noFsHasDownloadBtn,
+                  clicksAfterAbort,
+                  clicksAfterSecurity,
+                  statusAfterImport,
+                  writesAfterBadFallbackImport,
+                  repeatPrevented,
+                  fetchCountAfterRepeat,
+                  fetchCountWhileInflight,
+                  fetchCountAfterRelease,
+                })
+              );
+            })();
+            """,
+            {"sampleYaml": sample_yaml, "importedYaml": imported_yaml},
+        )
+
+        self.assertEqual(res["firstPickerId"], "air-review-yaml")
+        self.assertEqual(res["firstPickerSuggested"], "air-review-v1.0.yaml")
+        self.assertFalse(res["firstPickerHasStartIn"])
+        self.assertEqual(res["secondPickerId"], "air-review-yaml")
+        self.assertTrue(res["secondPickerStartInMatchesHandle1"])
+        self.assertEqual(res["savePickerCount"], 2)
+        self.assertEqual(res["handle1Writes"], 3)
+        self.assertEqual(res["handle2Writes"], 1)
+        self.assertTrue(res["ctrlSPrevented"])
+        self.assertEqual(res["storedHandleName"], "air-review-v1.0-copy.yaml")
+        self.assertEqual(res["openPickerId"], "air-review-yaml")
+        self.assertEqual(res["openSavePickerCount"], 0)
+        self.assertEqual(res["openedWrites"], 1)
+        self.assertTrue(res["openedWriteHasSummary"])
+        self.assertEqual(res["restoreSavePickerCount"], 0)
+        self.assertEqual(res["restoredWrites"], 1)
+        self.assertEqual(
+            res["restoredPermCalls"],
+            [["query", "readwrite"], ["request", "readwrite"]],
+        )
+        self.assertEqual(res["memPickerCount"], 1)
+        self.assertEqual(res["memWrites"], 2)
+        self.assertEqual(res["httpPickerCount"], 0)
+        self.assertEqual(
+            res["fetchCalls"],
+            [
+                {
+                    "url": "/api/save",
+                    "method": "POST",
+                    "token": "tok-abc",
+                    "filename": "air-review-v1.0.yaml",
+                    "hasYaml": True,
+                },
+                {
+                    "url": "/api/save",
+                    "method": "POST",
+                    "token": "tok-abc",
+                    "filename": "air-review-v1.0.yaml",
+                    "hasYaml": True,
+                },
+                {
+                    "url": "/api/save",
+                    "method": "POST",
+                    "token": "tok-abc",
+                    "filename": "air-review-v1.0-custom.yaml",
+                    "hasYaml": True,
+                },
+                {
+                    "url": "/api/save",
+                    "method": "POST",
+                    "token": "tok-abc",
+                    "filename": "air-review-v1.0-custom.yaml",
+                    "hasYaml": True,
+                },
+                {
+                    "url": "/api/save",
+                    "method": "POST",
+                    "token": "tok-abc",
+                    "filename": "air-review-v1.0-custom.yaml",
+                    "hasYaml": True,
+                },
+            ],
+        )
+        self.assertEqual(res["httpErrorToast"], "Save failed: Bad filename")
+        self.assertEqual(res["offlineFetchCount"], 0)
+        self.assertEqual(res["offlinePickerCount"], 1)
+        self.assertEqual(res["deniedCreateWritableCalls"], 0)
+        self.assertEqual(
+            res["deniedToast"],
+            "Save failed: Write permission denied for selected file.",
+        )
+        self.assertFalse(res["noFsModalHidden"])
+        self.assertTrue(res["noFsHasDownloadBtn"])
+        self.assertEqual(res["clicksAfterAbort"], 0)
+        self.assertEqual(res["clicksAfterSecurity"], 1)
+        self.assertEqual(res["statusAfterImport"], "Linked: second.yaml")
+        self.assertEqual(res["writesAfterBadFallbackImport"], 1)
+        self.assertTrue(res["repeatPrevented"])
+        self.assertEqual(res["fetchCountAfterRepeat"], 0)
+        self.assertEqual(res["fetchCountWhileInflight"], 1)
+        self.assertEqual(res["fetchCountAfterRelease"], 2)
 
 
 if __name__ == "__main__":
