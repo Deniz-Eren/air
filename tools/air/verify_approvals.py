@@ -457,6 +457,7 @@ def _source_changed(
     *,
     lines: str | None,
     symbol: str | None,
+    component_kind: str | None = None,
     recorded_sha: str | None,
     staged: bool,
     changed_files: set[str],
@@ -470,6 +471,7 @@ def _source_changed(
             rel_path,
             lines=lines,
             symbol=symbol,
+            component_kind=component_kind,
             source_text=curr_text,
         )
         if curr_text is not None
@@ -492,6 +494,7 @@ def _source_changed(
             rel_path,
             lines=lines,
             symbol=symbol,
+            component_kind=component_kind,
             source_text=head_text,
         )
         if head_text is not None
@@ -618,6 +621,7 @@ def find_stale_approvals_in_doc(
                 ev["path"],
                 lines=ev.get("lines"),
                 symbol=ev.get("symbol"),
+                component_kind=ev.get("component_kind"),
                 recorded_sha=ev.get("content_sha256"),
                 staged=staged,
                 changed_files=changed_files,
@@ -681,6 +685,7 @@ def find_stale_approvals_in_doc(
                         target["path"],
                         lines=target.get("lines"),
                         symbol=target.get("symbol"),
+                        component_kind=target.get("kind"),
                         recorded_sha=target.get("content_sha256"),
                         staged=staged,
                         changed_files=changed_files,
@@ -699,6 +704,7 @@ def find_stale_approvals_in_doc(
                         ann["path"],
                         lines=ann.get("lines"),
                         symbol=ann.get("symbol"),
+                        component_kind=ann.get("component_kind"),
                         recorded_sha=ann.get("content_sha256"),
                         staged=staged,
                         changed_files=changed_files,
@@ -778,6 +784,7 @@ def find_stale_approvals_in_doc(
                     ann["path"],
                     lines=ann.get("lines"),
                     symbol=ann.get("symbol"),
+                    component_kind=ann.get("component_kind"),
                     recorded_sha=ann.get("content_sha256"),
                     staged=staged,
                     changed_files=changed_files,
@@ -839,7 +846,9 @@ def invalidate_stale_in_doc(
     }
     count = 0
 
-    def _refresh_source_sha(entry: dict[str, Any]) -> None:
+    def _refresh_source_sha(
+        entry: dict[str, Any], *, is_target: bool = False
+    ) -> None:
         rel_src = entry["path"]
         read_from_idx = use_index or (
             staged_paths is not None and rel_src in staged_paths
@@ -851,11 +860,15 @@ def invalidate_stale_in_doc(
                 return
         else:
             text = None
+        comp_kind = (
+            entry.get("kind") if is_target else entry.get("component_kind")
+        )
         digest = compute_source_fingerprint(
             repo_root,
             rel_src,
             lines=entry.get("lines"),
             symbol=entry.get("symbol"),
+            component_kind=comp_kind,
             source_text=text,
         )
         if digest is not None:
@@ -892,7 +905,7 @@ def invalidate_stale_in_doc(
             cw["approvals"] = []
             cw["comments"] = []
             for target in cw.get("targets", []):
-                _refresh_source_sha(target)
+                _refresh_source_sha(target, is_target=True)
             count += 1
         for ann in cw.get("annotations", []):
             aid = _annotation_key(cwid, ann)

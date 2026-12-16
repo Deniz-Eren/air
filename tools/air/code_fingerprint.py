@@ -13,14 +13,60 @@
 
 from __future__ import annotations
 
-import ast
 import copy
 import hashlib
 import json
 import re
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
+
+_TOOLS_DIR = Path(__file__).resolve().parent
+if str(_TOOLS_DIR) not in sys.path:
+    sys.path.insert(0, str(_TOOLS_DIR))
+
+from component_parser import (
+    DEFAULT_PARSER_REGISTRY,
+    AmbiguousComponentError,
+    ComponentNotFoundError,
+    ComponentParseError,
+    ComponentParser,
+    ComponentSyntaxError,
+    ParsedComponent,
+    ParserRegistry,
+    compute_component_sha256,
+    get_parser_for_path,
+    register_parser,
+)
+from python_ast_parser import PythonAstParser
+
+register_parser(PythonAstParser())
+
+__all__ = [
+    "DEFAULT_PARSER_REGISTRY",
+    "AmbiguousComponentError",
+    "ComponentNotFoundError",
+    "ComponentParseError",
+    "ComponentParser",
+    "ComponentSyntaxError",
+    "ParsedComponent",
+    "ParserRegistry",
+    "PythonAstParser",
+    "compute_annotation_sha256",
+    "compute_component_sha256",
+    "compute_decision_sha256",
+    "compute_review_body_sha256",
+    "compute_source_fingerprint",
+    "compute_walkthrough_sha256",
+    "get_git_user_identity",
+    "get_parser_for_path",
+    "parse_source_components",
+    "read_git_blob",
+    "register_parser",
+    "resolve_source_component",
+    "stamp_review_hashes",
+]
 
 
 def get_git_user_identity(repo_root: Path) -> dict[str, str] | None:
@@ -110,7 +156,7 @@ def compute_decision_sha256(decision: dict[str, Any]) -> str:
 
 def compute_annotation_sha256(annotation: dict[str, Any]) -> str:
     """Hash the reviewed technical content of one code annotation."""
-    payload = {
+    payload: dict[str, Any] = {
         "path": annotation.get("path"),
         "symbol": annotation.get("symbol"),
         "lines": annotation.get("lines"),
@@ -121,6 +167,8 @@ def compute_annotation_sha256(annotation: dict[str, Any]) -> str:
         "related_decision_id": annotation.get("related_decision_id"),
         "content_sha256": annotation.get("content_sha256"),
     }
+    if annotation.get("component_kind") is not None:
+        payload["component_kind"] = annotation["component_kind"]
     return _sha256_json(payload)
 
 
@@ -199,59 +247,51 @@ def _extract_line_slice(text: str, lines_spec: str) -> str | None:
     return "\n".join(all_lines[start - 1 : min(end, len(all_lines))])
 
 
-def _extract_python_symbol(text: str, symbol: str) -> str | None:
-    try:
-        tree = ast.parse(text)
-    except SyntaxError:
+def _read_source_text(
+    repo_root: Path, rel_path: str, source_text: str | None
+) -> str | None:
+    if source_text is not None:
+        return source_text
+    full_path = repo_root / rel_path
+    if not full_path.is_file():
         return None
+    return full_path.read_text(encoding="utf-8", errors="replace")
 
-    parts = [p for p in re.split(r"::|\.", symbol.strip()) if p]
-    if not parts:
-        return None
 
-    lines = text.replace("\r\n", "\n").splitlines()
+def parse_source_components(
+    repo_root: Path,
+    rel_path: str,
+    *,
+    source_text: str | None = None,
+) -> list[ParsedComponent] | None:
+    """Parse all components in rel_path with its registered parser, if any."""
+    parser = get_parser_for_path(rel_path)
+    if parser is None:
+        return None
+    text = _read_source_text(repo_root, rel_path, source_text)
+    if text is None:
+        return None
+    return parser.parse(text, rel_path=rel_path)
 
-    def _find_in_body(
-        body: list[ast.stmt], target_parts: list[str]
-    ) -> ast.AST | None:
-        head, *tail = target_parts
-        for node in body:
-            if (
-                isinstance(
-                    node,
-                    (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef),
-                )
-                and node.name == head
-            ):
-                if not tail:
-                    return node
-                if isinstance(node, ast.ClassDef):
-                    found = _find_in_body(node.body, tail)
-                    if found is not None:
-                        return found
-        return None
 
-    node = _find_in_body(tree.body, parts)
-    if node is None and len(parts) == 1:
-        # Fallback: search methods inside top-level classes
-        for top in tree.body:
-            if isinstance(top, ast.ClassDef):
-                node = _find_in_body(top.body, parts)
-                if node is not None:
-                    break
-    if node is None:
+def resolve_source_component(
+    repo_root: Path,
+    rel_path: str,
+    symbol: str,
+    *,
+    component_kind: str | None = None,
+    source_text: str | None = None,
+) -> ParsedComponent | None:
+    """Resolve one component with the registered parser for rel_path."""
+    parser = get_parser_for_path(rel_path)
+    if parser is None:
         return None
-    node_start = getattr(node, "lineno", None)
-    end = getattr(node, "end_lineno", None)
-    if node_start is None or end is None:
+    text = _read_source_text(repo_root, rel_path, source_text)
+    if text is None:
         return None
-    deco_lines = [
-        d.lineno
-        for d in getattr(node, "decorator_list", [])
-        if getattr(d, "lineno", None) is not None
-    ]
-    start = min([node_start, *deco_lines])
-    return "\n".join(lines[start - 1 : end])
+    return parser.resolve(
+        text, symbol, component_kind=component_kind, rel_path=rel_path
+    )
 
 
 def _extract_brace_symbol(text: str, symbol: str) -> str | None:
@@ -321,30 +361,41 @@ def compute_source_fingerprint(
     *,
     lines: str | None = None,
     symbol: str | None = None,
+    component_kind: str | None = None,
     source_text: str | None = None,
+    strict_components: bool = False,
 ) -> str | None:
-    """Hash exact symbol, line range, or whole file for a cited source path."""
-    if source_text is None:
-        full_path = repo_root / rel_path
-        if not full_path.is_file():
-            return None
-        source_text = full_path.read_text(encoding="utf-8", errors="replace")
+    """Hash parsed component, symbol, line range, or file for a source path."""
+    text = _read_source_text(repo_root, rel_path, source_text)
+    if text is None:
+        return None
 
     if symbol and symbol.strip():
-        snippet: str | None = None
-        if rel_path.endswith(".py"):
-            snippet = _extract_python_symbol(source_text, symbol)
-        else:
-            snippet = _extract_brace_symbol(source_text, symbol)
+        parser = get_parser_for_path(rel_path)
+        if parser is not None:
+            try:
+                component = parser.resolve(
+                    text,
+                    symbol,
+                    component_kind=component_kind,
+                    rel_path=rel_path,
+                )
+            except ComponentParseError:
+                if strict_components:
+                    raise
+                return None
+            return component.sha256
+
+        snippet = _extract_brace_symbol(text, symbol)
         if snippet is not None:
             return _sha256_text(snippet)
 
     if lines and lines.strip():
-        sliced = _extract_line_slice(source_text, lines)
+        sliced = _extract_line_slice(text, lines)
         if sliced is not None:
             return _sha256_text(sliced)
 
-    return _sha256_text(source_text)
+    return _sha256_text(text)
 
 
 def stamp_review_hashes(
@@ -353,7 +404,10 @@ def stamp_review_hashes(
     """Populate source content_sha256 and approval item_sha256 in place."""
 
     def _source_hash(
-        rel_path: str, lines: str | None, symbol: str | None
+        rel_path: str,
+        lines: str | None,
+        symbol: str | None,
+        component_kind: str | None = None,
     ) -> str | None:
         text = read_git_blob(repo_root, f":{rel_path}") if use_index else None
         return compute_source_fingerprint(
@@ -361,12 +415,18 @@ def stamp_review_hashes(
             rel_path,
             lines=lines,
             symbol=symbol,
+            component_kind=component_kind,
             source_text=text,
         )
 
     for dec in data.get("decisions", []):
         for ev in dec.get("evidence", []):
-            digest = _source_hash(ev["path"], ev.get("lines"), ev.get("symbol"))
+            digest = _source_hash(
+                ev["path"],
+                ev.get("lines"),
+                ev.get("symbol"),
+                ev.get("component_kind"),
+            )
             if digest is not None:
                 ev["content_sha256"] = digest
         dec_hash = compute_decision_sha256(dec)
@@ -377,13 +437,19 @@ def stamp_review_hashes(
     for cw in data.get("code_walkthroughs", []):
         for target in cw.get("targets", []):
             digest = _source_hash(
-                target["path"], target.get("lines"), target.get("symbol")
+                target["path"],
+                target.get("lines"),
+                target.get("symbol"),
+                target.get("kind"),
             )
             if digest is not None:
                 target["content_sha256"] = digest
         for ann in cw.get("annotations", []):
             digest = _source_hash(
-                ann["path"], ann.get("lines"), ann.get("symbol")
+                ann["path"],
+                ann.get("lines"),
+                ann.get("symbol"),
+                ann.get("component_kind"),
             )
             if digest is not None:
                 ann["content_sha256"] = digest

@@ -21,27 +21,6 @@ normative model through `:traces:`.
 :columns: id; title; status; traces as "Traces to"; traces_back as "Traced by"
 ```
 
-### TSK_0012 — Add a Python AST parser for component fingerprints
-
-```{task} Add a Python AST parser for component fingerprints
----
-id: TSK_0012
-status: open
-traces: >-
-  SYS_SCHEMA_0001, SWR_SCHEMA_0004, SYS_EVOLUTION_0001, SWR_EVOLUTION_0003,
-  COMP_EVOLUTION_0001
----
-
-Add a parser interface in `tools/air/` for `code_fingerprint.py`. Add a full AST
-parser for Python components. Find top-level and inner `def`, `async def`,
-`class`, method, `@decorator`, and module constant items with full symbol names.
-Calculate standard SHA-256 fingerprints from each parsed component.
-
-Line changes or changes to other components must keep the fingerprint the same.
-Add automatic tests that change code above and below an approved Python function
-or class. Make sure that components with no changes keep active approvals.
-```
-
 ### TSK_0013 — Add a C and C++ parser for component fingerprints
 
 ```{task} Add a C and C++ parser for component fingerprints

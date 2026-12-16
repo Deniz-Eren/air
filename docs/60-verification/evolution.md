@@ -54,3 +54,19 @@ hash invalidation, and `fix` removal for {need}`SWR_EVOLUTION_0003`.
 verifies `core.hooksPath` checks, symbolic link safety, local hook protection,
 hooks that start `scripts/air-python`, `--detect`, and `--print-snippet`.
 ```
+
+```{ver} Verify the Python AST parser and kept approvals
+:id: VER_EVOLUTION_0005
+:status: active
+:tags: integration
+:verifies: SWR_SCHEMA_0004, SWR_EVOLUTION_0003
+
+`ComponentParserInterfaceTests`, `PythonAstParserTests`, and
+`PythonApprovalRetentionTests` in `tests/evolution/test_python_ast_parser.py`
+verify `tools/air/component_parser.py`, `tools/air/python_ast_parser.py`, and
+`tools/air/code_fingerprint.py` for {need}`SWR_SCHEMA_0004` and
+{need}`SWR_EVOLUTION_0003`. They test SHA-256 fingerprints for top-level and
+inner `def`, `async def`, `class`, method, `@decorator`, and module constant
+items. They also verify that code changes above and below approved Python
+components keep active approvals unchanged.
+```

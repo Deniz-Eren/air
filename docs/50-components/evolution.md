@@ -12,10 +12,11 @@ approvals, and invalidate stale approvals.
 :traces: ADR_0008, ADR_0009, ADR_0011
 
 The `tools/air/evolve_review.py`, `tools/air/code_fingerprint.py`,
+`tools/air/component_parser.py`, `tools/air/python_ast_parser.py`,
 `tools/air/merge_reviews.py`, `tools/air/verify_approvals.py`, and
 `tools/air/install_target_hooks.py` modules build {need}`ARC_EVOLUTION_0001`.
 They freeze reviews, export handover packages, run answer-preserving
 regeneration with change reports, and merge multi-reviewer YAML files. They also
-verify cryptographic signatures on newly approved items, calculate source
-SHA-256 fingerprints, and invalidate stale approvals with `fix`.
+verify cryptographic signatures on newly approved items, parse source components
+for SHA-256 fingerprints, and invalidate stale approvals with `fix`.
 ```

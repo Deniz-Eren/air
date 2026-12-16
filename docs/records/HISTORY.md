@@ -20,6 +20,29 @@ Keep entries newest first without changes to their initial IDs or links.
 :columns: id; title; status; traces as "Traces to"; traces_back as "Traced by"
 ```
 
+### TSK_0012 — Add a Python AST parser for component fingerprints
+
+```{task} Add a Python AST parser for component fingerprints
+---
+id: TSK_0012
+status: done
+traces: >-
+  SYS_SCHEMA_0001, SWR_SCHEMA_0004, SYS_EVOLUTION_0001, SWR_EVOLUTION_0003,
+  COMP_EVOLUTION_0001
+---
+
+Completed 2026-12-16. Added the component parser interface and register in
+`tools/air/component_parser.py` (`ComponentParser`, `ParsedComponent`,
+`ParserRegistry`, `compute_component_sha256`, and error types). Added the full
+Python AST parser in `tools/air/python_ast_parser.py` (`PythonAstParser`) to
+find top-level and inner `def`, `async def`, `class`, method, `@decorator`, and
+module constant items with full symbol names. Connected `PythonAstParser` to
+`tools/air/code_fingerprint.py` and supplied `component_kind` in
+`tools/air/verify_approvals.py`. Updated `COMP_EVOLUTION_0001`, added
+`VER_EVOLUTION_0005`, and added unit and Git hook tests for kept approvals in
+`tests/evolution/test_python_ast_parser.py`.
+```
+
 ### TSK_0011 — Write parsed fingerprint model and schema rules for components
 
 ```{task} Write parsed fingerprint model and schema rules for components

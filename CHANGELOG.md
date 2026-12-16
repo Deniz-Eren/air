@@ -21,6 +21,15 @@ Changelog](https://keepachangelog.com).
 
 ### Added
 
+- Added the component parser interface (`tools/air/component_parser.py`) and the
+  full Python AST parser (`tools/air/python_ast_parser.py`) for
+  `tools/air/code_fingerprint.py`. The parser finds top-level and inner `def`,
+  `async def`, `class`, method, `@decorator`, and module constant items with
+  full symbol names and calculates standard SHA-256 fingerprints. Supplied
+  `component_kind` in `tools/air/code_fingerprint.py` and
+  `tools/air/verify_approvals.py`, added `VER_EVOLUTION_0005`, and added unit
+  and Git hook tests for kept approvals in
+  `tests/evolution/test_python_ast_parser.py`.
 - Added `ADR_0011` for a parsed component fingerprint design in Python (`ast`)
   and C and C++ (`tree-sitter`, `tree-sitter-c`, and `tree-sitter-cpp`). That
   design keeps approvals for unchanged components in the same file active when
