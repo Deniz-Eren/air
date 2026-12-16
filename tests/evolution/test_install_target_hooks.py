@@ -31,6 +31,7 @@ sys.path.insert(0, str(REPO_ROOT / "tools" / "air"))
 from install_target_hooks import (
     HOOK_NAMES,
     detect_hooks,
+    format_display_path,
     install_hooks,
     render_snippets,
 )
@@ -542,6 +543,181 @@ class InstallTargetHooksTests(unittest.TestCase):
             self.assertIn("core.hooksPath", text)
             self.assertIn("symbolic links", text)
             self.assertIn("manual snippet integration", text)
+
+    def test_cli_outputs_relative_paths_without_home_prefix(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fake_home = root / "home" / "alice"
+            fake_home.mkdir(parents=True)
+            fake_home_str = str(fake_home)
+            fake_home_res = str(fake_home.resolve())
+
+            with mock.patch.dict(os.environ, {"HOME": fake_home_str}):
+                # 1) Clean repo under $HOME: paths relative to <target>
+                repo = _init_repo(fake_home, "demo")
+                out_detect = io.StringIO()
+                with redirect_stdout(out_detect):
+                    self.assertEqual(install_main([str(repo), "--detect"]), 0)
+                detect_txt = out_detect.getvalue()
+                self.assertIn("hooks_dir: .git/hooks", detect_txt)
+                self.assertNotIn(fake_home_str, detect_txt)
+                self.assertNotIn(fake_home_res, detect_txt)
+                self.assertIsNone(HOME_ABS_RE.search(detect_txt))
+
+                out_inst = io.StringIO()
+                with redirect_stdout(out_inst):
+                    self.assertEqual(install_main([str(repo)]), 0)
+                inst_txt = out_inst.getvalue()
+                for name in HOOK_NAMES:
+                    self.assertIn(f"installed: .git/hooks/{name}", inst_txt)
+                self.assertNotIn(fake_home_str, inst_txt)
+                self.assertNotIn(fake_home_res, inst_txt)
+                self.assertIsNone(HOME_ABS_RE.search(inst_txt))
+
+                out_again = io.StringIO()
+                with redirect_stdout(out_again):
+                    self.assertEqual(install_main([str(repo)]), 0)
+                again_txt = out_again.getvalue()
+                for name in HOOK_NAMES:
+                    self.assertIn(
+                        f"already installed: .git/hooks/{name}", again_txt
+                    )
+                self.assertNotIn(fake_home_str, again_txt)
+                self.assertNotIn(fake_home_res, again_txt)
+
+                out_chk = io.StringIO()
+                with redirect_stdout(out_chk):
+                    self.assertEqual(install_main([str(repo), "--check"]), 0)
+                chk_txt = out_chk.getvalue()
+                for name in HOOK_NAMES:
+                    self.assertIn(f"installed: .git/hooks/{name}", chk_txt)
+                self.assertNotIn(fake_home_str, chk_txt)
+                self.assertNotIn(fake_home_res, chk_txt)
+
+                # 2) core.hooksPath outside <target>, inside $HOME: ~/...
+                shared_hooks = fake_home / "shared-hooks"
+                shared_hooks.mkdir()
+                custom_pre = shared_hooks / "pre-commit"
+                custom_pre.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+                custom_pre.chmod(0o755)
+                repo_cfg = _init_repo(fake_home, "cfg-repo")
+                self.assertEqual(
+                    _git(
+                        repo_cfg,
+                        "config",
+                        "core.hooksPath",
+                        str(shared_hooks),
+                    ).returncode,
+                    0,
+                )
+
+                out_cfg_det = io.StringIO()
+                with redirect_stdout(out_cfg_det):
+                    self.assertEqual(
+                        install_main([str(repo_cfg), "--detect"]), 0
+                    )
+                cfg_det_txt = out_cfg_det.getvalue()
+                self.assertIn("hooks_dir: ~/shared-hooks", cfg_det_txt)
+                self.assertIn("core.hooksPath: ~/shared-hooks", cfg_det_txt)
+                self.assertIn("~/shared-hooks/pre-commit", cfg_det_txt)
+                self.assertNotIn(fake_home_str, cfg_det_txt)
+                self.assertNotIn(fake_home_res, cfg_det_txt)
+
+                err_cfg_ins = io.StringIO()
+                with redirect_stderr(err_cfg_ins):
+                    self.assertEqual(install_main([str(repo_cfg)]), 1)
+                cfg_ins_txt = err_cfg_ins.getvalue()
+                self.assertIn("~/shared-hooks", cfg_ins_txt)
+                self.assertNotIn(fake_home_str, cfg_ins_txt)
+                self.assertNotIn(fake_home_res, cfg_ins_txt)
+
+                err_cfg_chk = io.StringIO()
+                with redirect_stderr(err_cfg_chk):
+                    self.assertEqual(
+                        install_main([str(repo_cfg), "--check"]), 1
+                    )
+                cfg_chk_txt = err_cfg_chk.getvalue()
+                self.assertIn("core.hooksPath: ~/shared-hooks", cfg_chk_txt)
+                self.assertIn(
+                    "non-AIR hook: ~/shared-hooks/pre-commit", cfg_chk_txt
+                )
+                self.assertNotIn(fake_home_str, cfg_chk_txt)
+                self.assertNotIn(fake_home_res, cfg_chk_txt)
+
+                # 3) Symlinked .git/hooks pointing under $HOME -> ~/ext-hooks
+                ext_hooks = fake_home / "ext-hooks"
+                ext_hooks.mkdir()
+                repo_sym = _init_repo(fake_home, "sym-repo")
+                sym_hooks_dir = repo_sym / ".git" / "hooks"
+                if sym_hooks_dir.exists():
+                    shutil.rmtree(sym_hooks_dir)
+                sym_hooks_dir.symlink_to(ext_hooks)
+
+                out_sym_det = io.StringIO()
+                with redirect_stdout(out_sym_det):
+                    self.assertEqual(
+                        install_main([str(repo_sym), "--detect"]), 0
+                    )
+                sym_det_txt = out_sym_det.getvalue()
+                self.assertIn("hooks_dir: .git/hooks", sym_det_txt)
+                self.assertIn(
+                    "hooks_dir_symlink: yes -> ~/ext-hooks", sym_det_txt
+                )
+                self.assertNotIn(fake_home_str, sym_det_txt)
+                self.assertNotIn(fake_home_res, sym_det_txt)
+
+                err_sym_chk = io.StringIO()
+                with redirect_stderr(err_sym_chk):
+                    self.assertEqual(
+                        install_main([str(repo_sym), "--check"]), 1
+                    )
+                sym_chk_txt = err_sym_chk.getvalue()
+                self.assertIn(".git/hooks -> ~/ext-hooks", sym_chk_txt)
+                self.assertNotIn(fake_home_str, sym_chk_txt)
+                self.assertNotIn(fake_home_res, sym_chk_txt)
+
+                # 4) Broken symlink hook pointing to absolute path in <target>
+                repo_brk = _init_repo(fake_home, "brk-repo")
+                brk_hooks_dir = repo_brk / ".git" / "hooks"
+                brk_hooks_dir.mkdir(parents=True, exist_ok=True)
+                (brk_hooks_dir / "post-commit").symlink_to(
+                    repo_brk / "missing" / "post-commit"
+                )
+                out_brk = io.StringIO()
+                with redirect_stdout(out_brk):
+                    self.assertEqual(
+                        install_main([str(repo_brk), "--detect"]), 0
+                    )
+                brk_txt = out_brk.getvalue()
+                self.assertIn("-> missing/post-commit (broken)", brk_txt)
+                self.assertIn(".git/hooks/post-commit", brk_txt)
+                self.assertNotIn(fake_home_str, brk_txt)
+                self.assertNotIn(fake_home_res, brk_txt)
+
+                # 5) Non-Git directory under $HOME formats with ~
+                plain = fake_home / "plain-dir"
+                plain.mkdir()
+                for argv in (
+                    [str(plain), "--detect"],
+                    [str(plain)],
+                    [str(plain), "--check"],
+                ):
+                    err_plain = io.StringIO()
+                    with redirect_stderr(err_plain):
+                        self.assertEqual(install_main(argv), 1)
+                    plain_txt = err_plain.getvalue()
+                    self.assertIn(
+                        "Not a Git repository: ~/plain-dir", plain_txt
+                    )
+                    self.assertNotIn(fake_home_str, plain_txt)
+                    self.assertNotIn(fake_home_res, plain_txt)
+
+                # 6) Direct helper edge cases
+                self.assertEqual(format_display_path(repo, base=repo), ".")
+                self.assertEqual(format_display_path(fake_home, base=repo), "~")
+                self.assertEqual(
+                    format_display_path(".githooks", base=repo), ".githooks"
+                )
 
 
 if __name__ == "__main__":

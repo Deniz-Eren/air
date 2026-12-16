@@ -52,7 +52,8 @@ verifies conditional signatures, signer email matches, parsed component and
 full-file hash invalidation, and `fix` removal for {need}`SWR_EVOLUTION_0003`.
 `InstallTargetHooksTests` in `tests/evolution/test_install_target_hooks.py`
 verifies `core.hooksPath` checks, symbolic link safety, local hook protection,
-hooks that start `scripts/air-python`, `--detect`, and `--print-snippet`.
+hooks that start `scripts/air-python`, `--detect`, and `--print-snippet`. It
+also verifies relative CLI paths (with no absolute paths below `$HOME`).
 ```
 
 ```{ver} Verify the Python AST parser and kept approvals

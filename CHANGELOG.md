@@ -163,6 +163,16 @@ Changelog](https://keepachangelog.com).
 
 ### Changed
 
+- Updated `references/domain-taxonomy.md` to give each read-only `system_skill`
+  one decision with 1:1 `skill_name` and `upstream_producer`. Recorded that
+  equivalent `project_local` skills can use one decision unless one skill must
+  have an isolated review. Updated `tools/air/generate_app.py` and
+  `tools/air/install_target_hooks.py` (`format_display_path`) to write CLI paths
+  relative to `<target>` (or `~`) with no absolute paths below `$HOME`. Updated
+  `COMP_APP_0001`, `COMP_EVOLUTION_0001`, `VER_CORE_0005`, `VER_APP_0005`, and
+  `VER_EVOLUTION_0004`, and added automatic tests in
+  `tests/core/test_skill_structure.py`, `tests/app/test_html_app.py`, and
+  `tests/evolution/test_install_target_hooks.py`.
 - Updated `tools/air/code_fingerprint.py`, `tools/air/verify_approvals.py`, and
   `tools/air/handover_review.py` to calculate SHA-256 fingerprints for parsed
   components in Python, C, and C++ targets. Removed automatic line-range

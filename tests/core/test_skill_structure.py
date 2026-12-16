@@ -204,8 +204,21 @@ class SkillStructureTests(unittest.TestCase):
             "project_local",
             "modifiable_locally",
             "upstream_producer",
+            "1:1 `skill_name` and",
+            "isolated review",
         ):
             self.assertIn(token, taxonomy)
+
+        self.assertRegex(
+            taxonomy,
+            r"Give each read-only `system_skill` one decision with 1:1\s+"
+            r"`skill_name` and\s+`upstream_producer`",
+        )
+        self.assertRegex(
+            taxonomy,
+            r"Equivalent `project_local` skills can use one decision unless\s+"
+            r"one skill\s+must have an isolated review",
+        )
 
         workflows = (ROOT / "references" / "workflows.md").read_text(
             encoding="utf-8"

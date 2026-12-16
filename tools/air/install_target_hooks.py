@@ -117,6 +117,48 @@ def _portable_home_path(path: Path) -> str:
         return raw.as_posix()
 
 
+def format_display_path(path: Path | str, base: Path | None = None) -> str:
+    """Format a path relative to base or ~ without paths below $HOME."""
+    p = path if isinstance(path, Path) else Path(path)
+    if not p.is_absolute():
+        return p.as_posix()
+
+    raw = Path(os.path.abspath(str(p)))
+    resolved = raw.resolve(strict=False)
+
+    if base is not None:
+        base_raw = Path(os.path.abspath(str(base)))
+        base_resolved = base_raw.resolve(strict=False)
+        for cand, root in (
+            (raw, base_raw),
+            (raw, base_resolved),
+            (resolved, base_resolved),
+        ):
+            try:
+                rel = cand.relative_to(root)
+                return "." if rel == Path(".") else rel.as_posix()
+            except ValueError:
+                pass
+
+    home_expanded = os.path.expanduser("~")
+    if os.path.isabs(home_expanded):
+        home_raw = Path(os.path.abspath(home_expanded))
+        home_resolved = home_raw.resolve(strict=False)
+        if home_raw != Path(home_raw.anchor):
+            for cand, root in (
+                (raw, home_raw),
+                (raw, home_resolved),
+                (resolved, home_resolved),
+            ):
+                try:
+                    rel = cand.relative_to(root)
+                    return "~" if rel == Path(".") else f"~/{rel.as_posix()}"
+                except ValueError:
+                    pass
+
+    return raw.as_posix()
+
+
 def render_hook_content(
     name: str,
     *,
@@ -154,6 +196,7 @@ def _is_air_managed_content(text: str, hook_name: str) -> bool:
 
 def detect_hooks(target_repo: Path) -> HookInspection:
     """Inspect target Git hooks in read-only mode without modifying files."""
+    display_target = format_display_path(target_repo)
     hooks_dir = _resolve_hooks_dir(target_repo)
     if hooks_dir is None:
         return HookInspection(
@@ -165,7 +208,7 @@ def detect_hooks(target_repo: Path) -> HookInspection:
             hooks_dir_symlink_target=None,
             core_hooks_path=None,
             entries=(),
-            blockers=(f"Not a Git repository: {target_repo}",),
+            blockers=(f"Not a Git repository: {display_target}",),
             all_air_installed=False,
             safe_to_install=False,
         )
@@ -181,24 +224,38 @@ def detect_hooks(target_repo: Path) -> HookInspection:
         and hooks_dir.is_dir()
     )
 
+    display_hooks_dir = format_display_path(hooks_dir, base=target_repo)
+    display_core_hooks = (
+        format_display_path(core_hooks_path, base=target_repo)
+        if core_hooks_path is not None
+        else None
+    )
+    display_hooks_symlink = (
+        format_display_path(hooks_dir_symlink_target, base=target_repo)
+        if hooks_dir_symlink_target is not None
+        else None
+    )
+
     blockers: list[str] = []
     if core_hooks_path is not None:
         blockers.append(
-            f"core.hooksPath is configured ('{core_hooks_path}' -> {hooks_dir})"
+            f"core.hooksPath is configured ('{display_core_hooks}' -> "
+            f"{display_hooks_dir})"
         )
     if hooks_dir_is_symlink:
         blockers.append(
             "hooks directory is a symbolic link: "
-            f"{hooks_dir} -> {hooks_dir_symlink_target}"
+            f"{display_hooks_dir} -> {display_hooks_symlink}"
         )
     elif os.path.lexists(hooks_dir) and not hooks_dir.is_dir():
         blockers.append(
-            f"hooks path exists and is not a directory: {hooks_dir}"
+            f"hooks path exists and is not a directory: {display_hooks_dir}"
         )
 
     entries: list[HookEntry] = []
     for name in HOOK_NAMES:
         dest = hooks_dir / name
+        display_dest = format_display_path(dest, base=target_repo)
         if hooks_dir_is_symlink:
             entries.append(
                 HookEntry(
@@ -221,13 +278,14 @@ def detect_hooks(target_repo: Path) -> HookInspection:
             continue
         if dest.is_symlink():
             link_target = os.readlink(dest)
+            display_link = format_display_path(link_target, base=target_repo)
             broken = " (broken)" if not dest.exists() else ""
-            detail = f"-> {link_target}{broken}"
+            detail = f"-> {display_link}{broken}"
             entries.append(
                 HookEntry(name=name, path=dest, status="symlink", detail=detail)
             )
             blockers.append(
-                f"hook '{name}' is a symbolic link: {dest} {detail}"
+                f"hook '{name}' is a symbolic link: {display_dest} {detail}"
             )
             continue
         if not os.path.lexists(dest):
@@ -243,7 +301,8 @@ def detect_hooks(target_repo: Path) -> HookInspection:
                 )
             )
             blockers.append(
-                f"hook '{name}' exists and is not a regular file: {dest}"
+                f"hook '{name}' exists and is not a regular file: "
+                f"{display_dest}"
             )
             continue
 
@@ -259,7 +318,9 @@ def detect_hooks(target_repo: Path) -> HookInspection:
                     detail="unreadable or binary file",
                 )
             )
-            blockers.append(f"existing non-AIR hook '{name}' found: {dest}")
+            blockers.append(
+                f"existing non-AIR hook '{name}' found: {display_dest}"
+            )
             continue
 
         if current == expected:
@@ -282,7 +343,8 @@ def detect_hooks(target_repo: Path) -> HookInspection:
                     )
                 )
                 blockers.append(
-                    f"existing AIR hook '{name}' is not executable: {dest}"
+                    f"existing AIR hook '{name}' is not executable: "
+                    f"{display_dest}"
                 )
         elif _is_air_managed_content(current, name):
             entries.append(
@@ -295,7 +357,7 @@ def detect_hooks(target_repo: Path) -> HookInspection:
             )
             blockers.append(
                 f"existing AIR hook '{name}' differs from current template: "
-                f"{dest}"
+                f"{display_dest}"
             )
         else:
             entries.append(
@@ -306,7 +368,9 @@ def detect_hooks(target_repo: Path) -> HookInspection:
                     detail="existing non-AIR hook",
                 )
             )
-            blockers.append(f"existing non-AIR hook '{name}' found: {dest}")
+            blockers.append(
+                f"existing non-AIR hook '{name}' found: {display_dest}"
+            )
 
     all_air_installed = not blockers and all(
         entry.status == "air-installed" for entry in entries
@@ -339,14 +403,33 @@ def _manual_integration_lines() -> list[str]:
 
 def format_detection(inspection: HookInspection) -> list[str]:
     """Format a read-only hook inspection report."""
-    if not inspection.is_git_repo:
-        return [f"Not a Git repository: {inspection.target_repo}"]
+    if not inspection.is_git_repo or inspection.hooks_dir is None:
+        display_target = format_display_path(inspection.target_repo)
+        return [f"Not a Git repository: {display_target}"]
+
+    display_hooks_dir = format_display_path(
+        inspection.hooks_dir, base=inspection.target_repo
+    )
+    display_core_hooks = (
+        format_display_path(
+            inspection.core_hooks_path, base=inspection.target_repo
+        )
+        if inspection.core_hooks_path is not None
+        else "(not set)"
+    )
+    display_symlink_target = (
+        format_display_path(
+            inspection.hooks_dir_symlink_target, base=inspection.target_repo
+        )
+        if inspection.hooks_dir_symlink_target is not None
+        else ""
+    )
 
     lines = [
-        f"hooks_dir: {inspection.hooks_dir}",
-        f"core.hooksPath: {inspection.core_hooks_path or '(not set)'}",
+        f"hooks_dir: {display_hooks_dir}",
+        f"core.hooksPath: {display_core_hooks}",
         (
-            f"hooks_dir_symlink: yes -> {inspection.hooks_dir_symlink_target}"
+            f"hooks_dir_symlink: yes -> {display_symlink_target}"
             if inspection.hooks_dir_is_symlink
             else "hooks_dir_symlink: no"
         ),
@@ -469,37 +552,51 @@ def install_hooks(
     """Install or check AIR approval hooks in the target repo hooks dir."""
     inspection = detect_hooks(target_repo)
     if not inspection.is_git_repo or inspection.hooks_dir is None:
-        return False, [f"Not a Git repository: {target_repo}"]
+        display_target = format_display_path(target_repo)
+        return False, [f"Not a Git repository: {display_target}"]
 
+    display_hooks_dir = format_display_path(
+        inspection.hooks_dir, base=target_repo
+    )
     if check_only:
         if inspection.hooks_dir_is_symlink:
+            display_symlink = (
+                format_display_path(
+                    inspection.hooks_dir_symlink_target, base=target_repo
+                )
+                if inspection.hooks_dir_symlink_target is not None
+                else ""
+            )
             symlink_msg = (
                 "symbolic link hooks directory (refused): "
-                f"{inspection.hooks_dir} -> "
-                f"{inspection.hooks_dir_symlink_target}"
+                f"{display_hooks_dir} -> {display_symlink}"
             )
             return False, [symlink_msg]
         if not inspection.hooks_dir_exists:
-            return False, [
-                f"Missing Git hooks directory: {inspection.hooks_dir}"
-            ]
+            return False, [f"Missing Git hooks directory: {display_hooks_dir}"]
         messages: list[str] = []
         if inspection.core_hooks_path is not None:
-            messages.append(f"core.hooksPath: {inspection.core_hooks_path}")
+            display_core = format_display_path(
+                inspection.core_hooks_path, base=target_repo
+            )
+            messages.append(f"core.hooksPath: {display_core}")
         ok = True
         for entry in inspection.entries:
+            display_entry = format_display_path(entry.path, base=target_repo)
             if entry.status == "air-installed":
-                messages.append(f"installed: {entry.path}")
+                messages.append(f"installed: {display_entry}")
             elif entry.status == "symlink":
                 ok = False
-                messages.append(f"symbolic link: {entry.path} ({entry.detail})")
+                messages.append(
+                    f"symbolic link: {display_entry} ({entry.detail})"
+                )
             elif entry.status == "non-air-hook":
                 ok = False
-                messages.append(f"non-AIR hook: {entry.path}")
+                messages.append(f"non-AIR hook: {display_entry}")
             else:
                 ok = False
                 messages.append(
-                    f"missing, non-executable, or outdated: {entry.path}"
+                    f"missing, non-executable, or outdated: {display_entry}"
                 )
         return ok, messages
 
@@ -517,12 +614,13 @@ def install_hooks(
     inspection.hooks_dir.mkdir(parents=True, exist_ok=True)
     messages = []
     for entry in inspection.entries:
+        display_entry = format_display_path(entry.path, base=target_repo)
         if entry.status == "air-installed":
-            messages.append(f"already installed: {entry.path}")
+            messages.append(f"already installed: {display_entry}")
             continue
         content = render_hook_content(entry.name)
         _write_hook_exclusively(entry.path, content)
-        messages.append(f"installed: {entry.path}")
+        messages.append(f"installed: {display_entry}")
     return True, messages
 
 

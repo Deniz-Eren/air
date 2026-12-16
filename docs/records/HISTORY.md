@@ -20,6 +20,28 @@ Keep entries newest first without changes to their initial IDs or links.
 :columns: id; title; status; traces as "Traces to"; traces_back as "Traced by"
 ```
 
+### TSK_0016 — Write skill rules and show relative CLI paths
+
+```{task} Write skill rules and show relative CLI paths
+---
+id: TSK_0016
+status: done
+traces: >-
+  SYS_CORE_0001, SWR_CORE_0004, SYS_APP_0001, ADR_0010
+---
+
+Completed 2026-12-16. Updated `references/domain-taxonomy.md` to give each
+read-only `system_skill` one decision with 1:1 `skill_name` and
+`upstream_producer`. Recorded that equivalent `project_local` skills can use one
+decision unless one skill must have an isolated review. Updated
+`tools/air/generate_app.py` and `tools/air/install_target_hooks.py` with
+`format_display_path` to write CLI paths relative to `<target>` (or `~`) without
+absolute paths below `$HOME`. Updated `COMP_APP_0001`, `COMP_EVOLUTION_0001`,
+`VER_CORE_0005`, `VER_APP_0005`, and `VER_EVOLUTION_0004`, and added automatic
+tests in `tests/core/test_skill_structure.py`, `tests/app/test_html_app.py`, and
+`tests/evolution/test_install_target_hooks.py`.
+```
+
 ### TSK_0015 — Add checks for repository evidence and browser-compatible files
 
 ```{task} Add checks for repository evidence and browser-compatible files

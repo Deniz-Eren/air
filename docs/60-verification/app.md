@@ -58,10 +58,12 @@ It also confirms offline views for `code_walkthroughs` for {need}`SWR_APP_0004`.
 checks, automatic `--repo` evidence checks, Git reviewer pre-fill, offline
 output in `build/air/`, and `docs/70-validation/air/` output paths. It verifies
 `yaml.scan()` rejection of `&`, `*`, `<<`, `!`, and multi-document YAML files,
-plus Mermaid header notices and `--strict-app` errors. It examines `--serve`
-HTTP output on `127.0.0.1`, token and path guards, and offline `file://`
-isolation. It also examines `[hidden]` CSS rules and small `#freeze-banner` CSS
-rules for {need}`SYS_APP_0001`, {need}`SWR_APP_0001`, {need}`SWR_APP_0002`, and
+plus Mermaid header notices and `--strict-app` errors.
+
+It examines `--serve` HTTP output on `127.0.0.1`, token and path guards, and
+offline `file://` isolation. It verifies relative CLI paths (with no absolute
+paths below `$HOME`), `[hidden]` CSS rules, and small `#freeze-banner` CSS rules
+for {need}`SYS_APP_0001`, {need}`SWR_APP_0001`, {need}`SWR_APP_0002`, and
 {need}`SWR_APP_0003`.
 ```
 

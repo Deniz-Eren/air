@@ -18,7 +18,8 @@ evidence checks when `--repo` is set and `--skip-validate` is not set) and scans
 tokens with `yaml.scan()` to reject `&`, `*`, `<<`, `!`, and multi-document
 files. It shows notices for Mermaid headers not in `mermaid-offline.js` (and
 stops on `--strict-app`), reads Git reviewer `{ name, email }`, and writes
-disposable browser assets into `build/air/`.
+disposable browser assets into `build/air/`. Its CLI writes output paths
+relative to `<target>` (or `~`) and does not write absolute paths below `$HOME`.
 
 The client application draws Mermaid diagrams offline, preselects the current
 implementation separately from recommendations, and segregates

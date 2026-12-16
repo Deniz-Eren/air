@@ -358,6 +358,48 @@ def infer_repo_root(review_yaml: Path) -> Path:
     return resolved.parent
 
 
+def format_display_path(path: Path | str, base: Path | None = None) -> str:
+    """Format a path relative to base or ~ without paths below $HOME."""
+    p = path if isinstance(path, Path) else Path(path)
+    if not p.is_absolute():
+        return p.as_posix()
+
+    raw = Path(os.path.abspath(str(p)))
+    resolved = raw.resolve(strict=False)
+
+    if base is not None:
+        base_raw = Path(os.path.abspath(str(base)))
+        base_resolved = base_raw.resolve(strict=False)
+        for cand, root in (
+            (raw, base_raw),
+            (raw, base_resolved),
+            (resolved, base_resolved),
+        ):
+            try:
+                rel = cand.relative_to(root)
+                return "." if rel == Path(".") else rel.as_posix()
+            except ValueError:
+                pass
+
+    home_expanded = os.path.expanduser("~")
+    if os.path.isabs(home_expanded):
+        home_raw = Path(os.path.abspath(home_expanded))
+        home_resolved = home_raw.resolve(strict=False)
+        if home_raw != Path(home_raw.anchor):
+            for cand, root in (
+                (raw, home_raw),
+                (raw, home_resolved),
+                (resolved, home_resolved),
+            ):
+                try:
+                    rel = cand.relative_to(root)
+                    return "~" if rel == Path(".") else f"~/{rel.as_posix()}"
+                except ValueError:
+                    pass
+
+    return raw.as_posix()
+
+
 def ensure_validation_dir(repo: Path) -> Path:
     """Ensure `<target>/docs/70-validation/air/index.md` exists."""
     val_dir = repo / "docs" / "70-validation" / "air"
@@ -660,6 +702,19 @@ def create_review_server(
                 return
 
             if not skip_validate:
+                if repo is not None and not Path(repo).resolve().is_dir():
+                    display_repo = format_display_path(repo)
+                    self._send_json(
+                        400,
+                        {
+                            "ok": False,
+                            "error": (
+                                f"Repository directory not found: "
+                                f"{display_repo}"
+                            ),
+                        },
+                    )
+                    return
                 validator = _load_validator()
                 try:
                     findings = validator.validate_review_data(parsed, repo=repo)
@@ -752,28 +807,37 @@ def generate_app(
 ) -> Path:
     """Generate offline HTML review app into `<target>/build/air/`."""
     yaml_path = review_yaml.resolve()
+    target_repo = (
+        repo.resolve() if repo is not None else infer_repo_root(yaml_path)
+    )
+    display_yaml = format_display_path(yaml_path, base=target_repo)
     if not yaml_path.is_file():
-        raise FileNotFoundError(f"Review YAML not found: {yaml_path}")
+        raise FileNotFoundError(f"Review YAML not found: {display_yaml}")
 
     yaml_text = yaml_path.read_text(encoding="utf-8")
     try:
         compat_errors = check_browser_yaml_compatibility(yaml_text)
     except yaml.YAMLError as exc:
-        raise ValueError(f"Malformed YAML in {yaml_path}: {exc}") from exc
+        raise ValueError(f"Malformed YAML in {display_yaml}: {exc}") from exc
     if compat_errors:
         raise ValueError(
             "Browser-incompatible YAML in "
-            f"{yaml_path}: {'; '.join(compat_errors)}"
+            f"{display_yaml}: {'; '.join(compat_errors)}"
         )
 
     try:
         yaml_data = yaml.safe_load(yaml_text)
     except yaml.YAMLError as exc:
-        raise ValueError(f"Malformed YAML in {yaml_path}: {exc}") from exc
+        raise ValueError(f"Malformed YAML in {display_yaml}: {exc}") from exc
     if not isinstance(yaml_data, dict):
         raise TypeError("Review YAML root must be a mapping.")
 
     if not skip_validate:
+        if repo is not None and not Path(repo).resolve().is_dir():
+            display_repo = format_display_path(repo)
+            raise FileNotFoundError(
+                f"Repository directory not found: {display_repo}"
+            )
         validator = _load_validator()
         findings = validator.validate_review_data(yaml_data, repo=repo)
         if findings:
@@ -794,9 +858,6 @@ def generate_app(
         for note in mermaid_notices:
             print(f"notice: {note}", file=sys.stderr)
 
-    target_repo = (
-        repo.resolve() if repo is not None else infer_repo_root(yaml_path)
-    )
     out_dir = (
         output_dir.resolve()
         if output_dir is not None
@@ -817,7 +878,8 @@ def generate_app(
     for fname in STATIC_ASSETS:
         src = TEMPLATE_APP_DIR / fname
         if not src.is_file():
-            raise FileNotFoundError(f"Missing template asset: {src}")
+            display_src = format_display_path(src, base=REPO_ROOT)
+            raise FileNotFoundError(f"Missing template asset: {display_src}")
         shutil.copyfile(src, out_dir / fname)
 
     vendor_tags: list[str] = []
@@ -939,16 +1001,17 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: {exc}", file=sys.stderr)
         return 1
 
-    print(f"Generated offline AIR review app: {index_path}")
+    yaml_path = args.review_yaml.resolve()
+    target_repo = (
+        args.repo.resolve()
+        if args.repo is not None
+        else infer_repo_root(yaml_path)
+    )
+    display_index = format_display_path(index_path, base=target_repo)
+    print(f"Generated offline AIR review app: {display_index}")
     print(f"Target YAML directory: {TARGET_YAML_DIR}/")
 
     if args.serve:
-        yaml_path = args.review_yaml.resolve()
-        target_repo = (
-            args.repo.resolve()
-            if args.repo is not None
-            else infer_repo_root(yaml_path)
-        )
         val_dir = ensure_validation_dir(target_repo)
         try:
             return serve_app(

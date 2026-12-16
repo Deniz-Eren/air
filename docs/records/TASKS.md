@@ -21,21 +21,4 @@ normative model through `:traces:`.
 :columns: id; title; status; traces as "Traces to"; traces_back as "Traced by"
 ```
 
-### TSK_0016 — Write skill rules and show relative CLI paths
-
-```{task} Write skill rules and show relative CLI paths
----
-id: TSK_0016
-status: open
-traces: >-
-  SYS_CORE_0001, SWR_CORE_0004, SYS_APP_0001, ADR_0010
----
-
-Update `references/domain-taxonomy.md` to give each read-only `system_skill` one
-decision with 1:1 `skill_name` and `upstream_producer`. Record that equivalent
-`project_local` skills can use one decision unless one skill must have an
-isolated review. Update `tools/air/generate_app.py` and
-`tools/air/install_target_hooks.py` to write paths relative to `<target>` (or
-`~`) on standard output. Do not write absolute paths below `$HOME`. Add
-automatic tests for relative path output.
-```
+No open tasks are active at this time.

@@ -43,6 +43,7 @@ from generate_app import (
     check_browser_yaml_compatibility,
     create_review_server,
     find_unsupported_mermaid_diagrams,
+    format_display_path,
     generate_app,
 )
 from generate_app import main as generate_app_main
@@ -1616,6 +1617,177 @@ class HtmlAppGeneratorTests(unittest.TestCase):
                 srv_bad.shutdown()
                 srv_bad.server_close()
                 t_bad.join(timeout=5)
+
+    def test_generator_cli_prints_relative_paths_without_home_prefix(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fake_home = root / "home" / "alice"
+            repo = fake_home / "projects" / "demo"
+            val_dir = repo / "docs" / "70-validation" / "air"
+            val_dir.mkdir(parents=True)
+            yaml_path = val_dir / "air-review-v1.0.yaml"
+            shutil.copyfile(SAMPLE_YAML, yaml_path)
+            home_out = fake_home / "shared-out"
+            outside_out = root / "external-out"
+
+            with mock.patch.dict(os.environ, {"HOME": str(fake_home)}):
+                fake_home_str = str(fake_home)
+                fake_home_res = str(fake_home.resolve())
+
+                # 1) Default output inside <target>: relative to <target>
+                out_default = io.StringIO()
+                with (
+                    _isolated_git_env(no_global=True),
+                    contextlib.redirect_stdout(out_default),
+                ):
+                    rc = generate_app_main([str(yaml_path)])
+                self.assertEqual(rc, 0)
+                text_default = out_default.getvalue()
+                self.assertIn(
+                    "Generated offline AIR review app: build/air/index.html",
+                    text_default,
+                )
+                self.assertIn(
+                    "Target YAML directory: docs/70-validation/air/",
+                    text_default,
+                )
+                self.assertNotIn(fake_home_str, text_default)
+                self.assertNotIn(fake_home_res, text_default)
+
+                # 2) Custom --output inside <target>: relative to <target>
+                in_repo_out = repo / "preview" / "out"
+                out_in_repo = io.StringIO()
+                with (
+                    _isolated_git_env(no_global=True),
+                    contextlib.redirect_stdout(out_in_repo),
+                ):
+                    rc_in = generate_app_main(
+                        [str(yaml_path), "--output", str(in_repo_out)]
+                    )
+                self.assertEqual(rc_in, 0)
+                text_in_repo = out_in_repo.getvalue()
+                self.assertIn(
+                    "Generated offline AIR review app: preview/out/index.html",
+                    text_in_repo,
+                )
+                self.assertNotIn(fake_home_str, text_in_repo)
+                self.assertNotIn(fake_home_res, text_in_repo)
+
+                # 3) Custom --output outside <target>, inside $HOME: ~/...
+                out_home = io.StringIO()
+                with (
+                    _isolated_git_env(no_global=True),
+                    contextlib.redirect_stdout(out_home),
+                ):
+                    rc_home = generate_app_main(
+                        [str(yaml_path), "--output", str(home_out)]
+                    )
+                self.assertEqual(rc_home, 0)
+                text_home = out_home.getvalue()
+                self.assertIn(
+                    "Generated offline AIR review app: ~/shared-out/index.html",
+                    text_home,
+                )
+                self.assertNotIn(fake_home_str, text_home)
+                self.assertNotIn(fake_home_res, text_home)
+
+                # 4) Custom --output outside both <target> and $HOME
+                out_ext = io.StringIO()
+                with (
+                    _isolated_git_env(no_global=True),
+                    contextlib.redirect_stdout(out_ext),
+                ):
+                    rc_ext = generate_app_main(
+                        [str(yaml_path), "--output", str(outside_out)]
+                    )
+                self.assertEqual(rc_ext, 0)
+                text_ext = out_ext.getvalue()
+                self.assertIn(
+                    f"Generated offline AIR review app: "
+                    f"{(outside_out / 'index.html').resolve().as_posix()}",
+                    text_ext,
+                )
+                self.assertNotIn(fake_home_str, text_ext)
+                self.assertNotIn(fake_home_res, text_ext)
+
+                # 5) Error paths under $HOME do not leak absolute $HOME prefix
+                missing_yaml = val_dir / "missing.yaml"
+                err_buf = io.StringIO()
+                with contextlib.redirect_stderr(err_buf):
+                    rc_err = generate_app_main([str(missing_yaml)])
+                self.assertEqual(rc_err, 1)
+                err_text = err_buf.getvalue()
+                self.assertIn("docs/70-validation/air/missing.yaml", err_text)
+                self.assertNotIn(fake_home_str, err_text)
+                self.assertNotIn(fake_home_res, err_text)
+
+                missing_repo = fake_home / "projects" / "missing-repo"
+                err_repo = io.StringIO()
+                with contextlib.redirect_stderr(err_repo):
+                    rc_repo = generate_app_main(
+                        [str(yaml_path), "--repo", str(missing_repo)]
+                    )
+                self.assertEqual(rc_repo, 1)
+                repo_err_text = err_repo.getvalue()
+                self.assertIn(
+                    "Repository directory not found: ~/projects/missing-repo",
+                    repo_err_text,
+                )
+                self.assertNotIn(fake_home_str, repo_err_text)
+                self.assertNotIn(fake_home_res, repo_err_text)
+
+                # --serve HTTP 400 with missing --repo under $HOME uses ~
+                srv_missing, tok_missing = create_review_server(
+                    repo / "build" / "air",
+                    val_dir,
+                    port=0,
+                    repo=missing_repo,
+                )
+                t_missing = threading.Thread(
+                    target=srv_missing.serve_forever, daemon=True
+                )
+                t_missing.start()
+                try:
+                    port_m = srv_missing.server_address[1]
+                    req_m = urllib.request.Request(
+                        f"http://127.0.0.1:{port_m}/api/save",
+                        data=json.dumps(
+                            {
+                                "filename": "air-review-v1.0.yaml",
+                                "yaml": SAMPLE_YAML.read_text(encoding="utf-8"),
+                            }
+                        ).encode("utf-8"),
+                        headers={
+                            "Content-Type": "application/json",
+                            "X-AIR-Token": tok_missing,
+                        },
+                        method="POST",
+                    )
+                    with self.assertRaises(urllib.error.HTTPError) as ctx_m:
+                        urllib.request.urlopen(req_m)
+                    self.assertEqual(ctx_m.exception.code, 400)
+                    body_m = json.loads(ctx_m.exception.read().decode("utf-8"))
+                    self.assertIn(
+                        "Repository directory not found: "
+                        "~/projects/missing-repo",
+                        body_m["error"],
+                    )
+                    self.assertNotIn(fake_home_str, body_m["error"])
+                    self.assertNotIn(fake_home_res, body_m["error"])
+                finally:
+                    srv_missing.shutdown()
+                    srv_missing.server_close()
+                    t_missing.join(timeout=5)
+
+                # 6) Helper edge cases: relative input, exact base, exact home
+                self.assertEqual(
+                    format_display_path("build/air/index.html", base=repo),
+                    "build/air/index.html",
+                )
+                self.assertEqual(format_display_path(repo, base=repo), ".")
+                self.assertEqual(format_display_path(fake_home, base=repo), "~")
 
 
 class ClientJsRuntimeTests(unittest.TestCase):

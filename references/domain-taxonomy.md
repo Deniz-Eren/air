@@ -108,10 +108,15 @@ decision:
    - Set `artifact_scope.ownership: "project_local"` and `modifiable_locally:
      true`.
    - Record `skill_name`, `skill_version` (when known), and `installed_path`.
+   - Equivalent `project_local` skills can use one decision unless one skill
+     must have an isolated review.
    - Reviewers examine and approve direct local edits for Phase 7.
 2. **System or external skills** (for example skills installed or linked under
    `.agents/skills/` or global skill directories that this project does not
    own):
+   - Give each read-only `system_skill` one decision with 1:1 `skill_name` and
+     `upstream_producer`. Do not put two or more system skills into one
+     decision.
    - Set `artifact_scope.ownership: "system_skill"` and `modifiable_locally:
      false`.
    - Record `skill_name`, `skill_version` (when known), `installed_path` (for
