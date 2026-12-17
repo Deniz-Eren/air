@@ -187,6 +187,18 @@ Changelog](https://keepachangelog.com).
 
 ### Changed
 
+- Extended `tools/air/evolve_review.py` to export `raaml_fta` and `raaml_fmea`
+  requests and regeneration instructions in `build_handover_manifest`. Added
+  `add_raaml_analyses` and `modify_raaml_analyses` patch fields, and rejected
+  edits to protected fields. Validated connected RAAML YAML files and
+  `element_links[]` when `--repo` is set through
+  `validate_review_raaml_analyses` in `tools/air/raaml_integration.py`, and
+  recorded RAAML changes in `change_report`. Extended
+  `tools/air/code_fingerprint.py` and `tools/air/merge_reviews.py` to merge
+  `approvals[]` and `comments[]` for each reviewer on `raaml_analyses[]` and
+  report values that are not compatible. Added `VER_EVOLUTION_0008`, updated
+  evolution specifications and `references/evolution-and-regeneration.md`, and
+  added tests in `tests/evolution/test_raaml_evolution.py`.
 - Updated `references/domain-taxonomy.md` to give each read-only `system_skill`
   one decision with 1:1 `skill_name` and `upstream_producer`. Recorded that
   equivalent `project_local` skills can use one decision unless one skill must

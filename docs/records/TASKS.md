@@ -21,32 +21,6 @@ normative model through `:traces:`.
 :columns: id; title; status; traces as "Traces to"; traces_back as "Traced by"
 ```
 
-### TSK_0022 — Add RAAML handover and regeneration, and merge reviewer YAML
-
-```{task} Add RAAML handover and regeneration, and merge reviewer YAML
----
-id: TSK_0022
-status: open
-traces: >-
-  SYS_EVOLUTION_0001, SWR_EVOLUTION_0001, SWR_EVOLUTION_0002,
-  SWR_EVOLUTION_0003
----
-
-Extend `tools/air/evolve_review.py` to export `raaml_fta` and `raaml_fmea` data
-in `build_handover_manifest`. Add regeneration instructions for the agent to
-write and validate `fta-1.0` and `fmea-1.0` YAML files with the `raaml` skill.
-Keep those files in clear directories in `docs/70-validation/raaml/`. Add
-`add_raaml_analyses` and `modify_raaml_analyses` patch fields, and reject edits
-to `approvals`, `comments`, `lifecycle`, or `expansion_request_id`.
-
-When `--repo` is set, validate connected RAAML YAML files during `regenerate`.
-Record RAAML changes in `change_report`, and make sure answers stay unchanged
-with `validate_review.py --previous`. Extend `tools/air/merge_reviews.py` to
-merge `approvals[]` and `comments[]` for each reviewer on `raaml_analyses[]` and
-report values that are not compatible. Add unit and integration tests in
-`tests/evolution/`.
-```
-
 ### TSK_0023 — Add RAAML expansion controls and inputs to the HTML application
 
 ```{task} Add RAAML expansion controls and inputs to the HTML application

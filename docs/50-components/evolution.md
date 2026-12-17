@@ -9,16 +9,19 @@ approvals, and invalidate stale approvals.
 :status: active
 :refines: ARC_EVOLUTION_0001, ICD_EVOLUTION_0001
 :satisfies: SWR_EVOLUTION_0001, SWR_EVOLUTION_0002, SWR_EVOLUTION_0003
-:traces: ADR_0008, ADR_0009, ADR_0011
+:traces: ADR_0008, ADR_0009, ADR_0011, ADR_0012
 
 The `tools/air/evolve_review.py`, `tools/air/code_fingerprint.py`,
 `tools/air/component_parser.py`, `tools/air/python_ast_parser.py`,
 `tools/air/c_cpp_treesitter_parser.py`, `tools/air/merge_reviews.py`,
 `tools/air/verify_approvals.py`, and `tools/air/install_target_hooks.py` modules
-build {need}`ARC_EVOLUTION_0001`. They freeze reviews, export handover packages,
-run answer-preserving regeneration with change reports, and merge multi-reviewer
-YAML files. They verify cryptographic signatures on newly approved items and
-invalidate stale approvals with `fix`.
+build {need}`ARC_EVOLUTION_0001`. They freeze reviews and export handover
+packages with `raaml_fta` and `raaml_fmea` data and instructions. They run
+answer-preserving regeneration with `add_raaml_analyses`,
+`modify_raaml_analyses`, `--repo` RAAML validation, and change reports. They
+also merge multi-reviewer YAML files (with `raaml_analyses[]`), verify
+cryptographic signatures on new approvals, and remove stale approvals with
+`fix`.
 
 They calculate SHA-256 fingerprints for parsed components in Python, C, and C++
 targets. When a component is missing, has a different name, or identifies two or

@@ -31,6 +31,7 @@ if str(REPO_ROOT / "tools" / "air") not in sys.path:
 from code_fingerprint import (
     compute_annotation_sha256,
     compute_decision_sha256,
+    compute_raaml_analysis_sha256,
     compute_review_body_sha256,
     compute_walkthrough_sha256,
 )
@@ -112,6 +113,27 @@ def _merge_walkthrough_approvals(
             app["decided_at"],
             app["status"],
             app.get("selected_option_id"),
+        )
+        if sig in seen_sigs:
+            continue
+        seen_sigs.add(sig)
+        entry = copy.deepcopy(app)
+        entry["id"] = _unique_id(entry["id"], used_ids)
+        merged.append(entry)
+    return merged
+
+
+def _merge_raaml_approvals(
+    base: list[dict[str, Any]], incoming: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    merged: list[dict[str, Any]] = []
+    seen_sigs: set[tuple[str, str, str]] = set()
+    used_ids: set[str] = set()
+    for app in [*base, *incoming]:
+        sig = (
+            app["reviewer"]["email"].strip().lower(),
+            app["decided_at"],
+            app["status"],
         )
         if sig in seen_sigs:
             continue
@@ -499,6 +521,156 @@ def _merge_walkthroughs(
         base.pop("code_walkthroughs", None)
 
 
+def _merge_raaml_analyses(
+    base: dict[str, Any],
+    inc: dict[str, Any],
+    *,
+    allow_conflicts: bool,
+    conflicts: list[str],
+    conflicted_raaml: set[str],
+) -> None:
+    base_ras = base.setdefault("raaml_analyses", [])
+    by_id = {ra["id"]: ra for ra in base_ras}
+    for inc_ra in inc.get("raaml_analyses", []):
+        rid = inc_ra["id"]
+        if rid not in by_id:
+            copied = copy.deepcopy(inc_ra)
+            base_ras.append(copied)
+            by_id[rid] = copied
+            continue
+        b_ra = by_id[rid]
+        b_ra_has_app = any(
+            a.get("status") == "approved" for a in b_ra.get("approvals", [])
+        )
+        i_ra_has_app = any(
+            a.get("status") == "approved" for a in inc_ra.get("approvals", [])
+        )
+        b_ra_pre_hash = compute_raaml_analysis_sha256(b_ra)
+        i_ra_pre_hash = compute_raaml_analysis_sha256(inc_ra)
+
+        b_sha = b_ra.get("yaml_sha256")
+        i_sha = inc_ra.get("yaml_sha256")
+        sha_mismatch = (
+            b_sha is not None and i_sha is not None and b_sha != i_sha
+        )
+        ra_identity_conflict = (
+            b_ra.get("analysis_type") != inc_ra.get("analysis_type")
+            or b_ra.get("yaml_path") != inc_ra.get("yaml_path")
+            or b_ra.get("expansion_request_id")
+            != inc_ra.get("expansion_request_id")
+            or sha_mismatch
+        )
+
+        b_ra["comments"] = _merge_comments(
+            b_ra.get("comments", []), inc_ra.get("comments", [])
+        )
+        b_ra["approvals"] = _merge_raaml_approvals(
+            b_ra.get("approvals", []), inc_ra.get("approvals", [])
+        )
+
+        ra_approved = [
+            a for a in b_ra["approvals"] if a["status"] == "approved"
+        ]
+        ra_rejected = [
+            a for a in b_ra["approvals"] if a["status"] == "rejected"
+        ]
+        ra_needs_reapproval = [
+            a for a in b_ra["approvals"] if a["status"] == "needs_reapproval"
+        ]
+        merged_ra_hash = compute_raaml_analysis_sha256(b_ra)
+        ra_content_conflict = (
+            b_ra_has_app and merged_ra_hash != b_ra_pre_hash
+        ) or (i_ra_has_app and merged_ra_hash != i_ra_pre_hash)
+        ra_already_conf = rid in conflicted_raaml
+
+        b_ra_lc = b_ra.get("lifecycle") or {}
+        i_ra_lc = inc_ra.get("lifecycle") or {}
+        b_ra_sup = (
+            b_ra_lc.get("review_status") == "superseded"
+            or b_ra_lc.get("approval_status") == "superseded"
+        )
+        i_ra_sup = (
+            i_ra_lc.get("review_status") == "superseded"
+            or i_ra_lc.get("approval_status") == "superseded"
+        )
+        ra_status_conflict = bool(
+            ra_approved
+            and (
+                ra_rejected
+                or ra_needs_reapproval
+                or b_ra_lc.get("approval_status") == "rejected"
+                or i_ra_lc.get("approval_status") == "rejected"
+                or b_ra_lc.get("review_status") == "needs_reapproval"
+                or i_ra_lc.get("review_status") == "needs_reapproval"
+            )
+        )
+
+        if b_ra_sup:
+            pass
+        elif i_ra_sup:
+            b_ra["lifecycle"] = copy.deepcopy(inc_ra["lifecycle"])
+        elif (
+            ra_already_conf
+            or ra_identity_conflict
+            or ra_status_conflict
+            or (ra_approved and ra_content_conflict)
+        ):
+            conflicted_raaml.add(rid)
+            if not ra_already_conf:
+                reasons: list[str] = []
+                if ra_identity_conflict:
+                    reasons.append(
+                        "incompatible analysis_type, yaml_path, yaml_sha256, "
+                        "or expansion_request_id"
+                    )
+                if ra_status_conflict:
+                    reasons.append(
+                        "conflicting approved and rejected/needs_reapproval "
+                        "statuses"
+                    )
+                if ra_approved and ra_content_conflict:
+                    reasons.append(
+                        "differing RAAML specifications or links across "
+                        "approved inputs"
+                    )
+                detail = "; ".join(reasons) or "incompatible reviewer values"
+                conflicts.append(
+                    f"RAAML analysis '{rid}' has incompatible values across "
+                    f"reviewers: {detail}."
+                )
+            if allow_conflicts:
+                for a in b_ra["approvals"]:
+                    if a["status"] == "approved":
+                        a["status"] = "pending"
+                        a["approved_in_version"] = None
+                        a.pop("item_sha256", None)
+                b_ra["lifecycle"] = {
+                    "review_status": "needs_reapproval",
+                    "approval_status": "pending",
+                    "approved_in_version": None,
+                }
+        elif ra_approved:
+            max_ver = max(
+                (a["approved_in_version"] for a in ra_approved),
+                key=_parse_version_tuple,
+            )
+            b_ra["lifecycle"] = {
+                "review_status": "reviewed",
+                "approval_status": "approved",
+                "approved_in_version": max_ver,
+            }
+        elif b_ra_lc.get("approval_status", "pending") == "pending" and (
+            i_ra_lc.get("approval_status") == "rejected"
+            or (
+                b_ra_lc.get("review_status", "unreviewed") == "unreviewed"
+                and i_ra_lc.get("review_status") == "needs_reapproval"
+            )
+        ):
+            b_ra["lifecycle"] = copy.deepcopy(inc_ra["lifecycle"])
+    if not base_ras:
+        base.pop("raaml_analyses", None)
+
+
 def merge_review_documents(
     docs: list[dict[str, Any]],
     *,
@@ -538,6 +710,7 @@ def merge_review_documents(
     conflicted_decisions: set[str] = set()
     conflicted_walkthroughs: set[str] = set()
     conflicted_annotations: set[tuple[str, str]] = set()
+    conflicted_raaml: set[str] = set()
 
     dom_by_id = {d["id"]: d for d in merged["domains"]}
     dec_by_id = {d["id"]: d for d in merged["decisions"]}
@@ -608,6 +781,13 @@ def merge_review_documents(
             conflicts=conflicts,
             conflicted_walkthroughs=conflicted_walkthroughs,
             conflicted_annotations=conflicted_annotations,
+        )
+        _merge_raaml_analyses(
+            merged,
+            inc,
+            allow_conflicts=allow_conflicts,
+            conflicts=conflicts,
+            conflicted_raaml=conflicted_raaml,
         )
 
     merged["version_history"] = sorted(

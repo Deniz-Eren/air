@@ -34,6 +34,13 @@ if str(REPO_ROOT / "tools" / "air") not in sys.path:
     sys.path.insert(0, str(REPO_ROOT / "tools" / "air"))
 
 from generate_app import TARGET_YAML_DIR, generate_app
+from raaml_integration import (
+    RAAML_YAML_DIR,
+    RaamlBackend,
+    RaamlIntegrationError,
+    _sanitize_home_path,
+    validate_review_raaml_analyses,
+)
 from validate_review import (
     ACTIVE_EXPANSION_STATUSES,
     DEFAULT_SCHEMA_PATH,
@@ -57,6 +64,8 @@ ALLOWED_PATCH_KEYS = frozenset(
         "supersede_decisions",
         "add_walkthroughs",
         "modify_walkthroughs",
+        "add_raaml_analyses",
+        "modify_raaml_analyses",
         "add_uncertainties",
         "update_uncertainties",
         "resolve_expansions",
@@ -104,6 +113,26 @@ ALLOWED_WALKTHROUGH_SPEC_KEYS = frozenset(
 FORBIDDEN_WALKTHROUGH_PATCH_KEYS = frozenset(
     {"expansion_request_id", "approvals", "comments", "lifecycle"}
 )
+ALLOWED_RAAML_SPEC_KEYS = frozenset(
+    {
+        "title",
+        "analysis_type",
+        "yaml_path",
+        "yaml_sha256",
+        "transfer_yaml_paths",
+        "summary",
+        "unwanted_event",
+        "component_name",
+        "controls_assessed",
+        "targets",
+        "related_decisions",
+        "element_links",
+    }
+)
+FORBIDDEN_RAAML_PATCH_KEYS = frozenset(
+    {"expansion_request_id", "approvals", "comments", "lifecycle"}
+)
+RAAML_EXPANSION_TYPES = frozenset({"raaml_fta", "raaml_fmea"})
 VALID_EXPANSION_STATUSES = frozenset(
     {"pending", "in_progress", "resolved", "deferred", "rejected"}
 )
@@ -251,6 +280,7 @@ def build_handover_manifest(
     active = _active_expansions(data)
 
     pending_entries: list[dict[str, Any]] = []
+    has_raaml_expansion = False
     for req in active:
         req_body = req["request"]
         target = req["target"]
@@ -266,6 +296,22 @@ def build_handover_manifest(
         }
         if req_body.get("drill_down_mode") is not None:
             entry["drill_down_mode"] = req_body["drill_down_mode"]
+        if req_body.get("raaml_request") is not None:
+            entry["raaml_request"] = copy.deepcopy(req_body["raaml_request"])
+        if req["type"] in RAAML_EXPANSION_TYPES:
+            has_raaml_expansion = True
+            is_fta = req["type"] == "raaml_fta"
+            entry["raaml_format"] = "fta-1.0" if is_fta else "fmea-1.0"
+            raaml_req = req_body.get("raaml_request") or {}
+            subdir = (
+                raaml_req.get("subdir") if isinstance(raaml_req, dict) else None
+            )
+            default_sub = "fta/<topic>" if is_fta else "fmea/<topic>"
+            entry["raaml_target_dir"] = (
+                f"{RAAML_YAML_DIR}/{subdir}"
+                if isinstance(subdir, str) and subdir.strip()
+                else f"{RAAML_YAML_DIR}/{default_sub}"
+            )
         if req_body.get("required_coverage"):
             entry["required_coverage"] = list(req_body["required_coverage"])
         if req_body.get("expected_outputs"):
@@ -289,16 +335,45 @@ def build_handover_manifest(
             "linked via expansion_request_id with the requested "
             "drill_down_mode."
         ),
-        (
-            f"Regenerate to v{next_ver} with tools/air/evolve_review.py "
-            "regenerate to record the change_report and validate transitions "
-            "with --previous."
-        ),
-        (
-            "Regenerate the disposable offline HTML app in build/air/ with "
-            "tools/air/generate_app.py for continued human review."
-        ),
     ]
+    if has_raaml_expansion:
+        instructions.extend(
+            [
+                (
+                    "For raaml_fta and raaml_fmea requests, use the raaml "
+                    "skill (based on OMG RAAML 1.1) to write closed fta-1.0 "
+                    "and fmea-1.0 YAML files in clear directories in "
+                    "docs/70-validation/raaml/ (for example fta/<event>/ or "
+                    "fmea/<component>/) and ensure "
+                    "docs/70-validation/raaml/index.md exists."
+                ),
+                (
+                    "Validate every RAAML YAML file and any TransferIn or "
+                    "TransferOut subtrees with raaml validate or "
+                    "tools/air/raaml_integration.py validate --repo <target> "
+                    "without adding custom keys to the closed RAAML YAML."
+                ),
+                (
+                    "Record each analysis in raaml_analyses[] (AIR-RAAML-*) "
+                    "with add_raaml_analyses linked via expansion_request_id, "
+                    "attach diagram traceability in element_links[], and run "
+                    "evolve_review.py regenerate with --repo <target>."
+                ),
+            ]
+        )
+    instructions.extend(
+        [
+            (
+                f"Regenerate to v{next_ver} with tools/air/evolve_review.py "
+                "regenerate to record the change_report and validate "
+                "transitions with --previous."
+            ),
+            (
+                "Regenerate the disposable offline HTML app in build/air/ with "
+                "tools/air/generate_app.py for continued human review."
+            ),
+        ]
+    )
 
     return {
         "handover_type": "air_review_evolution",
@@ -368,6 +443,14 @@ def _decision_spec_snapshot(dec: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _raaml_spec_snapshot(ra: dict[str, Any]) -> dict[str, Any]:
+    return {
+        k: v
+        for k, v in ra.items()
+        if k not in {"approvals", "comments", "lifecycle"}
+    }
+
+
 def _collect_diagrams(data: dict[str, Any]) -> dict[str, dict[str, Any]]:
     out: dict[str, dict[str, Any]] = {}
     for diag in data.get("project", {}).get("diagrams", []):
@@ -411,6 +494,33 @@ def _collect_evidence_keys(data: dict[str, Any]) -> list[str]:
             if key not in seen:
                 seen.add(key)
                 keys.append(key)
+    for ra in data.get("raaml_analyses", []):
+        rid = ra["id"]
+        ykey = _evidence_key(rid, ra["yaml_path"], None, None)
+        if ykey not in seen:
+            seen.add(ykey)
+            keys.append(ykey)
+        for tpath in ra.get("transfer_yaml_paths", []):
+            tkey = _evidence_key(rid, tpath, None, None)
+            if tkey not in seen:
+                seen.add(tkey)
+                keys.append(tkey)
+        for target in ra.get("targets", []):
+            key = _evidence_key(
+                rid, target["path"], target.get("lines"), target.get("symbol")
+            )
+            if key not in seen:
+                seen.add(key)
+                keys.append(key)
+        for elink in ra.get("element_links", []):
+            ct = elink.get("code_target")
+            if elink.get("target_kind") == "component" and isinstance(ct, dict):
+                ckey = _evidence_key(
+                    rid, ct["path"], ct.get("lines"), ct.get("symbol")
+                )
+                if ckey not in seen:
+                    seen.add(ckey)
+                    keys.append(ckey)
     return keys
 
 
@@ -433,6 +543,10 @@ def _walkthrough_has_human_input(cw: dict[str, Any]) -> bool:
         ann.get("approvals") or ann.get("comments")
         for ann in cw.get("annotations", [])
     )
+
+
+def _raaml_has_human_input(ra: dict[str, Any]) -> bool:
+    return bool(ra.get("approvals") or ra.get("comments"))
 
 
 def _annotation_label(cwid: str, ann: dict[str, Any]) -> str:
@@ -605,6 +719,33 @@ def _compute_change_report_impl(
             if cw_comments_ok and cw_approvals_ok and anns_preserved:
                 answers_preserved.append(cwid)
 
+    prev_raaml = {ra["id"]: ra for ra in previous.get("raaml_analyses", [])}
+    curr_raaml = {ra["id"]: ra for ra in current.get("raaml_analyses", [])}
+    for prev_ra in previous.get("raaml_analyses", []):
+        rid = prev_ra["id"]
+        if rid not in curr_raaml:
+            continue
+        curr_ra = curr_raaml[rid]
+        prev_ra_lc = prev_ra.get("lifecycle") or {}
+        curr_ra_lc = curr_ra.get("lifecycle") or {}
+        if (
+            prev_ra_lc.get("approval_status") == "approved"
+            and curr_ra_lc.get("review_status") == "needs_reapproval"
+            and rid not in decisions_requiring_reapproval
+        ):
+            decisions_requiring_reapproval.append(rid)
+
+        if _raaml_has_human_input(prev_ra):
+            ra_comments_ok = (curr_ra.get("comments") or []) == (
+                prev_ra.get("comments") or []
+            )
+            ra_approvals_ok = (
+                (curr_ra.get("approvals") or [])
+                == (prev_ra.get("approvals") or [])
+            ) or (rid in decisions_requiring_reapproval)
+            if ra_comments_ok and ra_approvals_ok:
+                answers_preserved.append(rid)
+
     prev_diags = _collect_diagrams(previous)
     curr_diags = _collect_diagrams(current)
     diagrams_changed = [
@@ -612,6 +753,14 @@ def _compute_change_report_impl(
         for gid, diag in curr_diags.items()
         if gid not in prev_diags or prev_diags[gid] != diag
     ]
+    for curr_ra in current.get("raaml_analyses", []):
+        rid = curr_ra["id"]
+        if (
+            rid not in prev_raaml
+            or _raaml_spec_snapshot(prev_raaml[rid])
+            != _raaml_spec_snapshot(curr_ra)
+        ) and rid not in diagrams_changed:
+            diagrams_changed.append(rid)
 
     prev_ev_set = set(_collect_evidence_keys(previous))
     evidence_added = [
@@ -817,12 +966,47 @@ def _validate_new_walkthrough_unapproved(cw: dict[str, Any]) -> None:
             _validate_new_annotation_unapproved(cwid, ann)
 
 
+def _validate_new_raaml_unapproved(ra: dict[str, Any]) -> None:
+    rid = ra.get("id", "<unknown>")
+    if ra.get("approvals"):
+        raise ValueError(
+            f"New RAAML analysis '{rid}' cannot contain pre-filled approvals."
+        )
+    if ra.get("comments"):
+        raise ValueError(
+            f"New RAAML analysis '{rid}' cannot contain pre-filled comments."
+        )
+    ra_lc = ra.get("lifecycle")
+    if ra_lc is not None and not isinstance(ra_lc, dict):
+        raise TypeError(
+            f"New RAAML analysis '{rid}' lifecycle must be a mapping."
+        )
+    if isinstance(ra_lc, dict):
+        if ra_lc.get("review_status", "unreviewed") != "unreviewed":
+            raise ValueError(
+                f"New RAAML analysis '{rid}' must start with review_status "
+                "'unreviewed'."
+            )
+        if ra_lc.get("approval_status", "pending") != "pending":
+            raise ValueError(
+                f"New RAAML analysis '{rid}' must start with approval_status "
+                "'pending'."
+            )
+        if ra_lc.get("approved_in_version") is not None:
+            raise ValueError(
+                f"New RAAML analysis '{rid}' cannot set approved_in_version."
+            )
+
+
 def regenerate_review_document(
     previous: dict[str, Any],
     patch: dict[str, Any],
     *,
     schema_path: Path = DEFAULT_SCHEMA_PATH,
     timestamp: str | None = None,
+    repo: Path | None = None,
+    raaml_bin: Path | str | None = None,
+    raaml_backend: RaamlBackend | None = None,
 ) -> tuple[dict[str, Any], dict[str, list[str]]]:
     """Apply an answer-preserving evolution patch and compute change_report."""
     if not isinstance(patch, dict):
@@ -1119,6 +1303,100 @@ def regenerate_review_document(
                         ann["approval_status"] = "needs_reapproval"
                         _downgrade_approvals_list(ann.get("approvals", []))
 
+    # 6b. Add and modify raaml_analyses
+    raw_add_raaml = patch.get("add_raaml_analyses")
+    raw_mod_raaml = patch.get("modify_raaml_analyses")
+    if raw_add_raaml is not None and not isinstance(raw_add_raaml, list):
+        raise TypeError("add_raaml_analyses must be a list.")
+    if raw_mod_raaml is not None and not isinstance(raw_mod_raaml, list):
+        raise TypeError("modify_raaml_analyses must be a list.")
+    if raw_add_raaml or raw_mod_raaml:
+        ras = reg.setdefault("raaml_analyses", [])
+        ra_by_id = {ra["id"]: ra for ra in ras}
+        for new_ra in raw_add_raaml or []:
+            if not isinstance(new_ra, dict) or not isinstance(
+                new_ra.get("id"), str
+            ):
+                raise TypeError(
+                    "Each add_raaml_analyses entry must be a RAAML analysis "
+                    "mapping."
+                )
+            rid = new_ra["id"]
+            if rid in ra_by_id:
+                raise ValueError(f"RAAML analysis '{rid}' already exists.")
+            copied_ra = copy.deepcopy(new_ra)
+            _validate_new_raaml_unapproved(copied_ra)
+            ras.append(copied_ra)
+            ra_by_id[rid] = copied_ra
+
+        append_raaml_fields = (
+            ("append_targets", "targets"),
+            ("append_related_decisions", "related_decisions"),
+            ("append_element_links", "element_links"),
+            ("append_controls_assessed", "controls_assessed"),
+            ("append_transfer_yaml_paths", "transfer_yaml_paths"),
+        )
+        allowed_ra_keys = ALLOWED_RAAML_SPEC_KEYS | {
+            "id",
+            "require_reapproval",
+            *(k for k, _ in append_raaml_fields),
+        }
+        for mod_ra in raw_mod_raaml or []:
+            if not isinstance(mod_ra, dict) or not isinstance(
+                mod_ra.get("id"), str
+            ):
+                raise TypeError(
+                    "Each modify_raaml_analyses item must be a mapping with "
+                    "'id'."
+                )
+            rid = mod_ra["id"]
+            if rid not in ra_by_id:
+                raise ValueError(
+                    f"modify_raaml_analyses references unknown '{rid}'."
+                )
+            bad_ra = sorted(set(mod_ra.keys()) & FORBIDDEN_RAAML_PATCH_KEYS)
+            if bad_ra:
+                raise ValueError(
+                    f"modify_raaml_analyses for '{rid}' cannot alter "
+                    f"protected fields: {', '.join(bad_ra)}."
+                )
+            bad_ra_unk = sorted(set(mod_ra.keys()) - allowed_ra_keys)
+            if bad_ra_unk:
+                raise ValueError(
+                    f"Unknown keys in modify_raaml_analyses for '{rid}': "
+                    f"{', '.join(bad_ra_unk)}."
+                )
+            target_ra = ra_by_id[rid]
+            ra_lc = target_ra.get("lifecycle")
+            if isinstance(ra_lc, dict) and (
+                ra_lc.get("review_status") == "superseded"
+                or ra_lc.get("approval_status") == "superseded"
+            ):
+                raise ValueError(
+                    f"Cannot modify already superseded RAAML analysis '{rid}'."
+                )
+            for key in ALLOWED_RAAML_SPEC_KEYS:
+                if key in mod_ra:
+                    target_ra[key] = copy.deepcopy(mod_ra[key])
+            for patch_key, target_key in append_raaml_fields:
+                if patch_key in mod_ra and mod_ra[patch_key] is not None:
+                    if not isinstance(mod_ra[patch_key], list):
+                        raise TypeError(
+                            f"{patch_key} for '{rid}' must be a list."
+                        )
+                    target_ra.setdefault(target_key, []).extend(
+                        copy.deepcopy(mod_ra[patch_key])
+                    )
+            if (
+                mod_ra.get("require_reapproval")
+                and isinstance(ra_lc, dict)
+                and ra_lc.get("approval_status") == "approved"
+            ):
+                ra_lc["review_status"] = "needs_reapproval"
+                ra_lc["approval_status"] = "pending"
+                ra_lc["approved_in_version"] = None
+                _downgrade_approvals_list(target_ra.get("approvals", []))
+
     # 7. Uncertainties
     unc_by_id = {u["id"]: u for u in reg.get("uncertainty_register", [])}
     for new_unc in patch.get("add_uncertainties") or []:
@@ -1243,13 +1521,29 @@ def regenerate_review_document(
         }
     )
 
-    # 11. Strict schema, semantic, and transition validation
-    findings = validate_review_data(reg, schema_path, previous_data=previous)
+    # 11. Strict schema, semantic, repo, RAAML, and transition validation
+    findings = validate_review_data(
+        reg, schema_path, previous_data=previous, repo=repo
+    )
     if findings:
         raise ValueError(
             f"Regenerated review failed validation: "
             f"{_format_findings(findings)}"
         )
+
+    if repo is not None and reg.get("raaml_analyses"):
+        try:
+            validate_review_raaml_analyses(
+                reg,
+                repo,
+                backend=raaml_backend,
+                raaml_bin=raaml_bin,
+            )
+        except RaamlIntegrationError as exc:
+            raise ValueError(
+                f"Connected RAAML validation failed: "
+                f"{_sanitize_home_path(str(exc))}"
+            ) from exc
 
     return reg, change_report
 
@@ -1359,6 +1653,8 @@ def _cmd_regenerate(args: argparse.Namespace) -> int:
         patch,
         schema_path=args.schema,
         timestamp=args.timestamp,
+        repo=args.repo,
+        raaml_bin=args.raaml_bin,
     )
     next_ver = reg["review"]["version"]
     out_path = (
@@ -1553,7 +1849,16 @@ def build_parser() -> argparse.ArgumentParser:
         "--repo",
         type=Path,
         default=None,
-        help="Target repository root for --generate-app.",
+        help=(
+            "Target repository root for evidence and RAAML validation and "
+            "--generate-app."
+        ),
+    )
+    p_reg.add_argument(
+        "--raaml-bin",
+        type=Path,
+        default=None,
+        help="Optional path to the raaml executable for RAAML validation.",
     )
     p_reg.add_argument(
         "--app-output",

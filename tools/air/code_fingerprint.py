@@ -61,6 +61,7 @@ __all__ = [
     "compute_annotation_sha256",
     "compute_component_sha256",
     "compute_decision_sha256",
+    "compute_raaml_analysis_sha256",
     "compute_review_body_sha256",
     "compute_source_fingerprint",
     "compute_walkthrough_sha256",
@@ -197,6 +198,37 @@ def compute_walkthrough_sha256(walkthrough: dict[str, Any]) -> str:
     return _sha256_json(payload)
 
 
+def compute_raaml_analysis_sha256(analysis: dict[str, Any]) -> str:
+    """Hash the reviewed technical content of one RAAML analysis record."""
+    norm_links: list[dict[str, Any]] = []
+    for elink in analysis.get("element_links", []):
+        if not isinstance(elink, dict):
+            continue
+        item = copy.deepcopy(elink)
+        if isinstance(item.get("code_target"), dict):
+            item["code_target"]["content_sha256"] = elink["code_target"].get(
+                "content_sha256"
+            )
+        norm_links.append(item)
+    payload = {
+        "id": analysis.get("id"),
+        "title": analysis.get("title"),
+        "analysis_type": analysis.get("analysis_type"),
+        "yaml_path": analysis.get("yaml_path"),
+        "yaml_sha256": analysis.get("yaml_sha256"),
+        "transfer_yaml_paths": analysis.get("transfer_yaml_paths", []),
+        "expansion_request_id": analysis.get("expansion_request_id"),
+        "summary": analysis.get("summary"),
+        "unwanted_event": analysis.get("unwanted_event"),
+        "component_name": analysis.get("component_name"),
+        "controls_assessed": analysis.get("controls_assessed", []),
+        "targets": _norm_source_entries(analysis.get("targets", [])),
+        "related_decisions": analysis.get("related_decisions", []),
+        "element_links": norm_links,
+    }
+    return _sha256_json(payload)
+
+
 def compute_review_body_sha256(data: dict[str, Any]) -> str:
     """Hash review-level non-approval content for approved-review checks."""
     rev = data.get("review") or {}
@@ -227,6 +259,17 @@ def compute_review_body_sha256(data: dict[str, Any]) -> str:
             }
             for cw in data.get("code_walkthroughs", [])
             if isinstance(cw, dict)
+        ],
+        "raaml_analyses": [
+            {
+                "id": ra.get("id"),
+                "hash": compute_raaml_analysis_sha256(ra),
+                "approval_status": (ra.get("lifecycle") or {}).get(
+                    "approval_status"
+                ),
+            }
+            for ra in data.get("raaml_analyses", [])
+            if isinstance(ra, dict)
         ],
         "uncertainty_register": data.get("uncertainty_register", []),
         "review_evolution": data.get("review_evolution"),

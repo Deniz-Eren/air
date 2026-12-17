@@ -1052,6 +1052,118 @@ def _decorate_standalone_html(
     return with_nav.replace("</body>", f"{note}</body>", 1)
 
 
+def _validate_declared_transfers(
+    analysis: dict[str, Any],
+    val_res: RaamlValidationResult,
+    root: Path,
+    active_backend: RaamlBackend,
+) -> list[str]:
+    """Validate declared transfer_yaml_paths and return all transfer paths."""
+    aid = analysis["id"]
+    atype = analysis["analysis_type"]
+    yaml_rel = analysis["yaml_path"]
+    declared_transfers = list(analysis.get("transfer_yaml_paths") or [])
+    if atype == "fmea" and declared_transfers:
+        raise RaamlValidationError(
+            f"FMEA analysis '{aid}' must not set FTA-only transfer_yaml_paths."
+        )
+
+    all_transfer_yamls: list[str] = list(val_res.transfer_in_paths)
+    for declared_t in declared_transfers:
+        if declared_t == yaml_rel:
+            raise RaamlValidationError(
+                f"RAAML analysis '{aid}' cannot list its own yaml_path "
+                f"'{yaml_rel}' in transfer_yaml_paths."
+            )
+        if declared_t not in all_transfer_yamls:
+            sub_res = validate_raaml_file(
+                declared_t,
+                root,
+                expected_type="fta",
+                backend=active_backend,
+            )
+            if not sub_res.metadata.get("transfer_out"):
+                raise RaamlValidationError(
+                    f"Transfer YAML '{declared_t}' must set "
+                    "tree.transferOut: true."
+                )
+            all_transfer_yamls.append(declared_t)
+            for nested_t in sub_res.transfer_in_paths:
+                if nested_t == yaml_rel:
+                    raise RaamlValidationError(
+                        f"Cyclic TransferIn reference back to '{yaml_rel}'."
+                    )
+                if nested_t not in all_transfer_yamls:
+                    all_transfer_yamls.append(nested_t)
+    return all_transfer_yamls
+
+
+def validate_review_raaml_analyses(
+    review_data: dict[str, Any],
+    repo_root: Path,
+    *,
+    backend: RaamlBackend | None = None,
+    raaml_bin: Path | str | None = None,
+) -> list[RaamlValidationResult]:
+    """Validate all connected RAAML YAML files, subtrees, and element links."""
+    analyses = list(review_data.get("raaml_analyses") or [])
+    if not analyses:
+        return []
+
+    root = repo_root.resolve(strict=True)
+    if not root.is_dir():
+        raise FileNotFoundError(
+            f"Target repository is not a directory: "
+            f"{format_display_path(repo_root)}"
+        )
+
+    active_backend = backend or discover_raaml_backend(raaml_bin)
+    decision_ids = {
+        d["id"] for d in review_data.get("decisions", []) if "id" in d
+    }
+    walkthrough_ids = {
+        cw["id"]
+        for cw in review_data.get("code_walkthroughs", [])
+        if "id" in cw
+    }
+    raaml_ids = {ra["id"] for ra in analyses if "id" in ra}
+
+    results: list[RaamlValidationResult] = []
+    for analysis in analyses:
+        aid = analysis["id"]
+        atype = analysis["analysis_type"]
+        yaml_rel = analysis["yaml_path"]
+        val_res = validate_raaml_file(
+            yaml_rel,
+            root,
+            expected_type=atype,
+            backend=active_backend,
+        )
+        _validate_element_links(
+            list(analysis.get("element_links") or []),
+            set(val_res.element_ids),
+            analysis_id=aid,
+            decisions_by_id=decision_ids,
+            walkthrough_ids=walkthrough_ids,
+            raaml_ids=raaml_ids,
+            repo_root=root,
+        )
+        all_transfers = _validate_declared_transfers(
+            analysis, val_res, root, active_backend
+        )
+        results.append(
+            RaamlValidationResult(
+                yaml_path=val_res.yaml_path,
+                raaml_format=val_res.raaml_format,
+                analysis_type=val_res.analysis_type,
+                element_ids=val_res.element_ids,
+                transfer_in_paths=tuple(all_transfers),
+                metadata=val_res.metadata,
+            )
+        )
+    return results
+
+
 def render_raaml_analysis(
     analysis: dict[str, Any],
     repo_root: Path,
@@ -1092,40 +1204,9 @@ def render_raaml_analysis(
     html_by_id = dict(raaml_html_by_id or {})
     html_by_id.setdefault(aid, standalone_rel)
 
-    # Validate any explicitly declared transfer_yaml_paths too.
-    declared_transfers = list(analysis.get("transfer_yaml_paths") or [])
-    if atype == "fmea" and declared_transfers:
-        raise RaamlValidationError(
-            f"FMEA analysis '{aid}' must not set FTA-only transfer_yaml_paths."
-        )
-
-    all_transfer_yamls: list[str] = list(val_res.transfer_in_paths)
-    for declared_t in declared_transfers:
-        if declared_t == yaml_rel:
-            raise RaamlValidationError(
-                f"RAAML analysis '{aid}' cannot list its own yaml_path "
-                f"'{yaml_rel}' in transfer_yaml_paths."
-            )
-        if declared_t not in all_transfer_yamls:
-            sub_res = validate_raaml_file(
-                declared_t,
-                root,
-                expected_type="fta",
-                backend=active_backend,
-            )
-            if not sub_res.metadata.get("transfer_out"):
-                raise RaamlValidationError(
-                    f"Transfer YAML '{declared_t}' must set "
-                    "tree.transferOut: true."
-                )
-            all_transfer_yamls.append(declared_t)
-            for nested_t in sub_res.transfer_in_paths:
-                if nested_t == yaml_rel:
-                    raise RaamlValidationError(
-                        f"Cyclic TransferIn reference back to '{yaml_rel}'."
-                    )
-                if nested_t not in all_transfer_yamls:
-                    all_transfer_yamls.append(nested_t)
+    all_transfer_yamls = _validate_declared_transfers(
+        analysis, val_res, root, active_backend
+    )
 
     # Render discovered TransferIn subtrees so standalone links work.
     transfer_rel_map: dict[str, str] = {

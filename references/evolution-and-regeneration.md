@@ -18,6 +18,10 @@ Supported `type` values:
 - `add_questions`: Add atomic questions to an existing domain and section.
 - `expand_question`: Deepen explanation, evidence, options, or trade-offs.
 - `drill_down_code`: Inspect specified files, classes, functions, or lines.
+- `raaml_fta`: Start an on-demand RAAML Fault Tree Analysis (FTA) (`fta-1.0`)
+  for an unwanted top event and its controls.
+- `raaml_fmea`: Start an on-demand RAAML Failure Mode and Effects Analysis
+  (FMEA) (`fmea-1.0`) for a component and failure mode classes.
 - `investigate`: Examine unknown runtime or build behavior in the codebase.
 - `add_visualisation`: Add or improve Mermaid diagrams.
 - `revise_question`: Rewrite a question whose scope or wording is wrong.
@@ -117,9 +121,11 @@ When multiple reviewers submit separate YAML files in
 ```
 
 `merge_reviews.py` keeps every `{ name, email }` entry in `approvals[]` and
-`comments[]`. When 2 reviewers select incompatible dispositions or content, the
-command exits with code `1`. Pass `--allow-conflicts` only when you want to
-downgrade conflicted items to `needs_reapproval`.
+`comments[]` across `decisions[]`, `code_walkthroughs[]`, and
+`raaml_analyses[]`. When 2 reviewers select dispositions, statuses, or content
+that are not compatible, the command exits with code `1`. Pass
+`--allow-conflicts` only when you want to downgrade conflicted items to
+`needs_reapproval`.
 
 Commits that introduce newly approved items must carry a cryptographic Git
 signature (`git commit -S`) whose signer email matches `reviewer.email`. When
@@ -146,12 +152,20 @@ replacement. Obey these rules on every cycle:
    - `supersede_decisions` (`old_id` and `new_decision`) when question meaning
      changes materially
    - `add_walkthroughs` and `modify_walkthroughs` for `drill_down_code` requests
+   - `add_raaml_analyses` and `modify_raaml_analyses` for `raaml_fta` and
+     `raaml_fmea` requests (the tool rejects edits to `approvals`, `comments`,
+     `lifecycle`, or `expansion_request_id`)
    - `add_uncertainties`, `update_uncertainties`, and `new_issues_discovered`
    - `resolve_expansions` (`id`, `status`, `agent_response`, and optional `type`
      and `kind` classification)
 4. Run `tools/air/evolve_review.py regenerate` to apply the patch and increase
-   `review.version`. It calculates the 10-field `change_report`, validates
-   `--previous`, and updates `<target>/build/air/`:
+   `review.version`. When `--repo` is set, the command validates repository
+   evidence and connected RAAML YAML files through the `raaml` skill (based on
+   OMG RAAML 1.1). This check validates `TransferIn` and `TransferOut` subtrees
+   and `element_links[]`. Pass `--raaml-bin` when a custom `raaml` executable is
+   necessary. The command calculates the 10-field `change_report` (with RAAML
+   changes), validates `--previous`, and updates `<target>/build/air/` when
+   `--generate-app` is set:
 
    ```bash
    "$SKILL/scripts/air-python" "$SKILL/tools/air/evolve_review.py" regenerate \

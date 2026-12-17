@@ -20,6 +20,36 @@ Keep entries newest first without changes to their initial IDs or links.
 :columns: id; title; status; traces as "Traces to"; traces_back as "Traced by"
 ```
 
+### TSK_0022 — Add RAAML handover and regeneration, and merge reviewer YAML
+
+```{task} Add RAAML handover and regeneration, and merge reviewer YAML
+---
+id: TSK_0022
+status: done
+traces: >-
+  SYS_EVOLUTION_0001, SWR_EVOLUTION_0001, SWR_EVOLUTION_0002,
+  SWR_EVOLUTION_0003
+---
+
+Completed 2026-12-17. Extended `tools/air/evolve_review.py` to export
+`raaml_fta` and `raaml_fmea` requests in `build_handover_manifest` with
+regeneration instructions for closed `fta-1.0` and `fmea-1.0` YAML files in
+`docs/70-validation/raaml/`. Added `add_raaml_analyses` and
+`modify_raaml_analyses` patch fields, and rejected edits to `approvals`,
+`comments`, `lifecycle`, and `expansion_request_id`. Validated connected RAAML
+YAML files during `regenerate` when `--repo` is set (through
+`validate_review_raaml_analyses` in `tools/air/raaml_integration.py`), and
+recorded RAAML changes in `change_report`.
+
+Extended `tools/air/code_fingerprint.py` (`compute_raaml_analysis_sha256` and
+`compute_review_body_sha256`) and `tools/air/merge_reviews.py` to merge
+`approvals[]` and `comments[]` for each reviewer on `raaml_analyses[]` and
+report values that are not compatible. Updated `ARC_EVOLUTION_0001`,
+`ICD_EVOLUTION_0001`, `COMP_EVOLUTION_0001`, and
+`references/evolution-and-regeneration.md`, and added `VER_EVOLUTION_0008` and
+tests in `tests/evolution/test_raaml_evolution.py`.
+```
+
 ### TSK_0021 — Build the RAAML validation, HTML generation, and link module
 
 ```{task} Build the RAAML validation, HTML generation, and link module

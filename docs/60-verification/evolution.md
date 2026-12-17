@@ -107,3 +107,26 @@ full-file fingerprints for YAML, Markdown, shell, and CMake files. They also run
 end-to-end tests of Git hooks that keep approvals active across Python, C, and
 C++ line changes.
 ```
+
+```{ver} Verify RAAML handover, regeneration, and multi-reviewer YAML merge
+---
+id: VER_EVOLUTION_0008
+status: active
+tags: integration
+verifies: >-
+  SYS_EVOLUTION_0001, SWR_EVOLUTION_0001, SWR_EVOLUTION_0002,
+  SWR_EVOLUTION_0003
+---
+
+`RaamlHandoverManifestTests`, `RaamlRegenerationTests`, and
+`RaamlMergeReviewsTests` in `tests/evolution/test_raaml_evolution.py` verify
+`tools/air/evolve_review.py`, `tools/air/merge_reviews.py`,
+`tools/air/code_fingerprint.py`, and `tools/air/raaml_integration.py` for
+{need}`SYS_EVOLUTION_0001`, {need}`SWR_EVOLUTION_0001`,
+{need}`SWR_EVOLUTION_0002`, and {need}`SWR_EVOLUTION_0003`. They test that
+`evolve_review.py` exports `raaml_fta` and `raaml_fmea` handover data, applies
+`add_raaml_analyses` and `modify_raaml_analyses` entries, and rejects edits to
+protected fields. They also test `--repo` RAAML YAML validation, `change_report`
+fields, `--previous` answer checks, and multi-reviewer `raaml_analyses[]` data
+that `merge_reviews.py` merges with conflict checks.
+```
