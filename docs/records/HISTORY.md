@@ -20,6 +20,32 @@ Keep entries newest first without changes to their initial IDs or links.
 :columns: id; title; status; traces as "Traces to"; traces_back as "Traced by"
 ```
 
+### TSK_0023 — Add RAAML expansion controls and inputs to the HTML application
+
+```{task} Add RAAML expansion controls and inputs to the HTML application
+---
+id: TSK_0023
+status: done
+traces: >-
+  SYS_APP_0001, SWR_APP_0001, SWR_APP_0003, SWR_APP_0004
+---
+
+Completed 2026-12-17. Extended `assets/templates/app/state.js`,
+`assets/templates/app/app.js`, and `assets/templates/app/styles.css` with
+on-demand `raaml_fta` and `raaml_fmea` controls. Initial reviews stay
+architectural with no default FTA or FMEA work. Added direct controls on
+decision cards (`Request RAAML FTA`) and component evidence items (`Request
+FMEA`). Added Expansion and Freeze buttons and panels in the view.
+
+Added input panels for `raaml_fta` (unwanted top event, directory name,
+controls, and target components). Added input panels for `raaml_fmea` (target
+component, all seven failure mode classes of RAAML, directory name, and RPN
+scale). Filled the selected domain, decision ID, and code target automatically,
+kept freeze edit locks, and matched the Python handover manifest. Added
+`VER_APP_0008`, updated `COMP_APP_0001`, and added tests in
+`tests/app/test_raaml_expansions_app.py`.
+```
+
 ### TSK_0022 — Add RAAML handover and regeneration, and merge reviewer YAML
 
 ```{task} Add RAAML handover and regeneration, and merge reviewer YAML

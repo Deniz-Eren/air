@@ -29,6 +29,18 @@
   const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
   const LINES_RE = /^[1-9][0-9]*(-[1-9][0-9]*)?$/;
   const DEFAULT_YAML_DIR = "docs/70-validation/air";
+  const RAAML_YAML_DIR = "docs/70-validation/raaml";
+  const RAAML_SUBDIR_RE = /^[a-z0-9][a-z0-9._-]*(\/[a-z0-9][a-z0-9._-]*)*$/;
+  const RAAML_FAILURE_MODES = [
+    "LossOfFunction",
+    "PartialFunction",
+    "IntermittentFunction",
+    "DelayedFunction",
+    "ExceedingFunction",
+    "DegradationOfFunction",
+    "UnintendedFunction",
+  ];
+  const VALID_RAAML_FAILURE_MODES = new Set(RAAML_FAILURE_MODES);
   const DOMAIN_CATEGORIES = [
     "project_content",
     "project_integration",
@@ -88,6 +100,8 @@
     "add_questions",
     "expand_question",
     "drill_down_code",
+    "raaml_fta",
+    "raaml_fmea",
     "investigate",
     "add_visualisation",
     "revise_question",
@@ -955,6 +969,73 @@
     return kc;
   }
 
+  function sanitizeCodeTargets(rawTargets) {
+    const list = Array.isArray(rawTargets) ? rawTargets : [];
+    const cleanTargets = [];
+    for (const ct of list) {
+      const path = String((ct && ct.path) || "").trim();
+      if (!path) {
+        continue;
+      }
+      const rawLines =
+        ct.lines !== undefined && ct.lines !== null
+          ? String(ct.lines).trim()
+          : "";
+      const lines = rawLines || null;
+      if (lines) {
+        if (!LINES_RE.test(lines)) {
+          throw new Error(
+            "Invalid line range '" + lines + "' (use 'N' or 'N-M')."
+          );
+        }
+        const parts = lines.split("-");
+        const start = Number(parts[0]);
+        const end = parts.length === 2 ? Number(parts[1]) : start;
+        if (end < start) {
+          throw new Error(
+            "Invalid line range '" + lines + "' (start must be <= end)."
+          );
+        }
+      }
+      const rawKind = ct.kind ? String(ct.kind).trim() : null;
+      const kindVal =
+        rawKind && VALID_CODE_KINDS.has(rawKind) ? rawKind : null;
+      cleanTargets.push({
+        path: path,
+        symbol: ct.symbol ? String(ct.symbol).trim() || null : null,
+        lines: lines,
+        kind: kindVal,
+      });
+    }
+    return cleanTargets;
+  }
+
+  function readOptionalText(primary, fallback) {
+    const raw = primary !== undefined ? primary : fallback;
+    if (raw === undefined || raw === null) {
+      return "";
+    }
+    return String(raw).trim();
+  }
+
+  function validateRaamlSubdir(rawSubdir) {
+    if (rawSubdir === undefined || rawSubdir === null) {
+      return null;
+    }
+    const clean = String(rawSubdir).trim();
+    if (!clean) {
+      return null;
+    }
+    if (!RAAML_SUBDIR_RE.test(clean)) {
+      throw new Error(
+        "Invalid RAAML directory name '" +
+          clean +
+          "' (use lowercase relative path like 'fta/kernel-panic')."
+      );
+    }
+    return clean;
+  }
+
   function createExpansionRequest(model, opts, author, nowIso) {
     if (isFrozen(model)) {
       throw new Error("Review is frozen; unfreeze before adding requests.");
@@ -974,6 +1055,11 @@
     )
       ? opts.priority
       : "medium";
+    const isInvestigationType =
+      reqType === "drill_down_code" ||
+      reqType === "raaml_fta" ||
+      reqType === "raaml_fmea" ||
+      reqType === "investigate";
     const kind = [
       "expansion",
       "correction",
@@ -981,7 +1067,7 @@
       "decision_revision",
     ].includes(opts.kind)
       ? opts.kind
-      : reqType === "drill_down_code" || reqType === "investigate"
+      : isInvestigationType
         ? "investigation"
         : "expansion";
 
@@ -1001,46 +1087,7 @@
       if (!VALID_DRILL_DOWN_MODES.has(mode)) {
         throw new Error("Invalid drill_down_mode: " + mode);
       }
-      const rawTargets = Array.isArray(opts.code_targets)
-        ? opts.code_targets
-        : [];
-      const cleanTargets = [];
-      for (const ct of rawTargets) {
-        const path = String((ct && ct.path) || "").trim();
-        if (!path) {
-          continue;
-        }
-        const rawLines =
-          ct.lines !== undefined && ct.lines !== null
-            ? String(ct.lines).trim()
-            : "";
-        const lines = rawLines || null;
-        if (lines) {
-          if (!LINES_RE.test(lines)) {
-            throw new Error(
-              "Invalid line range '" + lines + "' (use 'N' or 'N-M')."
-            );
-          }
-          const parts = lines.split("-");
-          const start = Number(parts[0]);
-          const end = parts.length === 2 ? Number(parts[1]) : start;
-          if (end < start) {
-            throw new Error(
-              "Invalid line range '" + lines + "' (start must be <= end)."
-            );
-          }
-        }
-        const rawKind = ct.kind ? String(ct.kind).trim() : null;
-        const kindVal = rawKind && VALID_CODE_KINDS.has(rawKind)
-          ? rawKind
-          : null;
-        cleanTargets.push({
-          path: path,
-          symbol: ct.symbol ? String(ct.symbol).trim() || null : null,
-          lines: lines,
-          kind: kindVal,
-        });
-      }
+      const cleanTargets = sanitizeCodeTargets(opts.code_targets);
       if (cleanTargets.length === 0) {
         throw new Error(
           "Code drill-down request requires at least one code target path."
@@ -1048,6 +1095,100 @@
       }
       target.code_targets = cleanTargets;
       reqBlock.drill_down_mode = mode;
+    } else if (reqType === "raaml_fta" || reqType === "raaml_fmea") {
+      const rawRaaml =
+        opts.raaml_request && typeof opts.raaml_request === "object"
+          ? opts.raaml_request
+          : {};
+      const cleanTargets = sanitizeCodeTargets(opts.code_targets);
+      if (cleanTargets.length > 0) {
+        target.code_targets = cleanTargets;
+      }
+      const subdir = validateRaamlSubdir(
+        rawRaaml.subdir !== undefined ? rawRaaml.subdir : opts.subdir
+      );
+      const rawControls = Array.isArray(rawRaaml.controls_to_examine)
+        ? rawRaaml.controls_to_examine
+        : Array.isArray(opts.controls_to_examine)
+          ? opts.controls_to_examine
+          : [];
+      const controls = rawControls
+        .map((c) => String(c || "").trim())
+        .filter(Boolean);
+      const raamlReq = {};
+
+      if (reqType === "raaml_fta") {
+        const unwanted = readOptionalText(
+          rawRaaml.unwanted_event,
+          opts.unwanted_event
+        );
+        if (!unwanted) {
+          throw new Error(
+            "RAAML FTA request requires an unwanted top event."
+          );
+        }
+        raamlReq.unwanted_event = unwanted;
+        const comp = readOptionalText(
+          rawRaaml.component_name,
+          opts.component_name
+        );
+        if (comp) {
+          raamlReq.component_name = comp;
+        }
+        if (subdir) {
+          raamlReq.subdir = subdir;
+        }
+        if (controls.length > 0) {
+          raamlReq.controls_to_examine = controls;
+        }
+      } else {
+        const comp = readOptionalText(
+          rawRaaml.component_name,
+          opts.component_name
+        );
+        if (!comp) {
+          throw new Error(
+            "RAAML FMEA request requires a target component name."
+          );
+        }
+        raamlReq.component_name = comp;
+        if (subdir) {
+          raamlReq.subdir = subdir;
+        }
+        const rawModes = Array.isArray(rawRaaml.failure_modes)
+          ? rawRaaml.failure_modes
+          : Array.isArray(opts.failure_modes)
+            ? opts.failure_modes
+            : [];
+        const modes = [];
+        for (const fm of rawModes) {
+          const cleanFm =
+            fm === undefined || fm === null ? "" : String(fm).trim();
+          if (!cleanFm) {
+            continue;
+          }
+          if (!VALID_RAAML_FAILURE_MODES.has(cleanFm)) {
+            throw new Error("Invalid RAAML failure mode class: " + cleanFm);
+          }
+          if (!modes.includes(cleanFm)) {
+            modes.push(cleanFm);
+          }
+        }
+        if (modes.length > 0) {
+          raamlReq.failure_modes = modes;
+        }
+        if (controls.length > 0) {
+          raamlReq.controls_to_examine = controls;
+        }
+        const rpnNote = readOptionalText(
+          rawRaaml.rpn_scale_note,
+          opts.rpn_scale_note
+        );
+        if (rpnNote) {
+          raamlReq.rpn_scale_note = rpnNote;
+        }
+      }
+      reqBlock.raaml_request = raamlReq;
     }
 
     const coverage = Array.isArray(opts.required_coverage)
@@ -1072,10 +1213,14 @@
               "generate_code_walkthrough",
               "generate_structural_diagrams",
             ]
-          : [
-              "investigate_existing_implementation",
-              "generate_additional_questions",
-            ];
+          : reqType === "raaml_fta"
+            ? ["investigate_existing_implementation", "generate_raaml_fta"]
+            : reqType === "raaml_fmea"
+              ? ["investigate_existing_implementation", "generate_raaml_fmea"]
+              : [
+                  "investigate_existing_implementation",
+                  "generate_additional_questions",
+                ];
 
     const ts = isoNow(nowIso);
     const entry = {
@@ -1132,6 +1277,24 @@
     return createExpansionRequest(
       model,
       Object.assign({}, opts, { type: "drill_down_code" }),
+      author,
+      nowIso
+    );
+  }
+
+  function createRaamlFtaRequest(model, opts, author, nowIso) {
+    return createExpansionRequest(
+      model,
+      Object.assign({}, opts, { type: "raaml_fta" }),
+      author,
+      nowIso
+    );
+  }
+
+  function createRaamlFmeaRequest(model, opts, author, nowIso) {
+    return createExpansionRequest(
+      model,
+      Object.assign({}, opts, { type: "raaml_fmea" }),
       author,
       nowIso
     );
@@ -1571,6 +1734,7 @@
         model.review.integrity.content_sha256) ||
       computeContentSha256(model);
 
+    let hasRaamlExpansion = false;
     const pendingEntries = pending.map((p) => {
       const reqBody = p.request || {};
       const entry = {
@@ -1589,6 +1753,26 @@
           reqBody.drill_down_mode !== null) {
         entry.drill_down_mode = reqBody.drill_down_mode;
       }
+      if (reqBody.raaml_request !== undefined &&
+          reqBody.raaml_request !== null) {
+        entry.raaml_request = deepClone(reqBody.raaml_request);
+      }
+      if (p.type === "raaml_fta" || p.type === "raaml_fmea") {
+        hasRaamlExpansion = true;
+        const isFta = p.type === "raaml_fta";
+        entry.raaml_format = isFta ? "fta-1.0" : "fmea-1.0";
+        const rReq =
+          reqBody.raaml_request && typeof reqBody.raaml_request === "object"
+            ? reqBody.raaml_request
+            : {};
+        const subdir =
+          typeof rReq.subdir === "string" && rReq.subdir.trim()
+            ? rReq.subdir.trim()
+            : null;
+        const defSub = isFta ? "fta/<topic>" : "fmea/<topic>";
+        entry.raaml_target_dir =
+          RAAML_YAML_DIR + "/" + (subdir || defSub);
+      }
       if (Array.isArray(reqBody.required_coverage) &&
           reqBody.required_coverage.length > 0) {
         entry.required_coverage = reqBody.required_coverage.slice();
@@ -1599,6 +1783,43 @@
       }
       return entry;
     });
+
+    const instructions = [
+      "Validate " + targetYamlPath + " with scripts/validate_review.py.",
+      "Examine every entry in pending_expansions against the target " +
+        "repository in read-only mode without relying on chat history.",
+      "Keep every existing decision ID and human_decision intact; " +
+        "supersede an ID with superseded_by only if its underlying " +
+        "meaning changes materially.",
+      "For drill_down_code requests, add code_walkthroughs (AIR-CW-*) " +
+        "linked via expansion_request_id with the requested " +
+        "drill_down_mode.",
+    ];
+    if (hasRaamlExpansion) {
+      instructions.push(
+        "For raaml_fta and raaml_fmea requests, use the raaml skill (based " +
+          "on OMG RAAML 1.1) to write closed fta-1.0 and fmea-1.0 YAML files " +
+          "in clear directories in docs/70-validation/raaml/ (for example " +
+          "fta/<event>/ or fmea/<component>/) and ensure " +
+          "docs/70-validation/raaml/index.md exists.",
+        "Validate every RAAML YAML file and any TransferIn or TransferOut " +
+          "subtrees with raaml validate or tools/air/raaml_integration.py " +
+          "validate --repo <target> without adding custom keys to the " +
+          "closed RAAML YAML.",
+        "Record each analysis in raaml_analyses[] (AIR-RAAML-*) with " +
+          "add_raaml_analyses linked via expansion_request_id, attach " +
+          "diagram traceability in element_links[], and run evolve_review.py " +
+          "regenerate with --repo <target>."
+      );
+    }
+    instructions.push(
+      "Regenerate to v" +
+        nextVer +
+        " with tools/air/evolve_review.py regenerate to record the " +
+        "change_report and validate transitions with --previous.",
+      "Regenerate the disposable offline HTML app in build/air/ with " +
+        "tools/air/generate_app.py for continued human review."
+    );
 
     return {
       handover_type: "air_review_evolution",
@@ -1617,28 +1838,14 @@
       target_yaml_path: targetYamlPath,
       pending_expansion_ids: pending.map((p) => p.id),
       pending_expansions: pendingEntries,
-      regeneration_instructions: [
-        "Validate " + targetYamlPath + " with scripts/validate_review.py.",
-        "Examine every entry in pending_expansions against the target " +
-          "repository in read-only mode without relying on chat history.",
-        "Keep every existing decision ID and human_decision intact; " +
-          "supersede an ID with superseded_by only if its underlying " +
-          "meaning changes materially.",
-        "For drill_down_code requests, add code_walkthroughs (AIR-CW-*) " +
-          "linked via expansion_request_id with the requested " +
-          "drill_down_mode.",
-        "Regenerate to v" +
-          nextVer +
-          " with tools/air/evolve_review.py regenerate to record the " +
-          "change_report and validate transitions with --previous.",
-        "Regenerate the disposable offline HTML app in build/air/ with " +
-          "tools/air/generate_app.py for continued human review.",
-      ],
+      regeneration_instructions: instructions,
     };
   }
 
   return {
     DEFAULT_YAML_DIR: DEFAULT_YAML_DIR,
+    RAAML_YAML_DIR: RAAML_YAML_DIR,
+    RAAML_FAILURE_MODES: RAAML_FAILURE_MODES,
     DOMAIN_CATEGORIES: DOMAIN_CATEGORIES,
     CATEGORY_LABELS: CATEGORY_LABELS,
     getDomainCategory: getDomainCategory,
@@ -1660,6 +1867,8 @@
     updateKnowledgeCheckResponse: updateKnowledgeCheckResponse,
     createExpansionRequest: createExpansionRequest,
     createDrillDownRequest: createDrillDownRequest,
+    createRaamlFtaRequest: createRaamlFtaRequest,
+    createRaamlFmeaRequest: createRaamlFmeaRequest,
     freezeReview: freezeReview,
     unfreezeReview: unfreezeReview,
     computeImpactWarnings: computeImpactWarnings,

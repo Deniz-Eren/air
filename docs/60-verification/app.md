@@ -100,3 +100,22 @@ transfer errors. It also verifies offline HTML and SVG parts, standalone output
 in `build/air/raaml/`, HTML-safe element links, XSS safety, non-nested anchors,
 and broken target rejection.
 ```
+
+```{ver} Verify RAAML expansion controls and inputs in the HTML application
+---
+id: VER_APP_0008
+status: active
+tags: integration
+verifies: SYS_APP_0001, SWR_APP_0001, SWR_APP_0003, SWR_APP_0004
+---
+
+`RaamlExpansionStateTests` and `RaamlExpansionAppUiTests` in
+`tests/app/test_raaml_expansions_app.py` run `assets/templates/app/state.js` and
+`assets/templates/app/app.js` in Node.js for {need}`SYS_APP_0001`,
+{need}`SWR_APP_0001`, {need}`SWR_APP_0003`, and {need}`SWR_APP_0004`. They test
+that initial reviews keep no default FTA or FMEA work. They test `raaml_fta` and
+`raaml_fmea` controls on decision cards, evidence items, and the Expansion and
+Freeze view. They also test that controls fill selected targets automatically,
+show all seven failure mode classes of RAAML, lock edits during freeze, and
+export valid `AIR-EXP-*` YAML for `docs/70-validation/air/`.
+```

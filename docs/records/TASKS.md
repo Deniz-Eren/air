@@ -21,29 +21,6 @@ normative model through `:traces:`.
 :columns: id; title; status; traces as "Traces to"; traces_back as "Traced by"
 ```
 
-### TSK_0023 — Add RAAML expansion controls and inputs to the HTML application
-
-```{task} Add RAAML expansion controls and inputs to the HTML application
----
-id: TSK_0023
-status: open
-traces: >-
-  SYS_APP_0001, SWR_APP_0001, SWR_APP_0003, SWR_APP_0004
----
-
-Keep initial reviews architectural with no default FTA or FMEA work. Extend
-`assets/templates/app/` to give on-demand `raaml_fta` and `raaml_fmea`
-selections in the Expansion and Freeze view. Add direct controls on decision
-cards for unwanted events and on component evidence items for failure analysis.
-
-Add input panels for `raaml_fta` (unwanted top event, directory name, controls
-to examine, and target components). Add input panels for `raaml_fmea` (target
-component, failure mode types from the seven RAAML classes, directory name, and
-RPN scale). Fill the clicked domain, decision ID, and code target automatically.
-Obey freeze edit locks, export correct `AIR-EXP-*` entries to
-`docs/70-validation/air/`, and add automated tests in `tests/app/`.
-```
-
 ### TSK_0024 — Add the RAAML Analyses section to the HTML application
 
 ```{task} Add the RAAML Analyses section to the HTML application

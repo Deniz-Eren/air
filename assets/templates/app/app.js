@@ -732,6 +732,7 @@
   }
 
   function renderEvidenceItem(ev, ctx) {
+    const frozen = AirState.isFrozen(ui.model);
     const payload = encodeURIComponent(
       JSON.stringify({
         path: ev.path,
@@ -764,12 +765,19 @@
       "<div>" +
       esc(ev.summary) +
       "</div></div>" +
+      '<div class="inline-list">' +
       '<button class="btn btn-small btn-secondary" ' +
       'data-drilldown-ev="' +
       payload +
       '" type="button"' +
-      (AirState.isFrozen(ui.model) ? " disabled" : "") +
-      ">Drill Down Code</button></div>"
+      (frozen ? " disabled" : "") +
+      ">Drill Down Code</button>" +
+      '<button class="btn btn-small btn-secondary" ' +
+      'data-raaml-fmea-ev="' +
+      payload +
+      '" type="button"' +
+      (frozen ? " disabled" : "") +
+      ">Request FMEA</button></div></div>"
     );
   }
 
@@ -1041,6 +1049,23 @@
     const catPill = categoryPillClass(domCat);
     const scope = AirState.getDecisionScope(dec);
 
+    const primaryEv =
+      Array.isArray(dec.evidence) && dec.evidence.length > 0
+        ? dec.evidence[0]
+        : null;
+    const ftaDecPayload = encodeURIComponent(
+      JSON.stringify({
+        domain: dec.domain,
+        section: dec.section,
+        question_id: dec.id,
+        decision_title: dec.title,
+        path: primaryEv ? primaryEv.path : "",
+        symbol: primaryEv ? primaryEv.symbol || "" : "",
+        component_kind: primaryEv ? primaryEv.component_kind || "" : "",
+        lines: primaryEv ? primaryEv.lines || "" : "",
+      })
+    );
+
     const out = [];
     out.push('<div class="card">');
     out.push(
@@ -1079,6 +1104,12 @@
         '">approval: ' +
         esc(lc.approval_status) +
         "</span>" +
+        '<button class="btn btn-small btn-secondary" ' +
+        'data-raaml-fta-dec="' +
+        ftaDecPayload +
+        '" type="button"' +
+        (frozen ? " disabled" : "") +
+        ">Request RAAML FTA</button>" +
         "</div></div>"
     );
 
@@ -1720,6 +1751,58 @@
     return out.join("");
   }
 
+  function renderRaamlRequestDetails(r) {
+    const rr = r && r.request && r.request.raaml_request;
+    if (!rr || typeof rr !== "object") {
+      return "";
+    }
+    const parts = [];
+    if (rr.unwanted_event) {
+      parts.push(
+        "<p><strong>Unwanted top event:</strong> " +
+          esc(rr.unwanted_event) +
+          "</p>"
+      );
+    }
+    if (rr.component_name) {
+      parts.push(
+        "<p><strong>Target component:</strong> <code>" +
+          esc(rr.component_name) +
+          "</code></p>"
+      );
+    }
+    if (rr.subdir) {
+      parts.push(
+        "<p><strong>RAAML directory:</strong> <code>" +
+          esc(AirState.RAAML_YAML_DIR + "/" + rr.subdir) +
+          "</code></p>"
+      );
+    }
+    if (Array.isArray(rr.controls_to_examine) &&
+        rr.controls_to_examine.length > 0) {
+      parts.push(
+        "<p><strong>Controls to examine:</strong> " +
+          rr.controls_to_examine.map((c) => esc(c)).join(", ") +
+          "</p>"
+      );
+    }
+    if (Array.isArray(rr.failure_modes) && rr.failure_modes.length > 0) {
+      parts.push(
+        '<div class="inline-list">' +
+          rr.failure_modes
+            .map((fm) => '<span class="pill pill-info">' + esc(fm) + "</span>")
+            .join("") +
+          "</div>"
+      );
+    }
+    if (rr.rpn_scale_note) {
+      parts.push(
+        "<p><strong>RPN scale:</strong> " + esc(rr.rpn_scale_note) + "</p>"
+      );
+    }
+    return parts.join("");
+  }
+
   function renderEvolutionView() {
     const evo = ui.model.review_evolution || { expansion_requests: [] };
     const reqs = evo.expansion_requests || [];
@@ -1751,7 +1834,15 @@
         '<button id="btn-open-drilldown" class="btn btn-secondary" ' +
         'type="button"' +
         (frozen ? " disabled" : "") +
-        ">New Code Drill-Down Request</button></div>"
+        ">New Code Drill-Down Request</button>" +
+        '<button id="btn-open-raaml-fta" class="btn btn-secondary" ' +
+        'type="button"' +
+        (frozen ? " disabled" : "") +
+        ">New RAAML FTA Request</button>" +
+        '<button id="btn-open-raaml-fmea" class="btn btn-secondary" ' +
+        'type="button"' +
+        (frozen ? " disabled" : "") +
+        ">New RAAML FMEA Request</button></div>"
     );
 
     if (frozen) {
@@ -1812,6 +1903,7 @@
                 esc(r.request.drill_down_mode) +
                 "</code></p>"
               : "") +
+            renderRaamlRequestDetails(r) +
             (((r.target && r.target.code_targets) || []).length > 0
               ? '<div class="inline-list">' +
                 r.target.code_targets
@@ -1866,6 +1958,8 @@
         '<option value="add_domain">add_domain</option>' +
         '<option value="add_section">add_section</option>' +
         '<option value="add_questions">add_questions</option>' +
+        '<option value="raaml_fta">raaml_fta (on-demand FTA)</option>' +
+        '<option value="raaml_fmea">raaml_fmea (on-demand FMEA)</option>' +
         '<option value="investigate">investigate</option>' +
         '<option value="add_visualisation">add_visualisation</option>' +
         '<option value="revise_question">revise_question</option>' +
@@ -1895,6 +1989,66 @@
         ">" +
         decOpts.join("") +
         "</select></div></div>" +
+        '<div id="exp-raaml-fta-panel" class="raaml-panel" hidden>' +
+        '<h4>RAAML Fault Tree Analysis (<code>fta-1.0</code>, based on ' +
+        "OMG RAAML 1.1)</h4>" +
+        '<div class="grid-two">' +
+        '<div class="form-group"><label for="exp-fta-event">Unwanted Top ' +
+        'Event</label><input id="exp-fta-event" type="text" ' +
+        'placeholder="e.g. Kernel panic during page fault"' +
+        (frozen ? " disabled" : "") +
+        " /></div>" +
+        '<div class="form-group"><label for="exp-fta-subdir">Directory in ' +
+        "<code>docs/70-validation/raaml/</code></label>" +
+        '<input id="exp-fta-subdir" type="text" ' +
+        'placeholder="fta/kernel-panic"' +
+        (frozen ? " disabled" : "") +
+        " /></div></div>" +
+        '<div class="form-group"><label for="exp-fta-controls">Controls to ' +
+        "examine (one per line, optional)</label>" +
+        '<textarea id="exp-fta-controls" placeholder="Guard page barrier"' +
+        (frozen ? " disabled" : "") +
+        "></textarea></div>" +
+        '<div class="form-group"><label>Target Components (optional)</label>' +
+        '<div id="exp-fta-targets">' +
+        makeTargetRowHtml({}, false, frozen) +
+        "</div>" +
+        '<button id="btn-exp-fta-add-target" class="btn btn-small ' +
+        'btn-secondary" type="button"' +
+        (frozen ? " disabled" : "") +
+        ">+ Add Target</button></div></div>" +
+        '<div id="exp-raaml-fmea-panel" class="raaml-panel" hidden>' +
+        '<h4>RAAML Failure Mode &amp; Effects Analysis ' +
+        "(<code>fmea-1.0</code>, based on OMG RAAML 1.1)</h4>" +
+        '<div class="grid-two">' +
+        '<div class="form-group"><label for="exp-fmea-component">Target ' +
+        'Component</label><input id="exp-fmea-component" type="text" ' +
+        'placeholder="e.g. page-allocator"' +
+        (frozen ? " disabled" : "") +
+        " /></div>" +
+        '<div class="form-group"><label for="exp-fmea-subdir">Directory in ' +
+        "<code>docs/70-validation/raaml/</code></label>" +
+        '<input id="exp-fmea-subdir" type="text" ' +
+        'placeholder="fmea/page-allocator"' +
+        (frozen ? " disabled" : "") +
+        " /></div></div>" +
+        '<div class="form-group"><label>Failure Mode Classes ' +
+        "(7 RAAML classes)</label>" +
+        makeFailureModeCheckboxesHtml("exp-fmea-modes", [], frozen) +
+        "</div>" +
+        '<div class="form-group"><label for="exp-fmea-rpn">RPN Scale ' +
+        '(optional)</label><input id="exp-fmea-rpn" type="text" ' +
+        'placeholder="SEV 1-10, DET 1-10, OCC probability"' +
+        (frozen ? " disabled" : "") +
+        " /></div>" +
+        '<div class="form-group"><label>Target Components (optional)</label>' +
+        '<div id="exp-fmea-targets">' +
+        makeTargetRowHtml({}, false, frozen) +
+        "</div>" +
+        '<button id="btn-exp-fmea-add-target" class="btn btn-small ' +
+        'btn-secondary" type="button"' +
+        (frozen ? " disabled" : "") +
+        ">+ Add Target</button></div></div>" +
         '<div class="form-group"><label for="exp-title">Title</label>' +
         '<input id="exp-title" type="text" required ' +
         'placeholder="What is missing or needs correction?"' +
@@ -2055,7 +2209,58 @@
     $("modal-body").innerHTML = "";
   }
 
-  function makeTargetRowHtml(ct) {
+  function makeRaamlSlug(text, fallback) {
+    const clean = String(text || "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "");
+    return clean || fallback || "analysis";
+  }
+
+  function suggestComponentName(pf) {
+    if (pf && pf.component_name) {
+      return String(pf.component_name).trim();
+    }
+    if (pf && pf.symbol) {
+      return String(pf.symbol).trim();
+    }
+    if (pf && pf.path) {
+      const segs = String(pf.path).split("/");
+      const base = segs[segs.length - 1] || "";
+      return base.replace(/\.[^.]+$/, "") || base;
+    }
+    return "";
+  }
+
+  function makeFailureModeCheckboxesHtml(inputName, selectedModes, disabled) {
+    const selSet = new Set(Array.isArray(selectedModes) ? selectedModes : []);
+    const modes = AirState.RAAML_FAILURE_MODES || [];
+    return (
+      '<div class="checkbox-grid">' +
+      modes
+        .map(function (fm) {
+          return (
+            '<label class="checkbox-item">' +
+            '<input type="checkbox" name="' +
+            esc(inputName) +
+            '" value="' +
+            esc(fm) +
+            '"' +
+            (selSet.has(fm) ? " checked" : "") +
+            (disabled ? " disabled" : "") +
+            " /><span>" +
+            esc(fm) +
+            "</span></label>"
+          );
+        })
+        .join("") +
+      "</div>"
+    );
+  }
+
+  function makeTargetRowHtml(ct, requiredPath, disabled) {
+    const reqAttr = requiredPath === false ? "" : " required";
+    const disAttr = disabled ? " disabled" : "";
     const kinds = [
       "",
       "file",
@@ -2080,16 +2285,25 @@
       '<input type="text" class="ct-path" placeholder="src/path/file.py" ' +
       'value="' +
       esc((ct && ct.path) || "") +
-      '" required />' +
+      '"' +
+      reqAttr +
+      disAttr +
+      " />" +
       '<input type="text" class="ct-symbol" placeholder="Symbol (optional)" ' +
       'value="' +
       esc((ct && ct.symbol) || "") +
-      '" />' +
+      '"' +
+      disAttr +
+      " />" +
       '<input type="text" class="ct-lines" placeholder="10-45" ' +
       'value="' +
       esc((ct && ct.lines) || "") +
-      '" />' +
-      '<select class="ct-kind">' +
+      '"' +
+      disAttr +
+      " />" +
+      '<select class="ct-kind"' +
+      disAttr +
+      ">" +
       kinds
         .map(
           (k) =>
@@ -2104,8 +2318,114 @@
         .join("") +
       "</select>" +
       '<button class="btn btn-small btn-secondary ct-remove" ' +
-      'type="button">&times;</button></div>'
+      'type="button"' +
+      disAttr +
+      ">&times;</button></div>"
     );
+  }
+
+  function collectTargetRows(targetsBox) {
+    if (!targetsBox) {
+      return [];
+    }
+    const rows = Array.from(targetsBox.querySelectorAll(".target-row"));
+    return rows.map(function (row) {
+      const pathEl = row.querySelector(".ct-path");
+      const symEl = row.querySelector(".ct-symbol");
+      const linesEl = row.querySelector(".ct-lines");
+      const kindEl = row.querySelector(".ct-kind");
+      return {
+        path: pathEl ? pathEl.value.trim() : "",
+        symbol: symEl ? symEl.value.trim() || null : null,
+        lines: linesEl ? linesEl.value.trim() || null : null,
+        kind: kindEl ? kindEl.value || null : null,
+      };
+    });
+  }
+
+  function wireTargetBox(targetsBox, addBtn, requiredPath) {
+    if (!targetsBox) {
+      return;
+    }
+    function wireRemove() {
+      targetsBox.querySelectorAll(".ct-remove").forEach(function (btn) {
+        btn.onclick = function () {
+          if (targetsBox.children.length > 1) {
+            btn.parentElement.remove();
+          }
+        };
+      });
+    }
+    wireRemove();
+    if (addBtn) {
+      addBtn.onclick = function () {
+        targetsBox.insertAdjacentHTML(
+          "beforeend",
+          makeTargetRowHtml({}, requiredPath, false)
+        );
+        wireRemove();
+      };
+    }
+  }
+
+  function resolveTargetContext(domainVal, questionVal, fallbackSection) {
+    let domId = domainVal || null;
+    let secId = fallbackSection || null;
+    const qId = questionVal || null;
+    if (qId) {
+      const matched = (ui.model.decisions || []).find((d) => d.id === qId);
+      if (matched) {
+        if (!domId) {
+          domId = matched.domain;
+        }
+        if (domId === matched.domain) {
+          secId = matched.section;
+        } else {
+          secId = null;
+        }
+      }
+    }
+    if (!domId) {
+      secId = null;
+    } else if (secId) {
+      const domObj = (ui.model.domains || []).find((d) => d.id === domId);
+      const validSec =
+        domObj &&
+        Array.isArray(domObj.sections) &&
+        domObj.sections.some((s) => s.id === secId);
+      if (!validSec) {
+        secId = null;
+      }
+    }
+    return { domain: domId, section: secId, question_id: qId };
+  }
+
+  function buildDomainAndDecisionOptions(selectedDomain, selectedDecision) {
+    const domOpts = ['<option value="">(optional)</option>'].concat(
+      (ui.model.domains || []).map(
+        (d) =>
+          '<option value="' +
+          esc(d.id) +
+          '"' +
+          (selectedDomain === d.id ? " selected" : "") +
+          ">" +
+          esc(d.id + " — " + d.title) +
+          "</option>"
+      )
+    );
+    const decOpts = ['<option value="">(optional)</option>'].concat(
+      (ui.model.decisions || []).map(
+        (d) =>
+          '<option value="' +
+          esc(d.id) +
+          '"' +
+          (selectedDecision === d.id ? " selected" : "") +
+          ">" +
+          esc(d.id + " — " + d.title) +
+          "</option>"
+      )
+    );
+    return { domOpts: domOpts.join(""), decOpts: decOpts.join("") };
   }
 
   function openDrillDownModal(prefill) {
@@ -2210,6 +2530,292 @@
         saveToLocalStorage();
         closeModal();
         showToast("Recorded drill-down request " + entry.id);
+        renderAll();
+      } catch (err) {
+        showToast(err.message);
+      }
+    };
+  }
+
+  function openRaamlFtaModal(prefill) {
+    if (AirState.isFrozen(ui.model)) {
+      showToast("Review is frozen. Unfreeze first to add RAAML FTA requests.");
+      return;
+    }
+    const pf = prefill || {};
+    const initTarget = pf.path
+      ? {
+          path: pf.path,
+          symbol: pf.symbol || "",
+          lines: pf.lines || "",
+          kind: pf.component_kind || (pf.symbol ? "function" : "file"),
+        }
+      : { path: "", symbol: "", lines: "", kind: "" };
+    const defaultEvent = pf.unwanted_event || "";
+    const slugSeed =
+      pf.unwanted_event || pf.decision_title || pf.question_id || "";
+    const defaultSubdir = pf.subdir
+      ? pf.subdir
+      : slugSeed
+        ? "fta/" + makeRaamlSlug(slugSeed, "event")
+        : "";
+    const defaultTitle = pf.title
+      ? pf.title
+      : pf.question_id
+        ? "RAAML FTA for " + pf.question_id + " unwanted event"
+        : "";
+    const selOpts = buildDomainAndDecisionOptions(
+      pf.domain || "",
+      pf.question_id || ""
+    );
+
+    const body =
+      '<form id="raaml-fta-form">' +
+      '<p class="muted">Records an on-demand <code>AIR-EXP-*</code> ' +
+      "(<code>type: raaml_fta</code>) request for closed " +
+      "<code>fta-1.0</code> YAML in <code>docs/70-validation/raaml/</code> " +
+      "(based on OMG RAAML 1.1).</p>" +
+      '<div class="grid-two">' +
+      '<div class="form-group"><label for="fta-domain">Target Domain' +
+      '</label><select id="fta-domain">' +
+      selOpts.domOpts +
+      "</select></div>" +
+      '<div class="form-group"><label for="fta-question">Target Decision' +
+      '</label><select id="fta-question">' +
+      selOpts.decOpts +
+      "</select></div></div>" +
+      '<div class="grid-two">' +
+      '<div class="form-group"><label for="fta-event">Unwanted Top Event' +
+      '</label><input id="fta-event" type="text" required value="' +
+      esc(defaultEvent) +
+      '" placeholder="e.g. Kernel panic during page fault" /></div>' +
+      '<div class="form-group"><label for="fta-subdir">Directory in ' +
+      "<code>docs/70-validation/raaml/</code></label>" +
+      '<input id="fta-subdir" type="text" value="' +
+      esc(defaultSubdir) +
+      '" placeholder="fta/kernel-panic" /></div></div>' +
+      '<div class="form-group"><label for="fta-controls">Controls to ' +
+      "Examine (one per line, optional)</label>" +
+      '<textarea id="fta-controls" placeholder="Guard page barrier">' +
+      "</textarea></div>" +
+      '<div class="form-group"><label>Target Components (optional)</label>' +
+      '<div id="fta-targets">' +
+      makeTargetRowHtml(initTarget, false, false) +
+      "</div>" +
+      '<button id="btn-fta-add-target" class="btn btn-small btn-secondary" ' +
+      'type="button">+ Add Target</button></div>' +
+      '<div class="grid-two">' +
+      '<div class="form-group"><label for="fta-title">Request Title</label>' +
+      '<input id="fta-title" type="text" required value="' +
+      esc(defaultTitle) +
+      '" placeholder="Fault Tree Analysis for unwanted event" /></div>' +
+      '<div class="form-group"><label for="fta-priority">Priority</label>' +
+      '<select id="fta-priority">' +
+      '<option value="high">high</option>' +
+      '<option value="medium">medium</option>' +
+      '<option value="critical">critical</option>' +
+      '<option value="low">low</option>' +
+      "</select></div></div>" +
+      '<div class="form-group"><label for="fta-desc">Description</label>' +
+      '<textarea id="fta-desc" required placeholder="Describe fault paths, ' +
+      'barriers, or INHIBIT gates to examine..."></textarea></div>' +
+      '<button class="btn btn-primary" type="submit">' +
+      "Record AIR-EXP RAAML FTA</button></form>";
+
+    openModal("Request On-Demand RAAML FTA", body);
+
+    if (pf.domain) {
+      $("fta-domain").value = pf.domain;
+    }
+    if (pf.question_id) {
+      $("fta-question").value = pf.question_id;
+    }
+
+    const targetsBox = $("fta-targets");
+    wireTargetBox(targetsBox, $("btn-fta-add-target"), false);
+
+    $("raaml-fta-form").onsubmit = function (ev) {
+      ev.preventDefault();
+      const ftaDom = $("fta-domain").value;
+      const ftaFallbackSec =
+        !pf.domain || ftaDom === pf.domain ? pf.section || null : null;
+      const ctx = resolveTargetContext(
+        ftaDom,
+        $("fta-question").value,
+        ftaFallbackSec
+      );
+      const controls = $("fta-controls")
+        .value.split("\n")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      try {
+        const entry = AirState.createRaamlFtaRequest(
+          ui.model,
+          {
+            domain: ctx.domain,
+            section: ctx.section,
+            question_id: ctx.question_id,
+            code_targets: collectTargetRows(targetsBox),
+            priority: $("fta-priority").value,
+            title: $("fta-title").value,
+            description: $("fta-desc").value,
+            raaml_request: {
+              unwanted_event: $("fta-event").value,
+              subdir: $("fta-subdir").value || null,
+              controls_to_examine: controls,
+            },
+          },
+          ui.reviewer
+        );
+        saveToLocalStorage();
+        closeModal();
+        showToast("Recorded RAAML FTA request " + entry.id);
+        renderAll();
+      } catch (err) {
+        showToast(err.message);
+      }
+    };
+  }
+
+  function openRaamlFmeaModal(prefill) {
+    if (AirState.isFrozen(ui.model)) {
+      showToast(
+        "Review is frozen. Unfreeze first to add RAAML FMEA requests."
+      );
+      return;
+    }
+    const pf = prefill || {};
+    const initTarget = pf.path
+      ? {
+          path: pf.path,
+          symbol: pf.symbol || "",
+          lines: pf.lines || "",
+          kind: pf.component_kind || (pf.symbol ? "function" : "file"),
+        }
+      : { path: "", symbol: "", lines: "", kind: "" };
+    const compName = suggestComponentName(pf);
+    const defaultSubdir = pf.subdir
+      ? pf.subdir
+      : compName
+        ? "fmea/" + makeRaamlSlug(compName, "component")
+        : "";
+    const defaultTitle = pf.title
+      ? pf.title
+      : compName
+        ? "RAAML FMEA for " + compName
+        : "";
+    const selOpts = buildDomainAndDecisionOptions(
+      pf.domain || "",
+      pf.question_id || ""
+    );
+
+    const body =
+      '<form id="raaml-fmea-form">' +
+      '<p class="muted">Records an on-demand <code>AIR-EXP-*</code> ' +
+      "(<code>type: raaml_fmea</code>) request for closed " +
+      "<code>fmea-1.0</code> YAML in <code>docs/70-validation/raaml/</code> " +
+      "(based on OMG RAAML 1.1).</p>" +
+      '<div class="grid-two">' +
+      '<div class="form-group"><label for="fmea-domain">Target Domain' +
+      '</label><select id="fmea-domain">' +
+      selOpts.domOpts +
+      "</select></div>" +
+      '<div class="form-group"><label for="fmea-question">Target Decision' +
+      '</label><select id="fmea-question">' +
+      selOpts.decOpts +
+      "</select></div></div>" +
+      '<div class="grid-two">' +
+      '<div class="form-group"><label for="fmea-component">Target Component' +
+      '</label><input id="fmea-component" type="text" required value="' +
+      esc(compName) +
+      '" placeholder="e.g. page-allocator" /></div>' +
+      '<div class="form-group"><label for="fmea-subdir">Directory in ' +
+      "<code>docs/70-validation/raaml/</code></label>" +
+      '<input id="fmea-subdir" type="text" value="' +
+      esc(defaultSubdir) +
+      '" placeholder="fmea/page-allocator" /></div></div>' +
+      '<div class="form-group"><label>Failure Mode Types ' +
+      "(7 RAAML classes)</label>" +
+      makeFailureModeCheckboxesHtml("fmea-modes", pf.failure_modes, false) +
+      "</div>" +
+      '<div class="form-group"><label for="fmea-rpn">RPN Scale ' +
+      '(optional)</label><input id="fmea-rpn" type="text" value="' +
+      esc(pf.rpn_scale_note || "") +
+      '" placeholder="SEV 1-10, DET 1-10, OCC probability" /></div>' +
+      '<div class="form-group"><label>Target Components (optional)</label>' +
+      '<div id="fmea-targets">' +
+      makeTargetRowHtml(initTarget, false, false) +
+      "</div>" +
+      '<button id="btn-fmea-add-target" class="btn btn-small btn-secondary" ' +
+      'type="button">+ Add Target</button></div>' +
+      '<div class="grid-two">' +
+      '<div class="form-group"><label for="fmea-title">Request Title</label>' +
+      '<input id="fmea-title" type="text" required value="' +
+      esc(defaultTitle) +
+      '" placeholder="FMEA for component failure modes" /></div>' +
+      '<div class="form-group"><label for="fmea-priority">Priority</label>' +
+      '<select id="fmea-priority">' +
+      '<option value="high">high</option>' +
+      '<option value="medium">medium</option>' +
+      '<option value="critical">critical</option>' +
+      '<option value="low">low</option>' +
+      "</select></div></div>" +
+      '<div class="form-group"><label for="fmea-desc">Description</label>' +
+      '<textarea id="fmea-desc" required placeholder="Describe failure ' +
+      'modes, causes, effects, and detection controls..."></textarea></div>' +
+      '<button class="btn btn-primary" type="submit">' +
+      "Record AIR-EXP RAAML FMEA</button></form>";
+
+    openModal("Request On-Demand RAAML FMEA", body);
+
+    if (pf.domain) {
+      $("fmea-domain").value = pf.domain;
+    }
+    if (pf.question_id) {
+      $("fmea-question").value = pf.question_id;
+    }
+
+    const targetsBox = $("fmea-targets");
+    wireTargetBox(targetsBox, $("btn-fmea-add-target"), false);
+
+    $("raaml-fmea-form").onsubmit = function (ev) {
+      ev.preventDefault();
+      const fmeaDom = $("fmea-domain").value;
+      const fmeaFallbackSec =
+        !pf.domain || fmeaDom === pf.domain ? pf.section || null : null;
+      const ctx = resolveTargetContext(
+        fmeaDom,
+        $("fmea-question").value,
+        fmeaFallbackSec
+      );
+      const checkedModes = Array.from(
+        $("raaml-fmea-form").querySelectorAll('input[name="fmea-modes"]')
+      )
+        .filter((cb) => cb.checked)
+        .map((cb) => cb.value);
+      try {
+        const entry = AirState.createRaamlFmeaRequest(
+          ui.model,
+          {
+            domain: ctx.domain,
+            section: ctx.section,
+            question_id: ctx.question_id,
+            code_targets: collectTargetRows(targetsBox),
+            priority: $("fmea-priority").value,
+            title: $("fmea-title").value,
+            description: $("fmea-desc").value,
+            raaml_request: {
+              component_name: $("fmea-component").value,
+              subdir: $("fmea-subdir").value || null,
+              failure_modes: checkedModes,
+              rpn_scale_note: $("fmea-rpn").value || null,
+            },
+          },
+          ui.reviewer
+        );
+        saveToLocalStorage();
+        closeModal();
+        showToast("Recorded RAAML FMEA request " + entry.id);
         renderAll();
       } catch (err) {
         showToast(err.message);
@@ -2356,6 +2962,20 @@
       btn.addEventListener("click", function () {
         const data = JSON.parse(decodeURIComponent(btn.dataset.drilldownEv));
         openDrillDownModal(data);
+      });
+    });
+
+    main.querySelectorAll("[data-raaml-fta-dec]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        const data = JSON.parse(decodeURIComponent(btn.dataset.raamlFtaDec));
+        openRaamlFtaModal(data);
+      });
+    });
+
+    main.querySelectorAll("[data-raaml-fmea-ev]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        const data = JSON.parse(decodeURIComponent(btn.dataset.raamlFmeaEv));
+        openRaamlFmeaModal(data);
       });
     });
 
@@ -2614,6 +3234,20 @@
       });
     }
 
+    const openFtaBtn = $("btn-open-raaml-fta");
+    if (openFtaBtn) {
+      openFtaBtn.addEventListener("click", function () {
+        openRaamlFtaModal({});
+      });
+    }
+
+    const openFmeaBtn = $("btn-open-raaml-fmea");
+    if (openFmeaBtn) {
+      openFmeaBtn.addEventListener("click", function () {
+        openRaamlFmeaModal({});
+      });
+    }
+
     const freezeBtn = $("btn-freeze");
     if (freezeBtn) {
       freezeBtn.addEventListener("click", function () {
@@ -2674,27 +3308,106 @@
 
     const expForm = $("expansion-form");
     if (expForm) {
+      const expTypeEl = $("exp-type");
+      const ftaPanel = $("exp-raaml-fta-panel");
+      const fmeaPanel = $("exp-raaml-fmea-panel");
+      const ftaEventEl = $("exp-fta-event");
+      const fmeaCompEl = $("exp-fmea-component");
+      const kindEl = $("exp-kind");
+
+      wireTargetBox(
+        $("exp-fta-targets"),
+        $("btn-exp-fta-add-target"),
+        false
+      );
+      wireTargetBox(
+        $("exp-fmea-targets"),
+        $("btn-exp-fmea-add-target"),
+        false
+      );
+
+      const syncRaamlPanels = function () {
+        if (!expTypeEl) {
+          return;
+        }
+        const curType = expTypeEl.value;
+        const isFta = curType === "raaml_fta";
+        const isFmea = curType === "raaml_fmea";
+        if (ftaPanel) {
+          ftaPanel.hidden = !isFta;
+        }
+        if (fmeaPanel) {
+          fmeaPanel.hidden = !isFmea;
+        }
+        if (ftaEventEl) {
+          ftaEventEl.required = isFta;
+        }
+        if (fmeaCompEl) {
+          fmeaCompEl.required = isFmea;
+        }
+        if ((isFta || isFmea) && kindEl) {
+          kindEl.value = "investigation";
+        }
+      };
+
+      if (expTypeEl) {
+        expTypeEl.addEventListener("change", syncRaamlPanels);
+        syncRaamlPanels();
+      }
+
       expForm.addEventListener("submit", function (ev) {
         ev.preventDefault();
         try {
           const domEl = $("exp-domain");
           const qEl = $("exp-question");
           const covEl = $("exp-coverage");
-          const kindEl = $("exp-kind");
           const outEl = $("exp-outputs");
+          const reqType = $("exp-type").value;
+          const ctx = resolveTargetContext(
+            domEl && domEl.value ? domEl.value : "",
+            qEl && qEl.value ? qEl.value : "",
+            null
+          );
+          const payload = {
+            type: reqType,
+            kind: kindEl ? kindEl.value : undefined,
+            priority: $("exp-priority").value,
+            domain: ctx.domain,
+            section: ctx.section,
+            question_id: ctx.question_id,
+            title: $("exp-title").value,
+            description: $("exp-desc").value,
+            required_coverage: covEl ? covEl.value.split("\n") : [],
+            expected_outputs: outEl ? outEl.value.split("\n") : [],
+          };
+          if (reqType === "raaml_fta") {
+            const ctrlEl = $("exp-fta-controls");
+            const subEl = $("exp-fta-subdir");
+            payload.code_targets = collectTargetRows($("exp-fta-targets"));
+            payload.raaml_request = {
+              unwanted_event: ftaEventEl ? ftaEventEl.value : "",
+              subdir: subEl && subEl.value ? subEl.value : null,
+              controls_to_examine: ctrlEl ? ctrlEl.value.split("\n") : [],
+            };
+          } else if (reqType === "raaml_fmea") {
+            const subEl = $("exp-fmea-subdir");
+            const rpnEl = $("exp-fmea-rpn");
+            const checkedModes = Array.from(
+              expForm.querySelectorAll('input[name="exp-fmea-modes"]')
+            )
+              .filter((cb) => cb.checked)
+              .map((cb) => cb.value);
+            payload.code_targets = collectTargetRows($("exp-fmea-targets"));
+            payload.raaml_request = {
+              component_name: fmeaCompEl ? fmeaCompEl.value : "",
+              subdir: subEl && subEl.value ? subEl.value : null,
+              failure_modes: checkedModes,
+              rpn_scale_note: rpnEl && rpnEl.value ? rpnEl.value : null,
+            };
+          }
           const entry = AirState.createExpansionRequest(
             ui.model,
-            {
-              type: $("exp-type").value,
-              kind: kindEl ? kindEl.value : undefined,
-              priority: $("exp-priority").value,
-              domain: domEl && domEl.value ? domEl.value : null,
-              question_id: qEl && qEl.value ? qEl.value : null,
-              title: $("exp-title").value,
-              description: $("exp-desc").value,
-              required_coverage: covEl ? covEl.value.split("\n") : [],
-              expected_outputs: outEl ? outEl.value.split("\n") : [],
-            },
+            payload,
             ui.reviewer
           );
           saveToLocalStorage();

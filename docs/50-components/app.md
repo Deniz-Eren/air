@@ -9,7 +9,7 @@ id: COMP_APP_0001
 status: active
 refines: ARC_APP_0001, ICD_APP_0001
 satisfies: SWR_APP_0001, SWR_APP_0002, SWR_APP_0003, SWR_APP_0004, SWR_APP_0005
-traces: ADR_0005, ADR_0007, ADR_0008, ADR_0009, ADR_0010
+traces: ADR_0005, ADR_0007, ADR_0008, ADR_0009, ADR_0010, ADR_0012
 ---
 
 `tools/air/generate_app.py` and `assets/templates/app/` satisfy
@@ -25,8 +25,11 @@ The client application draws Mermaid diagrams offline, preselects the current
 implementation separately from recommendations, and segregates
 `project_content`, `project_integration`, and `project_scaffolding`. It shows
 feedback notices for read-only system skills and supports multi-reviewer
-approvals, comments, and freeze edit locks. It also supports `AIR-EXP-*`
-drill-down requests, offline `code_walkthroughs`, and YAML outputs into
+approvals, comments, and freeze edit locks. It supports `AIR-EXP-*` drill-down
+requests and offline `code_walkthroughs`. It also gives on-demand `raaml_fta`
+and `raaml_fmea` controls with input panels on decision cards, evidence items,
+and the Expansion and Freeze view. It fills the selected domain, decision ID,
+and code target automatically and exports valid YAML into
 `docs/70-validation/air/`.
 ```
 

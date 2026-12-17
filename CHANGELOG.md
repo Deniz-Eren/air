@@ -21,6 +21,16 @@ Changelog](https://keepachangelog.com).
 
 ### Added
 
+- Added on-demand `raaml_fta` and `raaml_fmea` expansion controls and input
+  panels in `assets/templates/app/state.js`, `assets/templates/app/app.js`, and
+  `assets/templates/app/styles.css` (`COMP_APP_0001`, `VER_APP_0008`). Initial
+  reviews stay architectural with no default FTA or FMEA work. Added direct
+  controls on decision cards (`Request RAAML FTA`) and evidence items (`Request
+  FMEA`). Added Expansion and Freeze selections and view panels with all seven
+  failure mode classes of RAAML. Filled the selected domain, decision ID, and
+  code target automatically, locked edits during freeze, exported valid
+  `AIR-EXP-*` YAML for `docs/70-validation/air/`, and added tests in
+  `tests/app/test_raaml_expansions_app.py`.
 - Added `tools/air/raaml_integration.py` (`SWR_APP_0006`, `COMP_APP_0002`,
   `VER_APP_0007`) to connect `air` to the `raaml` skill through Python import or
   CLI with no absolute paths below `$HOME`. Validated closed `fta-1.0` and
