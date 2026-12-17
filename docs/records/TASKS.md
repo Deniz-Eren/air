@@ -21,33 +21,6 @@ normative model through `:traces:`.
 :columns: id; title; status; traces as "Traces to"; traces_back as "Traced by"
 ```
 
-### TSK_0021 — Build the RAAML validation, HTML generation, and link module
-
-```{task} Build the RAAML validation, HTML generation, and link module
----
-id: TSK_0021
-status: open
-traces: >-
-  SYS_APP_0001, SWR_APP_0002, SYS_SCHEMA_0001, SWR_SCHEMA_0001
----
-
-Add `tools/air/raaml_integration.py` to connect `air` to the `raaml` skill. Use
-Python import or the `raaml` CLI with no absolute paths below `$HOME`. Validate
-closed `fta-1.0` and `fmea-1.0` YAML files in
-`<target>/docs/70-validation/raaml/`, with `TransferIn` and `TransferOut`
-subtrees. Keep RAAML YAML files closed with no added fields. When
-`--ensure-validation-dir` is set, make `<target>/docs/70-validation/raaml/` and
-its `index.md` file.
-
-Generate offline layered HTML and SVG diagram parts (with symbols, legends, and
-metadata) from validated FTA and FMEA YAML files. Also write standalone HTML
-files into `<target>/build/air/raaml/`. Put HTML-safe links in diagram element
-text (titles, descriptions, and transfer names) from `element_links[]`. Connect
-those links to components, source symbols, AIR decisions, code walkthroughs, and
-connected RAAML analyses. Add unit tests for validation, HTML output, link
-safety, broken targets, and errors when `raaml` is not installed.
-```
-
 ### TSK_0022 — Add RAAML handover and regeneration, and merge reviewer YAML
 
 ```{task} Add RAAML handover and regeneration, and merge reviewer YAML

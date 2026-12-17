@@ -29,3 +29,27 @@ approvals, comments, and freeze edit locks. It also supports `AIR-EXP-*`
 drill-down requests, offline `code_walkthroughs`, and YAML outputs into
 `docs/70-validation/air/`.
 ```
+
+```{comp} RAAML validation, HTML generation, and element link module
+---
+id: COMP_APP_0002
+status: active
+refines: ARC_APP_0001, ICD_APP_0001
+satisfies: SWR_APP_0002, SWR_APP_0006
+traces: ADR_0005, ADR_0012
+---
+
+`tools/air/raaml_integration.py` connects `air` to the `raaml` skill through
+Python import or the `raaml` CLI with no absolute paths below `$HOME` for
+{need}`ARC_APP_0001`. It validates closed `fta-1.0` and `fmea-1.0` YAML files
+(with `TransferIn` and `TransferOut` subtrees) in
+`<target>/docs/70-validation/raaml/` without edits to RAAML YAML. When
+`--ensure-validation-dir` is set, it makes `<target>/docs/70-validation/raaml/`
+and copies `assets/templates/validation-raaml-index.md`.
+
+It generates scoped, offline HTML and SVG diagram parts (with symbols, legends,
+and repository-relative source metadata) and writes standalone HTML files into
+`<target>/build/air/raaml/`. It puts HTML-safe links from `element_links[]` in
+diagram titles, descriptions, and transfer names, and rejects broken element,
+decision, walkthrough, RAAML, or component targets.
+```

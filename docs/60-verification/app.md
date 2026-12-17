@@ -83,3 +83,20 @@ tests kept `FileSystemFileHandle` output (`Save`, `Ctrl+S`,
 banner display for {need}`SWR_APP_0001`, {need}`SWR_APP_0003`,
 {need}`SWR_APP_0004`, and {need}`SWR_APP_0005`.
 ```
+
+```{ver} Verify RAAML validation, offline HTML generation, and element links
+:id: VER_APP_0007
+:status: active
+:tags: unit
+:verifies: SWR_APP_0006
+
+`RaamlIntegrationTests` in `tests/app/test_raaml_integration.py` verifies
+`tools/air/raaml_integration.py` for {need}`SWR_APP_0006`. It verifies backend
+discovery (Python import, `RAAML_SKILL`, `RAAML_BIN`, and errors when `raaml` is
+not installed) with no absolute paths below `$HOME`. It verifies
+`docs/70-validation/raaml/` directory creation, symbolic link guards, closed
+`fta-1.0` and `fmea-1.0` validation with `TransferIn` subtrees, and cyclic
+transfer errors. It also verifies offline HTML and SVG parts, standalone output
+in `build/air/raaml/`, HTML-safe element links, XSS safety, non-nested anchors,
+and broken target rejection.
+```

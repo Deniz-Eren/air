@@ -20,6 +20,30 @@ Keep entries newest first without changes to their initial IDs or links.
 :columns: id; title; status; traces as "Traces to"; traces_back as "Traced by"
 ```
 
+### TSK_0021 — Build the RAAML validation, HTML generation, and link module
+
+```{task} Build the RAAML validation, HTML generation, and link module
+---
+id: TSK_0021
+status: done
+traces: >-
+  SYS_APP_0001, SWR_APP_0002, SYS_SCHEMA_0001, SWR_SCHEMA_0001
+---
+
+Completed 2026-12-17. Added `tools/air/raaml_integration.py` (`COMP_APP_0002`)
+to connect `air` to the `raaml` skill through Python import or the `raaml` CLI
+without absolute paths below `$HOME`. Validated closed `fta-1.0` and `fmea-1.0`
+YAML files (with `TransferIn` and `TransferOut` subtrees) in
+`<target>/docs/70-validation/raaml/` and added `--ensure-validation-dir` to make
+`docs/70-validation/raaml/index.md`.
+
+Generated scoped, offline HTML and SVG diagram parts and standalone HTML files
+in `<target>/build/air/raaml/` with HTML-safe element links from
+`element_links[]`. Added `SWR_APP_0006`, `COMP_APP_0002`, and `VER_APP_0007`,
+updated `ARC_APP_0001` and `ICD_APP_0001`, and added unit tests in
+`tests/app/test_raaml_integration.py`.
+```
+
 ### TSK_0020 — Write RAAML schema contract, ADR, and YAML layout
 
 ```{task} Write RAAML schema contract, ADR, and YAML layout

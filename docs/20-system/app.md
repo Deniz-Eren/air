@@ -72,3 +72,19 @@ decisions for read-only system skills (`artifact_scope.modifiable_locally:
 false`) as upstream feedback only. Reviewers then record choices and comments
 without local edits.
 ```
+
+```{swr} Validate RAAML YAML and generate HTML diagrams with element links
+:id: SWR_APP_0006
+:status: active
+:derives: SYS_APP_0001
+:traces: ADR_0012
+
+AIR must validate closed `fta-1.0` and `fmea-1.0` YAML files (with `TransferIn`
+and `TransferOut` subtrees) in `<target>/docs/70-validation/raaml/` through the
+`raaml` skill for {need}`SYS_APP_0001`. It must make
+`<target>/docs/70-validation/raaml/` and its `index.md` file when
+`--ensure-validation-dir` is set. It must generate offline HTML and SVG diagram
+parts and standalone HTML files in `<target>/build/air/raaml/`. It must put
+HTML-safe links from `element_links[]` in diagram element text and reject broken
+link targets.
+```

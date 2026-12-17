@@ -21,6 +21,14 @@ Changelog](https://keepachangelog.com).
 
 ### Added
 
+- Added `tools/air/raaml_integration.py` (`SWR_APP_0006`, `COMP_APP_0002`,
+  `VER_APP_0007`) to connect `air` to the `raaml` skill through Python import or
+  CLI with no absolute paths below `$HOME`. Validated closed `fta-1.0` and
+  `fmea-1.0` YAML files (with `TransferIn` and `TransferOut` subtrees) in
+  `<target>/docs/70-validation/raaml/` and added `--ensure-validation-dir`.
+  Generated scoped offline HTML and SVG diagram parts and standalone HTML files
+  in `<target>/build/air/raaml/` with HTML-safe element links from
+  `element_links[]`. Added unit tests in `tests/app/test_raaml_integration.py`.
 - Added `ADR_0012`, `SWR_SCHEMA_0005`, and `VER_SCHEMA_0005` for on-demand RAAML
   Fault Tree Analysis (FTA) and Failure Mode and Effects Analysis (FMEA)
   records. Extended `assets/schemas/air-review.schema.json` with `raaml_fta` and
