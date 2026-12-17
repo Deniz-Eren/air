@@ -48,3 +48,22 @@ regeneration, HTML generation, final reports, `preflight`, and conformance. It
 also verifies `references/known-limitations.md` and examines all 28 acceptance
 criteria and file paths in `docs/60-verification/acceptance-matrix.md`.
 ```
+
+```{ver} Verify RAAML handover checks, hash sealing, and review reports
+---
+id: VER_HANDOVER_0004
+status: active
+tags: integration
+verifies: SYS_HANDOVER_0001, SWR_HANDOVER_0001, SWR_SCHEMA_0004
+---
+
+`RaamlHandoverTests` in `tests/handover/test_raaml_handover.py` examines
+`tools/air/handover_review.py` (`check`, `approve --stamp-hashes`, `preflight`,
+`verify`, and `report`) with `raaml_analyses[]` for {need}`SYS_HANDOVER_0001`,
+{need}`SWR_HANDOVER_0001`, and {need}`SWR_SCHEMA_0004`. It tests unresolved,
+missing, and stale RAAML blockers, RAAML YAML and component SHA-256 seals,
+immutability checks, and conformance mapping. It tests the 80-column RAAML FTA
+and FMEA report section with `--orphan` and Sphinx `-W`. That section shows
+summary tables, control results, RPN values, `docs/70-validation/raaml/` paths,
+`build/air/raaml/` HTML links, and component traceability links.
+```

@@ -229,6 +229,22 @@ Changelog](https://keepachangelog.com).
 
 ### Changed
 
+- Connected RAAML analyses to SHA-256 fingerprints, target Git hooks, and
+  handover review reports (`COMP_EVOLUTION_0001`, `COMP_HANDOVER_0001`,
+  `VER_EVOLUTION_0009`, `VER_HANDOVER_0004`). Extended
+  `tools/air/code_fingerprint.py` with `inspect_raaml_yaml_tree`,
+  `compute_raaml_yaml_fingerprint`, and `raaml_analyses[]` SHA-256 fingerprints
+  (for recursive `TransferIn` subtrees in `docs/70-validation/raaml/` and cited
+  components). Extended `tools/air/verify_approvals.py`,
+  `tools/air/install_target_hooks.py`, and `assets/templates/hooks/` to examine
+  signed commits for new RAAML approvals, stop stale RAAML approvals, and remove
+  them with `fix`. Extended `tools/air/handover_review.py` (`check`, `approve
+  --stamp-hashes`, `preflight`, `verify`, and `report`) and added Section 15
+  (`RAAML Analyses (FTA and FMEA)`). That section shows summary tables, control
+  results, RPN values, `docs/70-validation/raaml/` paths, `build/air/raaml/`
+  HTML links, and component traceability links. Added unit and Git hook tests in
+  `tests/evolution/test_raaml_approvals.py` and
+  `tests/handover/test_raaml_handover.py`.
 - Extended `tools/air/evolve_review.py` to export `raaml_fta` and `raaml_fmea`
   requests and regeneration instructions in `build_handover_manifest`. Added
   `add_raaml_analyses` and `modify_raaml_analyses` patch fields, and rejected

@@ -22,10 +22,12 @@ The `check` command verifies:
 - Non-empty `project.commit_ref` and at least one approved active decision.
 - Zero dependency cycles and zero approved decisions that depend on an
   unresolved, deferred, rejected, or superseded decision.
-- Fresh approval hashes against `<target>` when you supply `--repo`.
-- Coverage across domains and categories (`project_content`,
-  `project_integration`, and `project_scaffolding`), plus evidence gaps and open
-  uncertainties.
+- Fresh approval hashes against `<target>` when you supply `--repo` (for
+  decisions, walkthroughs, annotations, and `raaml_analyses[]` with `TransferIn`
+  subtrees in `docs/70-validation/raaml/`).
+- Coverage across domains, categories (`project_content`, `project_integration`,
+  and `project_scaffolding`), and `raaml_analyses[]`, plus evidence gaps and
+  open uncertainties.
 
 ### Preserve Unresolved and Deferred Items
 
@@ -55,24 +57,31 @@ whose signer email matches `reviewer.email`.
 
 ### Final AIR Review Report
 
-Generate the 14-section Final AIR Review Report with `report` (80-column
-Markdown by default, or `--json`). Pass `--orphan` to prepend MyST YAML
+Generate the 15-section Final AIR Review Report with `report` (80-column
+Markdown by default, or `--json`). Supply `--repo <target>` to read FTA control
+gates and FMEA RPN values from `<target>/docs/70-validation/raaml/`. The CLI
+finds `<target>` automatically when the YAML file stays in
+`<target>/docs/70-validation/air/`. Pass `--orphan` to prepend MyST YAML
 frontmatter (`orphan: true`, the MyST form of Sphinx `:orphan:` metadata) when
 the report stays in a Sphinx docs tree outside `toctree`:
 
 ```bash
 "$SKILL/scripts/air-python" "$SKILL/tools/air/handover_review.py" report \
   "<target>/docs/70-validation/air/air-review-v1.1-approved.yaml" \
+  --repo "<target>" \
   -o "<target>/docs/70-validation/air/air-review-v1.1-report.md"
 ```
 
-The report includes 14 mandatory sections:
+The report includes 15 mandatory sections:
 
 - Project overview, discovered architecture, and key design decisions.
 - Approved decisions, deferred decisions, and rejected existing decisions.
 - Major recommended changes, uncertainty register, and technical debt.
 - Architectural risks, requirements and verification gaps, and review coverage.
-- Outstanding issues and refactoring priorities.
+- Outstanding issues, refactoring priorities, and RAAML analyses (based on OMG
+  RAAML 1.1). The RAAML section shows FTA and FMEA summary tables, control
+  results, RPN values, `docs/70-validation/raaml/` paths, `build/air/raaml/`
+  HTML links, and component traceability links.
 
 It separates findings and agent advice from human-approved choices and never
 shows unresolved items as approved.
@@ -214,11 +223,12 @@ because the target `pre-commit` hook validates every review YAML file in
 `verify` enforces these rules:
 
 - **Strict decision immutability:** It verifies `compute_review_body_sha256` and
-  all approved `human_decision`, `lifecycle`, `review.approvals`, and
-  walkthrough records against `--baseline`. Never alter approved human choices
-  to make an incomplete implementation look compliant.
+  all approved `human_decision`, `lifecycle`, `review.approvals`, walkthrough,
+  and `raaml_analyses[]` records against `--baseline`. Never alter approved
+  human choices to make an incomplete implementation look compliant.
 - **Evidence existence:** With `--repo`, it confirms that every cited evidence
-  path exists in the refactored repository.
+  path and every connected RAAML YAML file (with `TransferIn` subtrees) exists
+  in the refactored repository.
 - **Complete local coverage:** If a local approved decision in scope has no
   conformance record, `verify` marks it `unverified` and fails.
 - **Read-only and deferred segregation:** Read-only upstream skills

@@ -130,3 +130,24 @@ protected fields. They also test `--repo` RAAML YAML validation, `change_report`
 fields, `--previous` answer checks, and multi-reviewer `raaml_analyses[]` data
 that `merge_reviews.py` merges with conflict checks.
 ```
+
+```{ver} Verify RAAML fingerprints, signed approval hooks, and stale fixes
+---
+id: VER_EVOLUTION_0009
+status: active
+tags: integration
+verifies: SYS_EVOLUTION_0001, SWR_EVOLUTION_0003, SWR_SCHEMA_0004
+---
+
+`RaamlFingerprintTests` and `RaamlApprovalHooksTests` in
+`tests/evolution/test_raaml_approvals.py` examine
+`tools/air/code_fingerprint.py`, `tools/air/verify_approvals.py`, and target Git
+hooks in `assets/templates/hooks/` for {need}`SYS_EVOLUTION_0001`,
+{need}`SWR_EVOLUTION_0003`, and {need}`SWR_SCHEMA_0004`. They test SHA-256
+fingerprints for connected RAAML YAML files (with nested `TransferIn` subtrees)
+in `docs/70-validation/raaml/` and cited Python and C components on
+`raaml_analyses[]`. They also examine signed commits for new RAAML approvals and
+stale approvals on YAML, subtree, and component edits. They confirm that
+approvals stay active on unrelated edits and that `verify_approvals.py fix`
+removes stale approvals.
+```

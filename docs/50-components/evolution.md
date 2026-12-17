@@ -24,9 +24,13 @@ cryptographic signatures on new approvals, and remove stale approvals with
 `fix`.
 
 They calculate SHA-256 fingerprints for parsed components in Python, C, and C++
-targets. When a component is missing, has a different name, or identifies two or
-more items, they show an error message. They do not select a line range
-automatically, and they keep full-file fingerprints for non-code files. The
-target hook CLI (`tools/air/install_target_hooks.py`) writes paths relative to
-`<target>` (or `~`) and does not write absolute paths below `$HOME`.
+targets, and for connected RAAML YAML files (with `TransferIn` subtrees) in
+`docs/70-validation/raaml/`. When a component is missing, has a different name,
+or identifies two or more items, they show an error message. They do not select
+a line range automatically, and they keep full-file fingerprints for non-code
+files. The approval tool and target hooks in `assets/templates/hooks/` find
+stale RAAML approvals, examine signed commits for new RAAML approvals, and
+remove stale approvals with `fix`. The target hook CLI
+(`tools/air/install_target_hooks.py`) writes paths relative to `<target>` (or
+`~`) and does not write absolute paths below `$HOME`.
 ```

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 ##
 # @file     pre-commit
-# @brief    Target-repository pre-commit hook for AIR approval staleness checks
+# @brief    Target-repository pre-commit hook for AIR and RAAML approval checks
 #
 # @copyright
 # Copyright (c) 2026 Deniz Eren <deniz.eren@outlook.com>
@@ -13,4 +13,5 @@ set -euo pipefail
 
 ROOT=$(git rev-parse --show-toplevel)
 exec "@@AIR_SKILL_DIR@@/scripts/air-python" "@@AIR_CHECK_APPROVALS@@" \
-  pre-commit --repo "$ROOT"
+  pre-commit --repo "$ROOT" \
+  --raaml-dir "${AIR_RAAML_DIR:-docs/70-validation/raaml}"

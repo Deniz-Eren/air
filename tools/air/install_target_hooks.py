@@ -470,6 +470,10 @@ def render_snippets(
     blocks: list[str] = []
     for name in hooks:
         if name == "pre-commit":
+            raaml_flag = (
+                '  --raaml-dir "${AIR_RAAML_DIR:-docs/70-validation/raaml}"'
+                " || exit $?"
+            )
             blocks.append(
                 "\n".join(
                     [
@@ -478,7 +482,8 @@ def render_snippets(
                         "AIR_ROOT=$(git rev-parse --show-toplevel) || exit $?",
                         '"$AIR_SKILL_DIR/scripts/air-python" \\',
                         '  "$AIR_SKILL_DIR/tools/air/verify_approvals.py" \\',
-                        '  pre-commit --repo "$AIR_ROOT" || exit $?',
+                        '  pre-commit --repo "$AIR_ROOT" \\',
+                        raaml_flag,
                     ]
                 )
             )

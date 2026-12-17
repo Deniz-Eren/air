@@ -16,10 +16,14 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import posixpath
 import subprocess
 import sys
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
+
+import yaml
 
 _TOOLS_DIR = Path(__file__).resolve().parent
 if str(_TOOLS_DIR) not in sys.path:
@@ -62,17 +66,22 @@ __all__ = [
     "compute_component_sha256",
     "compute_decision_sha256",
     "compute_raaml_analysis_sha256",
+    "compute_raaml_yaml_fingerprint",
     "compute_review_body_sha256",
     "compute_source_fingerprint",
     "compute_walkthrough_sha256",
     "get_git_user_identity",
     "get_parser_for_path",
+    "inspect_raaml_yaml_tree",
     "parse_source_components",
     "read_git_blob",
+    "read_raaml_disk_text",
     "register_parser",
     "resolve_source_component",
     "stamp_review_hashes",
 ]
+
+RAAML_YAML_DIR = "docs/70-validation/raaml"
 
 
 def get_git_user_identity(repo_root: Path) -> dict[str, str] | None:
@@ -434,12 +443,209 @@ def compute_source_fingerprint(
     return _sha256_text(text)
 
 
+def _normalize_raaml_rel_path(
+    rel_path: str, raaml_dir: str = RAAML_YAML_DIR
+) -> str | None:
+    if not isinstance(rel_path, str) or not rel_path.strip():
+        return None
+    raw = rel_path.strip().replace("\\", "/")
+    if raw.startswith("/"):
+        return None
+    prefix = raaml_dir.strip().replace("\\", "/").strip("/")
+    norm = posixpath.normpath(raw)
+    if norm == "." or norm == ".." or norm.startswith("../"):
+        return None
+    if not norm.startswith(f"{prefix}/"):
+        return None
+    rel_inside = norm[len(prefix) + 1 :]
+    parts = [p for p in rel_inside.split("/") if p]
+    if len(parts) < 2:
+        return None
+    if not norm.endswith((".yaml", ".yml")):
+        return None
+    return norm
+
+
+def read_raaml_disk_text(
+    repo_root: Path, rel_path: str, raaml_dir: str = RAAML_YAML_DIR
+) -> tuple[str | None, str | None]:
+    """Read a RAAML YAML file on disk with strict repo/dir containment."""
+    repo_resolved = repo_root.resolve(strict=False)
+    expected_raaml_root = repo_resolved / raaml_dir
+    full = repo_root / rel_path
+    if full.is_symlink():
+        return None, f"connected RAAML YAML '{rel_path}' must not be a symlink"
+    try:
+        resolved = full.resolve(strict=False)
+    except OSError as exc:
+        return None, f"cannot resolve RAAML YAML '{rel_path}': {exc}"
+    if (
+        not resolved.is_relative_to(repo_resolved)
+        or not resolved.is_relative_to(expected_raaml_root)
+        or len(resolved.relative_to(expected_raaml_root).parts) < 2
+    ):
+        return (
+            None,
+            (
+                f"connected RAAML YAML '{rel_path}' resolves outside "
+                f"'{raaml_dir}/'"
+            ),
+        )
+    if not full.is_file():
+        return None, f"connected RAAML YAML '{rel_path}' is missing"
+    return full.read_text(encoding="utf-8", errors="replace"), None
+
+
+def _extract_transfer_in_refs(
+    yaml_text: str, yaml_rel_path: str
+) -> tuple[list[str], str | None]:
+    try:
+        loaded = yaml.safe_load(yaml_text)
+    except yaml.YAMLError as exc:
+        return [], f"YAML syntax error in '{yaml_rel_path}': {exc}"
+    if not isinstance(loaded, dict):
+        return [], f"RAAML YAML '{yaml_rel_path}' root must be a mapping"
+    if loaded.get("format") != "fta-1.0":
+        return [], None
+    gates = loaded.get("gates")
+    if not isinstance(gates, dict):
+        return [], None
+    parent_posix = posixpath.dirname(yaml_rel_path)
+    refs: list[str] = []
+    for gate in gates.values():
+        if not isinstance(gate, dict):
+            continue
+        inputs = gate.get("inputs")
+        if not isinstance(inputs, list):
+            continue
+        for inp in inputs:
+            if isinstance(inp, dict) and isinstance(inp.get("tree"), str):
+                raw_ref = inp["tree"].strip().replace("\\", "/")
+                if not raw_ref:
+                    continue
+                if raw_ref.startswith("/"):
+                    joined = raw_ref
+                else:
+                    joined = posixpath.normpath(
+                        posixpath.join(parent_posix, raw_ref)
+                    )
+                if joined not in refs:
+                    refs.append(joined)
+    return refs, None
+
+
+def inspect_raaml_yaml_tree(
+    repo_root: Path,
+    yaml_rel_path: str,
+    *,
+    transfer_yaml_paths: Sequence[str] | None = None,
+    read_text: Callable[[str], str | None] | None = None,
+    raaml_dir: str = RAAML_YAML_DIR,
+) -> tuple[str | None, list[str], str | None]:
+    """Hash a RAAML YAML file plus all connected TransferIn subtrees.
+
+    Returns ``(sha256_or_none, connected_paths, error_or_none)``.
+    """
+    primary_norm = _normalize_raaml_rel_path(yaml_rel_path, raaml_dir)
+    if primary_norm is None:
+        return (
+            None,
+            [],
+            f"connected RAAML YAML '{yaml_rel_path}' is outside '{raaml_dir}/'",
+        )
+
+    file_hashes: dict[str, str] = {}
+    collected_paths: list[str] = []
+    active_stack: set[str] = set()
+
+    def _visit(raw_path: str) -> str | None:
+        norm = _normalize_raaml_rel_path(raw_path, raaml_dir)
+        if norm is None:
+            return f"connected RAAML YAML '{raw_path}' escapes '{raaml_dir}/'"
+        if norm not in collected_paths:
+            collected_paths.append(norm)
+        if norm in active_stack:
+            return f"cyclic TransferIn reference at '{norm}'"
+        if norm in file_hashes:
+            return None
+
+        if read_text is not None:
+            text = read_text(norm)
+            if text is None:
+                return f"connected RAAML YAML '{norm}' is missing"
+        else:
+            text, disk_err = read_raaml_disk_text(repo_root, norm, raaml_dir)
+            if disk_err is not None or text is None:
+                return disk_err or f"connected RAAML YAML '{norm}' is missing"
+
+        active_stack.add(norm)
+        sub_refs, parse_err = _extract_transfer_in_refs(text, norm)
+        if parse_err is not None:
+            active_stack.remove(norm)
+            return parse_err
+
+        for sub_ref in sub_refs:
+            sub_err = _visit(sub_ref)
+            if sub_err is not None:
+                active_stack.remove(norm)
+                return sub_err
+
+        active_stack.remove(norm)
+        file_hashes[norm] = _sha256_text(text)
+        return None
+
+    err = _visit(primary_norm)
+    if err is not None:
+        return None, collected_paths, err
+
+    for extra_raw in transfer_yaml_paths or []:
+        if not isinstance(extra_raw, str):
+            continue
+        extra_err = _visit(extra_raw)
+        if extra_err is not None:
+            return None, collected_paths, extra_err
+
+    if len(file_hashes) == 1:
+        digest = file_hashes[primary_norm]
+    else:
+        digest = _sha256_json(
+            {
+                "primary": primary_norm,
+                "files": [
+                    {"path": p, "sha256": file_hashes[p]}
+                    for p in sorted(file_hashes)
+                ],
+            }
+        )
+    return digest, sorted(file_hashes.keys()), None
+
+
+def compute_raaml_yaml_fingerprint(
+    repo_root: Path,
+    yaml_rel_path: str,
+    *,
+    transfer_yaml_paths: Sequence[str] | None = None,
+    read_text: Callable[[str], str | None] | None = None,
+    raaml_dir: str = RAAML_YAML_DIR,
+) -> str | None:
+    """Return the deterministic SHA-256 for a RAAML YAML and its subtrees."""
+    digest, _, _ = inspect_raaml_yaml_tree(
+        repo_root,
+        yaml_rel_path,
+        transfer_yaml_paths=transfer_yaml_paths,
+        read_text=read_text,
+        raaml_dir=raaml_dir,
+    )
+    return digest
+
+
 def stamp_review_hashes(
     data: dict[str, Any],
     repo_root: Path,
     *,
     use_index: bool = False,
     strict_components: bool = True,
+    raaml_dir: str = RAAML_YAML_DIR,
 ) -> None:
     """Populate source content_sha256 and approval item_sha256 in place."""
 
@@ -523,3 +729,56 @@ def stamp_review_hashes(
         for app in cw.get("approvals", []):
             if app.get("status") == "approved":
                 app["item_sha256"] = cw_hash
+
+    index_reader: Callable[[str], str | None] | None = (
+        (lambda rel: read_git_blob(repo_root, f":{rel}")) if use_index else None
+    )
+    for ra in data.get("raaml_analyses", []):
+        ra_lc = ra.get("lifecycle") or {}
+        if (
+            ra_lc.get("review_status") == "superseded"
+            or ra_lc.get("approval_status") == "superseded"
+        ):
+            continue
+        rid = ra.get("id", "<raaml_analysis>")
+        yaml_path = ra.get("yaml_path")
+        if isinstance(yaml_path, str) and yaml_path.strip():
+            yaml_digest = compute_raaml_yaml_fingerprint(
+                repo_root,
+                yaml_path,
+                transfer_yaml_paths=ra.get("transfer_yaml_paths"),
+                read_text=index_reader,
+                raaml_dir=raaml_dir,
+            )
+            if yaml_digest is not None:
+                ra["yaml_sha256"] = yaml_digest
+        for idx, target in enumerate(ra.get("targets", [])):
+            digest = _source_hash(
+                target["path"],
+                target.get("lines"),
+                target.get("symbol"),
+                target.get("kind"),
+                item_label=f"{rid} targets[{idx}]",
+            )
+            if digest is not None:
+                target["content_sha256"] = digest
+        for idx, elink in enumerate(ra.get("element_links", [])):
+            if (
+                isinstance(elink, dict)
+                and elink.get("target_kind") == "component"
+                and isinstance(elink.get("code_target"), dict)
+            ):
+                ct = elink["code_target"]
+                digest = _source_hash(
+                    ct["path"],
+                    ct.get("lines"),
+                    ct.get("symbol"),
+                    ct.get("kind"),
+                    item_label=f"{rid} element_links[{idx}]",
+                )
+                if digest is not None:
+                    ct["content_sha256"] = digest
+        ra_hash = compute_raaml_analysis_sha256(ra)
+        for app in ra.get("approvals", []):
+            if app.get("status") == "approved":
+                app["item_sha256"] = ra_hash

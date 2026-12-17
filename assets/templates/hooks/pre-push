@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 ##
 # @file     pre-push
-# @brief    Target-repo pre-push hook verifying signed AIR approval commits
+# @brief    Target-repo pre-push hook verifying signed AIR and RAAML approvals
 #
 # @copyright
 # Copyright (c) 2026 Deniz Eren <deniz.eren@outlook.com>

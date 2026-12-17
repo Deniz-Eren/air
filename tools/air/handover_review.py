@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import copy
 import datetime
+import html
 import json
 import re
 import subprocess
@@ -35,11 +36,18 @@ if str(REPO_ROOT / "tools" / "air") not in sys.path:
     sys.path.insert(0, str(REPO_ROOT / "tools" / "air"))
 
 from code_fingerprint import (
+    RAAML_YAML_DIR,
     ComponentParseError,
     compute_review_body_sha256,
     compute_source_fingerprint,
     get_git_user_identity,
+    inspect_raaml_yaml_tree,
+    read_raaml_disk_text,
     stamp_review_hashes,
+)
+from raaml_integration import (
+    RaamlValidationError,
+    standalone_rel_path_for_yaml,
 )
 from validate_review import (
     ACTIVE_EXPANSION_STATUSES,
@@ -213,6 +221,341 @@ def _domain_category_map(data: dict[str, Any]) -> dict[str, str]:
 def _is_active_decision(dec: dict[str, Any]) -> bool:
     lc = dec.get("lifecycle") or {}
     return lc.get("review_status") != "superseded"
+
+
+def _is_active_raaml_analysis(ra: dict[str, Any]) -> bool:
+    lc = _as_dict(ra.get("lifecycle"))
+    return (
+        lc.get("review_status") != "superseded"
+        and lc.get("approval_status") != "superseded"
+    )
+
+
+def _is_raaml_unresolved(ra: dict[str, Any]) -> bool:
+    if not _is_active_raaml_analysis(ra):
+        return False
+    lc = _as_dict(ra.get("lifecycle"))
+    if not lc:
+        return True
+    if lc.get("review_status") in {"unreviewed", "needs_reapproval"}:
+        return True
+    return lc.get("approval_status") == "pending"
+
+
+def _raaml_html_rel_path(yaml_path: str) -> str:
+    try:
+        rel = standalone_rel_path_for_yaml(yaml_path)
+    except RaamlValidationError:
+        prefix = f"{RAAML_YAML_DIR}/"
+        inner = yaml_path.removeprefix(prefix)
+        rel = f"raaml/{Path(inner).with_suffix('.html').as_posix()}"
+    return f"build/air/{rel}"
+
+
+def _infer_repo_root_from_review_path(review_yaml: Path) -> Path | None:
+    resolved = review_yaml.resolve(strict=False)
+    parent = resolved.parent
+    if (
+        parent.name == "air"
+        and parent.parent.name == "70-validation"
+        and parent.parent.parent.name == "docs"
+    ):
+        cand = parent.parent.parent.parent
+        if (cand / RAAML_YAML_DIR).is_dir():
+            return cand
+    return None
+
+
+def _read_raaml_yaml_summary(
+    repo_root: Path | None,
+    yaml_path: str,
+    transfer_yaml_paths: list[str],
+) -> dict[str, Any]:
+    """Read optional FTA/FMEA metadata directly from closed RAAML YAML."""
+    if repo_root is None or not isinstance(yaml_path, str):
+        return {}
+    _, connected_paths, err = inspect_raaml_yaml_tree(
+        repo_root,
+        yaml_path,
+        transfer_yaml_paths=transfer_yaml_paths,
+    )
+    discovered_transfers = [p for p in connected_paths if p != yaml_path]
+    if err is not None:
+        return {
+            "discovered_transfers": discovered_transfers,
+            "yaml_error": err,
+        }
+    text, disk_err = read_raaml_disk_text(repo_root, yaml_path, RAAML_YAML_DIR)
+    if disk_err is not None or text is None:
+        return {
+            "discovered_transfers": discovered_transfers,
+            "yaml_error": disk_err or err,
+        }
+    try:
+        loaded = yaml.safe_load(text)
+    except yaml.YAMLError:
+        return {"discovered_transfers": discovered_transfers, "yaml_error": err}
+    if not isinstance(loaded, dict):
+        return {"discovered_transfers": discovered_transfers, "yaml_error": err}
+
+    fmt = loaded.get("format")
+    if fmt == "fta-1.0":
+        tree = _as_dict(loaded.get("tree"))
+        events = _as_dict(loaded.get("events"))
+        gates = _as_dict(loaded.get("gates"))
+        top_name = tree.get("topEvent")
+        top_ev = (
+            _as_dict(events.get(top_name)) if isinstance(top_name, str) else {}
+        )
+        inhibit_gates: list[dict[str, Any]] = []
+        for gname, gate in gates.items():
+            if not isinstance(gate, dict) or gate.get("kind") != "INHIBIT":
+                continue
+            conds = [
+                str(c) for c in (gate.get("condition") or []) if c is not None
+            ]
+            inps = [
+                (
+                    f"tree:{inp['tree']}"
+                    if isinstance(inp, dict) and "tree" in inp
+                    else str(inp)
+                )
+                for inp in (gate.get("inputs") or [])
+            ]
+            inhibit_gates.append(
+                {
+                    "name": str(gname),
+                    "description": gate.get("description"),
+                    "inputs": inps,
+                    "condition": conds,
+                    "output": gate.get("output"),
+                }
+            )
+        return {
+            "raaml_format": fmt,
+            "tree_name": tree.get("name"),
+            "top_event": top_name,
+            "top_event_description": top_ev.get("description"),
+            "event_count": len(events),
+            "gate_count": len(gates),
+            "inhibit_gates": inhibit_gates,
+            "discovered_transfers": discovered_transfers,
+        }
+
+    if fmt == "fmea-1.0":
+        item = _as_dict(loaded.get("item"))
+        fm = _as_dict(loaded.get("failureMode"))
+        causes = _as_dict(loaded.get("causes"))
+        effects = _as_dict(loaded.get("effects"))
+        rpn = _as_dict(loaded.get("rpn"))
+        severities = [
+            eff["severity"]
+            for eff in effects.values()
+            if isinstance(eff, dict)
+            and isinstance(eff.get("severity"), (int, float))
+        ]
+        occurrences = [
+            c["occurrence"]
+            for c in causes.values()
+            if isinstance(c, dict)
+            and isinstance(c.get("occurrence"), (int, float))
+        ]
+        return {
+            "raaml_format": fmt,
+            "item_name": item.get("name"),
+            "item_id": item.get("id"),
+            "failure_mode_kind": fm.get("kind"),
+            "failure_mode_description": fm.get("description"),
+            "detectability": fm.get("detectability"),
+            "premitigation_detectabilities": list(
+                fm.get("premitigationDetectabilities") or []
+            ),
+            "cause_count": len(causes),
+            "effect_count": len(effects),
+            "max_severity": max(severities) if severities else None,
+            "max_occurrence": max(occurrences) if occurrences else None,
+            "rpn": rpn.get("RPN"),
+            "previous_rpn_values": list(rpn.get("previousRPNValues") or []),
+            "discovered_transfers": [],
+        }
+
+    return {"discovered_transfers": discovered_transfers}
+
+
+def _collect_raaml_component_links(ra: dict[str, Any]) -> list[dict[str, Any]]:
+    links: list[dict[str, Any]] = []
+    for target in ra.get("targets", []):
+        if not isinstance(target, dict) or not isinstance(
+            target.get("path"), str
+        ):
+            continue
+        links.append(
+            {
+                "source": "target",
+                "element_id": None,
+                "link_text": None,
+                "path": target["path"],
+                "symbol": target.get("symbol"),
+                "lines": target.get("lines"),
+                "kind": target.get("kind"),
+                "content_sha256": target.get("content_sha256"),
+            }
+        )
+    for elink in ra.get("element_links", []):
+        if (
+            not isinstance(elink, dict)
+            or elink.get("target_kind") != "component"
+        ):
+            continue
+        ct = elink.get("code_target")
+        if not isinstance(ct, dict) or not isinstance(ct.get("path"), str):
+            continue
+        links.append(
+            {
+                "source": "element_link",
+                "element_id": elink.get("element_id"),
+                "link_text": elink.get("link_text"),
+                "path": ct["path"],
+                "symbol": ct.get("symbol"),
+                "lines": ct.get("lines"),
+                "kind": ct.get("kind"),
+                "content_sha256": ct.get("content_sha256"),
+            }
+        )
+    return links
+
+
+def _build_raaml_report_entries(
+    data: dict[str, Any], *, repo_root: Path | None = None
+) -> list[dict[str, Any]]:
+    entries: list[dict[str, Any]] = []
+    for ra in data.get("raaml_analyses", []):
+        if not isinstance(ra, dict) or not _is_active_raaml_analysis(ra):
+            continue
+        lc = _as_dict(ra.get("lifecycle"))
+        yaml_path = str(ra.get("yaml_path", ""))
+        declared_transfers = [
+            p
+            for p in (ra.get("transfer_yaml_paths") or [])
+            if isinstance(p, str)
+        ]
+        meta = _read_raaml_yaml_summary(
+            repo_root, yaml_path, declared_transfers
+        )
+        all_transfers = list(
+            dict.fromkeys(
+                declared_transfers
+                + list(meta.get("discovered_transfers") or [])
+            )
+        )
+        component_links = _collect_raaml_component_links(ra)
+        entries.append(
+            {
+                "id": ra["id"],
+                "title": ra["title"],
+                "analysis_type": ra["analysis_type"],
+                "expansion_request_id": ra["expansion_request_id"],
+                "summary": ra["summary"],
+                "yaml_path": yaml_path,
+                "yaml_sha256": ra.get("yaml_sha256"),
+                "transfer_yaml_paths": all_transfers,
+                "html_path": _raaml_html_rel_path(yaml_path),
+                "transfer_html_paths": [
+                    _raaml_html_rel_path(tp) for tp in all_transfers
+                ],
+                "review_status": lc.get("review_status", "unreviewed"),
+                "approval_status": lc.get("approval_status", "pending"),
+                "approved_in_version": lc.get("approved_in_version"),
+                "unwanted_event": (
+                    ra.get("unwanted_event") or meta.get("top_event")
+                ),
+                "top_event": meta.get("top_event"),
+                "top_event_description": meta.get("top_event_description"),
+                "component_name": (
+                    ra.get("component_name") or meta.get("item_name")
+                ),
+                "item_id": meta.get("item_id"),
+                "controls_assessed": list(ra.get("controls_assessed") or []),
+                "inhibit_gates": list(meta.get("inhibit_gates") or []),
+                "event_count": meta.get("event_count"),
+                "gate_count": meta.get("gate_count"),
+                "failure_mode_kind": meta.get("failure_mode_kind"),
+                "failure_mode_description": meta.get(
+                    "failure_mode_description"
+                ),
+                "detectability": meta.get("detectability"),
+                "cause_count": meta.get("cause_count"),
+                "effect_count": meta.get("effect_count"),
+                "max_severity": meta.get("max_severity"),
+                "max_occurrence": meta.get("max_occurrence"),
+                "rpn": meta.get("rpn"),
+                "previous_rpn_values": list(
+                    meta.get("previous_rpn_values") or []
+                ),
+                "related_decisions": list(ra.get("related_decisions") or []),
+                "targets": [
+                    copy.deepcopy(t)
+                    for t in ra.get("targets", [])
+                    if isinstance(t, dict)
+                ],
+                "element_links": [
+                    copy.deepcopy(el)
+                    for el in ra.get("element_links", [])
+                    if isinstance(el, dict)
+                ],
+                "component_links": component_links,
+            }
+        )
+    return entries
+
+
+def _clean_table_cell(value: Any) -> str:
+    text = " ".join(str(value).split()) if value is not None else "N/A"
+    return (text or "N/A").replace("|", "\\|")
+
+
+def _format_table_row(
+    cells: list[str],
+    *,
+    flex_indices: tuple[int, ...] = (1,),
+    width: int = MAX_MARKDOWN_LINE_LENGTH,
+) -> str:
+    cleaned = [_clean_table_cell(c) for c in cells]
+
+    def _render(items: list[str]) -> str:
+        return "| " + " | ".join(items) + " |"
+
+    row = _render(cleaned)
+    while len(row) > width:
+        overflow = len(row) - width
+        cands = [i for i in flex_indices if 0 <= i < len(cleaned)]
+        if not cands:
+            cands = list(range(len(cleaned)))
+        widest = max(cands, key=lambda idx: len(cleaned[idx]))
+        if len(cleaned[widest]) <= 6:
+            break
+        keep = max(3, len(cleaned[widest]) - overflow - 3)
+        cleaned[widest] = cleaned[widest][:keep].rstrip() + "..."
+        row = _render(cleaned)
+    return row
+
+
+def _html_link(label: str, rel_path: str) -> str:
+    """Render an inline HTML link safe for Sphinx -W without xref warnings."""
+    safe_href = html.escape(rel_path, quote=True)
+    safe_label = html.escape(label, quote=False)
+    return f'<a href="{safe_href}" >{safe_label}</a>'
+
+
+def _format_component_ref(entry: dict[str, Any]) -> str:
+    parts = [f"`{entry['path']}`"]
+    if entry.get("symbol"):
+        parts.append(f"symbol `{entry['symbol']}`")
+    if entry.get("kind"):
+        parts.append(f"({entry['kind']})")
+    if entry.get("lines"):
+        parts.append(f"L{entry['lines']}")
+    return " ".join(parts)
 
 
 def _is_locally_modifiable(dec: dict[str, Any]) -> bool:
@@ -424,6 +767,41 @@ def _check_decision_immutability(
                     "baseline."
                 )
 
+    b_ras = {
+        ra["id"]: ra
+        for ra in baseline.get("raaml_analyses", [])
+        if isinstance(ra, dict) and isinstance(ra.get("id"), str)
+    }
+    c_ras = {
+        ra["id"]: ra
+        for ra in candidate.get("raaml_analyses", [])
+        if isinstance(ra, dict) and isinstance(ra.get("id"), str)
+    }
+    if set(b_ras.keys()) != set(c_ras.keys()):
+        violations.append(
+            "RAAML analysis ID set changed from approved baseline."
+        )
+    for rid, b_ra in b_ras.items():
+        c_ra = c_ras.get(rid)
+        if c_ra is None:
+            continue
+        for field in (
+            "lifecycle",
+            "approvals",
+            "comments",
+            "yaml_path",
+            "yaml_sha256",
+            "transfer_yaml_paths",
+            "targets",
+            "element_links",
+            "controls_assessed",
+        ):
+            if b_ra.get(field) != c_ra.get(field):
+                violations.append(
+                    f"RAAML analysis '{rid}' {field} changed from approved "
+                    "baseline."
+                )
+
     return violations
 
 
@@ -458,6 +836,10 @@ def check_handover_readiness(
             "rejected_decisions": [],
             "unresolved_decisions": [],
             "superseded_decisions": [],
+            "approved_raaml_analyses": [],
+            "rejected_raaml_analyses": [],
+            "unresolved_raaml_analyses": [],
+            "superseded_raaml_analyses": [],
             "upstream_feedback_decisions": [],
             "open_expansions": [],
             "open_uncertainties": [],
@@ -465,7 +847,19 @@ def check_handover_readiness(
             "impact_warnings": [],
             "evidence_gaps": [],
             "stale_approvals": [],
-            "coverage": {"by_domain": {}, "by_category": {}},
+            "coverage": {
+                "by_domain": {},
+                "by_category": {},
+                "raaml": {
+                    "total": 0,
+                    "fta": 0,
+                    "fmea": 0,
+                    "approved": 0,
+                    "rejected": 0,
+                    "unresolved": 0,
+                    "superseded": 0,
+                },
+            },
             "validation_findings": finding_dicts,
             "blockers": [
                 f"Schema validation failed: {f['location']}: {f['message']}"
@@ -528,6 +922,31 @@ def check_handover_readiness(
         for u in data.get("uncertainty_register", [])
         if u.get("resolution_status") == "open"
     ]
+
+    approved_raaml_ids: list[str] = []
+    rejected_raaml_ids: list[str] = []
+    unresolved_raaml_ids: list[str] = []
+    superseded_raaml_ids: list[str] = []
+    raaml_fta_count = 0
+    raaml_fmea_count = 0
+    for ra in data.get("raaml_analyses", []):
+        if not isinstance(ra, dict) or not isinstance(ra.get("id"), str):
+            continue
+        rid = ra["id"]
+        if not _is_active_raaml_analysis(ra):
+            superseded_raaml_ids.append(rid)
+            continue
+        if ra.get("analysis_type") == "fta":
+            raaml_fta_count += 1
+        elif ra.get("analysis_type") == "fmea":
+            raaml_fmea_count += 1
+        ra_lc = _as_dict(ra.get("lifecycle"))
+        if _is_raaml_unresolved(ra):
+            unresolved_raaml_ids.append(rid)
+        elif ra_lc.get("approval_status") == "approved":
+            approved_raaml_ids.append(rid)
+        elif ra_lc.get("approval_status") == "rejected":
+            rejected_raaml_ids.append(rid)
 
     dependency_conflicts: list[dict[str, Any]] = []
     impact_warnings: list[dict[str, Any]] = []
@@ -691,6 +1110,8 @@ def check_handover_readiness(
     integrity_hash_present = bool(integrity_hash)
 
     stale_approvals: list[str] = []
+    stale_raaml_ids: set[str] = set()
+    raaml_repo_errors: list[str] = []
     if repo_root is not None:
         stale = find_stale_approvals_in_doc(
             repo_root,
@@ -703,6 +1124,25 @@ def check_handover_readiness(
         stale_approvals = [
             f"{s.item_kind} {s.item_id}: {s.reason}" for s in stale
         ]
+        stale_raaml_ids = {
+            s.item_id for s in stale if s.item_kind == "raaml_analysis"
+        }
+        for ra in data.get("raaml_analyses", []):
+            if not isinstance(ra, dict) or not _is_active_raaml_analysis(ra):
+                continue
+            rid = ra.get("id", "<raaml>")
+            if rid in stale_raaml_ids:
+                continue
+            ypath = ra.get("yaml_path")
+            if not isinstance(ypath, str):
+                continue
+            _, _, ra_err = inspect_raaml_yaml_tree(
+                repo_root,
+                ypath,
+                transfer_yaml_paths=ra.get("transfer_yaml_paths"),
+            )
+            if ra_err is not None:
+                raaml_repo_errors.append(f"RAAML analysis '{rid}': {ra_err}.")
 
     blockers: list[str] = []
     warnings: list[str] = []
@@ -726,11 +1166,27 @@ def check_handover_readiness(
         blockers.append(conf["reason"])
     for stale_msg in stale_approvals:
         blockers.append(f"Stale approval: {stale_msg}")
+    blockers.extend(raaml_repo_errors)
+    if strict_completion and unresolved_raaml_ids:
+        blockers.append(
+            "Unresolved RAAML analyses remain: "
+            f"{', '.join(unresolved_raaml_ids)}."
+        )
 
     if unresolved_ids and not strict_completion:
         warnings.append(
             "Unresolved decisions remain explicitly pending/investigating: "
             f"{', '.join(unresolved_ids)}."
+        )
+    if unresolved_raaml_ids and not strict_completion:
+        warnings.append(
+            "Unresolved RAAML analyses remain explicitly pending: "
+            f"{', '.join(unresolved_raaml_ids)}."
+        )
+    if rejected_raaml_ids:
+        warnings.append(
+            "Rejected RAAML analyses remain explicitly unapproved: "
+            f"{', '.join(rejected_raaml_ids)}."
         )
     if deferred_ids:
         warnings.append(
@@ -777,6 +1233,10 @@ def check_handover_readiness(
         "rejected_decisions": rejected_ids,
         "unresolved_decisions": unresolved_ids,
         "superseded_decisions": superseded_ids,
+        "approved_raaml_analyses": approved_raaml_ids,
+        "rejected_raaml_analyses": rejected_raaml_ids,
+        "unresolved_raaml_analyses": unresolved_raaml_ids,
+        "superseded_raaml_analyses": superseded_raaml_ids,
         "upstream_feedback_decisions": upstream_feedback,
         "open_expansions": open_expansions,
         "open_uncertainties": open_uncertainties,
@@ -787,6 +1247,15 @@ def check_handover_readiness(
         "coverage": {
             "by_domain": by_domain,
             "by_category": by_category,
+            "raaml": {
+                "total": raaml_fta_count + raaml_fmea_count,
+                "fta": raaml_fta_count,
+                "fmea": raaml_fmea_count,
+                "approved": len(approved_raaml_ids),
+                "rejected": len(rejected_raaml_ids),
+                "unresolved": len(unresolved_raaml_ids),
+                "superseded": len(superseded_raaml_ids),
+            },
         },
         "validation_findings": finding_dicts,
         "blockers": blockers,
@@ -979,16 +1448,21 @@ def approve_review_document(
 
 
 def build_final_report(
-    data: dict[str, Any], *, schema_path: Path = DEFAULT_SCHEMA_PATH
+    data: dict[str, Any],
+    *,
+    repo_root: Path | None = None,
+    schema_path: Path = DEFAULT_SCHEMA_PATH,
 ) -> dict[str, Any]:
-    """Build the 14-section Final AIR Review Report data structure."""
+    """Build the 15-section Final AIR Review Report data structure."""
     pre_findings = validate_review_data(data, schema_path)
     if any(f.code == "schema_error" for f in pre_findings):
         joined = "; ".join(
             f"{f.location} [{f.code}]: {f.message}" for f in pre_findings
         )
         raise ValueError(f"Review YAML failed schema validation: {joined}")
-    readiness = check_handover_readiness(data, schema_path=schema_path)
+    readiness = check_handover_readiness(
+        data, repo_root=repo_root, schema_path=schema_path
+    )
     cat_map = _domain_category_map(data)
     proj = data.get("project", {})
     rev = data.get("review", {})
@@ -1117,6 +1591,11 @@ def build_final_report(
         outstanding_issues.append(
             f"Unresolved decision {uid} (NOT approved; requires human action)."
         )
+    for rid in readiness["unresolved_raaml_analyses"]:
+        outstanding_issues.append(
+            f"Unresolved RAAML analysis {rid} "
+            "(NOT approved; requires human action)."
+        )
     for eid in readiness["open_expansions"]:
         outstanding_issues.append(f"Open expansion request {eid}.")
     for dev in handover.get("open_deviations") or []:
@@ -1127,6 +1606,35 @@ def build_final_report(
             f"Read-only upstream artifact {up['decision_id']} ({up_name})"
             f" -> communicate feedback to {up.get('upstream_producer')}."
         )
+
+    raaml_entries = _build_raaml_report_entries(data, repo_root=repo_root)
+    fta_summary = [
+        {
+            "id": e["id"],
+            "top_event": e["top_event"] or e["unwanted_event"] or e["title"],
+            "controls_assessed": e["controls_assessed"],
+            "inhibit_gate_count": len(e["inhibit_gates"]),
+            "approval_status": e["approval_status"],
+            "yaml_path": e["yaml_path"],
+            "html_path": e["html_path"],
+        }
+        for e in raaml_entries
+        if e["analysis_type"] == "fta"
+    ]
+    fmea_summary = [
+        {
+            "id": e["id"],
+            "component_name": e["component_name"] or e["title"],
+            "failure_mode_kind": e["failure_mode_kind"],
+            "rpn": e["rpn"],
+            "previous_rpn_values": e["previous_rpn_values"],
+            "approval_status": e["approval_status"],
+            "yaml_path": e["yaml_path"],
+            "html_path": e["html_path"],
+        }
+        for e in raaml_entries
+        if e["analysis_type"] == "fmea"
+    ]
 
     return {
         "review_id": rev["id"],
@@ -1182,13 +1690,24 @@ def build_final_report(
         "outstanding_issues": outstanding_issues,
         "refactoring_priorities": list(handover.get("priorities") or []),
         "upstream_feedback": readiness["upstream_feedback_decisions"],
+        "raaml_analyses": {
+            "total": len(raaml_entries),
+            "fta_count": len(fta_summary),
+            "fmea_count": len(fmea_summary),
+            "approved_count": sum(
+                1 for e in raaml_entries if e["approval_status"] == "approved"
+            ),
+            "fta_summary": fta_summary,
+            "fmea_summary": fmea_summary,
+            "entries": raaml_entries,
+        },
     }
 
 
 def render_final_report_markdown(
     report: dict[str, Any], *, orphan: bool = False
 ) -> str:
-    """Render the 14-section Final AIR Review Report as 80-col Markdown."""
+    """Render the 15-section Final AIR Review Report as 80-col Markdown."""
     po = report["project_overview"]
     arch = report["discovered_architecture"]
     rev_id = report["review_id"]
@@ -1414,7 +1933,227 @@ def render_final_report_markdown(
     else:
         lines.append("- None specified.")
 
-    return "\n".join(lines) + "\n"
+    lines.extend(["", "## 15. RAAML Analyses (FTA and FMEA)", ""])
+    raaml_sec = _as_dict(report.get("raaml_analyses"))
+    raaml_entries = list(raaml_sec.get("entries") or [])
+    if not raaml_entries:
+        lines.append("- None recorded.")
+    else:
+        lines.extend(
+            _wrap_paragraphs(
+                "RAAML Fault Tree Analysis (FTA) and Failure Mode and Effects "
+                "Analysis (FMEA) records below use the `raaml` skill (based "
+                "on OMG RAAML 1.1)."
+            )
+        )
+        fta_rows = list(raaml_sec.get("fta_summary") or [])
+        if fta_rows:
+            lines.extend(["", "### FTA Summary", ""])
+            lines.append("| ID | Top Event | Controls | Status |")
+            lines.append("| --- | --- | --- | --- |")
+            for row in fta_rows:
+                ctrl_n = len(row.get("controls_assessed") or [])
+                inh_n = int(row.get("inhibit_gate_count") or 0)
+                ctrl_label = (
+                    f"{ctrl_n} ({inh_n} INHIBIT)" if inh_n else str(ctrl_n)
+                )
+                lines.append(
+                    _format_table_row(
+                        [
+                            row["id"],
+                            row["top_event"],
+                            ctrl_label,
+                            row["approval_status"],
+                        ],
+                        flex_indices=(1,),
+                    )
+                )
+
+        fmea_rows = list(raaml_sec.get("fmea_summary") or [])
+        if fmea_rows:
+            lines.extend(["", "### FMEA Summary", ""])
+            lines.append(
+                "| ID | Component | Failure Mode | RPN | Prev RPN | Status |"
+            )
+            lines.append("| --- | --- | --- | --- | --- | --- |")
+            for row in fmea_rows:
+                prev_vals = row.get("previous_rpn_values") or []
+                prev_str = (
+                    ", ".join(str(v) for v in prev_vals) if prev_vals else "N/A"
+                )
+                rpn_str = (
+                    str(row["rpn"]) if row.get("rpn") is not None else "N/A"
+                )
+                lines.append(
+                    _format_table_row(
+                        [
+                            row["id"],
+                            row["component_name"],
+                            row.get("failure_mode_kind") or "N/A",
+                            rpn_str,
+                            prev_str,
+                            row["approval_status"],
+                        ],
+                        flex_indices=(1, 2, 4),
+                    )
+                )
+
+        lines.extend(["", "### RAAML Analysis Details", ""])
+        for entry in raaml_entries:
+            sub_h = f"#### {entry['id']} — {entry['title']}"
+            if len(sub_h) > MAX_MARKDOWN_LINE_LENGTH:
+                sub_h = f"#### {entry['id']}"
+            lines.extend([sub_h, ""])
+            ver_suffix = (
+                f", approved in v{entry['approved_in_version']}"
+                if entry.get("approved_in_version")
+                else ""
+            )
+            lines.extend(
+                _wrap_bullet(
+                    f"**Title & Type:** {entry['title']} "
+                    f"(`{entry['analysis_type']}`, status: "
+                    f"`{entry['approval_status']}` / "
+                    f"`{entry['review_status']}`{ver_suffix}, "
+                    f"expansion: `{entry['expansion_request_id']}`)."
+                )
+            )
+            lines.extend(_wrap_bullet(f"**Summary:** {entry['summary']}"))
+            sha_note = (
+                f" (sha256: `{entry['yaml_sha256'][:12]}...`)"
+                if entry.get("yaml_sha256")
+                else ""
+            )
+            lines.extend(
+                _wrap_bullet(
+                    f"**RAAML YAML:** `{entry['yaml_path']}`{sha_note}."
+                )
+            )
+            if entry.get("transfer_yaml_paths"):
+                t_list = ", ".join(
+                    f"`{tp}`" for tp in entry["transfer_yaml_paths"]
+                )
+                lines.extend(
+                    _wrap_bullet(f"**TransferIn Subtrees:** {t_list}.")
+                )
+            html_link = _html_link("HTML", entry["html_path"])
+            lines.extend(
+                _wrap_bullet(
+                    f"**Offline HTML Diagram:** {html_link} "
+                    f"(`{entry['html_path']}`)."
+                )
+            )
+            if entry.get("transfer_html_paths"):
+                th_links = ", ".join(
+                    _html_link("HTML", hp)
+                    for hp in entry["transfer_html_paths"]
+                )
+                lines.extend(
+                    _wrap_bullet(f"**Subtree HTML Diagrams:** {th_links}.")
+                )
+
+            if entry["analysis_type"] == "fta":
+                top_txt = entry.get("unwanted_event") or "Not specified"
+                if entry.get("top_event_description"):
+                    top_txt = f"{top_txt} — {entry['top_event_description']}"
+                lines.extend(_wrap_bullet(f"**Unwanted Top Event:** {top_txt}"))
+                if entry.get("controls_assessed"):
+                    ctrl_str = "; ".join(entry["controls_assessed"])
+                    lines.extend(
+                        _wrap_bullet(f"**Controls Assessed:** {ctrl_str}.")
+                    )
+                if entry.get("inhibit_gates"):
+                    gate_parts = []
+                    for gate in entry["inhibit_gates"]:
+                        conds = ", ".join(gate.get("condition") or []) or "none"
+                        desc = (
+                            f" ({gate['description']})"
+                            if gate.get("description")
+                            else ""
+                        )
+                        gate_parts.append(
+                            f"`{gate['name']}` condition=[{conds}]{desc}"
+                        )
+                    lines.extend(
+                        _wrap_bullet(
+                            f"**INHIBIT Control Gates:** "
+                            f"{'; '.join(gate_parts)}."
+                        )
+                    )
+                elif not entry.get("controls_assessed"):
+                    lines.extend(
+                        _wrap_bullet("**Control Results:** None recorded.")
+                    )
+            else:
+                comp_txt = entry.get("component_name") or "Not specified"
+                if entry.get("item_id"):
+                    comp_txt = f"{comp_txt} (`{entry['item_id']}`)"
+                lines.extend(_wrap_bullet(f"**Target Component:** {comp_txt}."))
+                if entry.get("failure_mode_kind"):
+                    fm_desc = (
+                        f" — {entry['failure_mode_description']}"
+                        if entry.get("failure_mode_description")
+                        else ""
+                    )
+                    lines.extend(
+                        _wrap_bullet(
+                            f"**Failure Mode:** `{entry['failure_mode_kind']}`"
+                            f"{fm_desc}."
+                        )
+                    )
+                rpn_val = (
+                    str(entry["rpn"]) if entry.get("rpn") is not None else "N/A"
+                )
+                prev_rpn = (
+                    ", ".join(str(v) for v in entry["previous_rpn_values"])
+                    if entry.get("previous_rpn_values")
+                    else "none"
+                )
+                det_part = (
+                    f", detectability={entry['detectability']}"
+                    if entry.get("detectability") is not None
+                    else ""
+                )
+                lines.extend(
+                    _wrap_bullet(
+                        f"**RPN Values:** current={rpn_val}, "
+                        f"previous=[{prev_rpn}]{det_part}."
+                    )
+                )
+
+            if entry.get("related_decisions"):
+                rel_decs = ", ".join(
+                    f"`{did}`" for did in entry["related_decisions"]
+                )
+                lines.extend(
+                    _wrap_bullet(f"**Related Decisions:** {rel_decs}.")
+                )
+
+            if entry.get("component_links"):
+                cl_parts: list[str] = []
+                for cl in entry["component_links"]:
+                    ref = _format_component_ref(cl)
+                    if cl.get("element_id"):
+                        cl_parts.append(
+                            f"element `{cl['element_id']}` -> {ref}"
+                        )
+                    else:
+                        cl_parts.append(ref)
+                lines.extend(
+                    _wrap_bullet(
+                        f"**Component Traceability Links:** "
+                        f"{'; '.join(cl_parts)}."
+                    )
+                )
+            else:
+                lines.extend(
+                    _wrap_bullet(
+                        "**Component Traceability Links:** None recorded."
+                    )
+                )
+            lines.append("")
+
+    return "\n".join(lines).rstrip() + "\n"
 
 
 def run_handover_preflight(
@@ -1480,6 +2219,7 @@ def run_handover_preflight(
             "priorities": [],
             "deferred_and_unresolved_exclusions": [],
             "upstream_feedback": [],
+            "raaml_analyses": [],
         }
 
     cat_map = _domain_category_map(data)
@@ -1582,6 +2322,15 @@ def run_handover_preflight(
             }
         )
 
+    raaml_preflight_entries = _build_raaml_report_entries(
+        data, repo_root=repo_root
+    )
+    for ra_entry in raaml_preflight_entries:
+        if ra_entry["approval_status"] == "approved":
+            for cl in ra_entry["component_links"]:
+                if cl.get("path"):
+                    affected_components.add(cl["path"])
+
     ordered_ids = [e["decision_id"] for e in actionable_entries]
     phase_layers = _topological_phases(ordered_ids, deps_by_id)
     phased_plan_outline = [
@@ -1624,6 +2373,7 @@ def run_handover_preflight(
         "priorities": list(handover.get("priorities") or []),
         "deferred_and_unresolved_exclusions": deferred_or_unresolved,
         "upstream_feedback": readiness["upstream_feedback_decisions"],
+        "raaml_analyses": raaml_preflight_entries,
     }
 
 
@@ -1767,6 +2517,23 @@ def render_preflight_markdown(
             )
     else:
         lines.append("- None.")
+
+    lines.extend(["", "## RAAML Analyses (FTA and FMEA)", ""])
+    if preflight.get("raaml_analyses"):
+        for ra_entry in preflight["raaml_analyses"]:
+            rel_str = ", ".join(ra_entry["related_decisions"]) or "None"
+            lines.extend(
+                _wrap_bullet(
+                    f"**`{ra_entry['id']}`** ({ra_entry['title']}, "
+                    f"`{ra_entry['analysis_type']}`, "
+                    f"`{ra_entry['approval_status']}`): "
+                    f"YAML `{ra_entry['yaml_path']}`, "
+                    f"{_html_link('HTML', ra_entry['html_path'])}, "
+                    f"decisions: {rel_str}."
+                )
+            )
+    else:
+        lines.append("- None recorded.")
 
     return "\n".join(lines) + "\n"
 
@@ -2092,6 +2859,45 @@ def verify_implementation_conformance(
             f"{', '.join(unverified_ids)}."
         )
 
+    raaml_entries = _build_raaml_report_entries(updated, repo_root=repo_root)
+    record_status_by_dec = {
+        rec["decision_id"]: rec["status"] for rec in mapped_records
+    }
+    raaml_conformance_entries: list[dict[str, Any]] = []
+    for ra_entry in raaml_entries:
+        rid = ra_entry["id"]
+        if repo_root is not None:
+            _, _, ra_err = inspect_raaml_yaml_tree(
+                repo_root,
+                ra_entry["yaml_path"],
+                transfer_yaml_paths=ra_entry["transfer_yaml_paths"],
+            )
+            if ra_err is not None:
+                errors.append(f"RAAML analysis '{rid}': {ra_err}.")
+        raaml_conformance_entries.append(
+            {
+                "id": rid,
+                "title": ra_entry["title"],
+                "analysis_type": ra_entry["analysis_type"],
+                "approval_status": ra_entry["approval_status"],
+                "yaml_path": ra_entry["yaml_path"],
+                "html_path": ra_entry["html_path"],
+                "controls_assessed": ra_entry["controls_assessed"],
+                "rpn": ra_entry["rpn"],
+                "previous_rpn_values": ra_entry["previous_rpn_values"],
+                "related_decisions": [
+                    {
+                        "decision_id": did,
+                        "conformance_status": record_status_by_dec.get(
+                            did, "not_in_local_scope"
+                        ),
+                    }
+                    for did in ra_entry["related_decisions"]
+                ],
+                "component_links": ra_entry["component_links"],
+            }
+        )
+
     if errors or not_implemented_ids or unverified_ids:
         computed_status = "failed"
     elif deviated_ids or partially_implemented_ids:
@@ -2161,6 +2967,12 @@ def verify_implementation_conformance(
             "deferred_unapproved": len(deferred_ids),
             "unresolved_unapproved": len(unresolved_ids),
             "upstream_readonly_excluded": len(upstream_feedback),
+            "raaml_analyses_total": len(raaml_conformance_entries),
+            "raaml_analyses_approved": sum(
+                1
+                for r in raaml_conformance_entries
+                if r["approval_status"] == "approved"
+            ),
         },
         "implemented": implemented_ids,
         "partially_implemented": partially_implemented_ids,
@@ -2170,6 +2982,7 @@ def verify_implementation_conformance(
         "deferred_decisions": deferred_ids,
         "unresolved_decisions": unresolved_ids,
         "upstream_feedback": upstream_feedback,
+        "raaml_analyses": raaml_conformance_entries,
         "records": mapped_records,
         "errors": errors,
     }
@@ -2265,6 +3078,29 @@ def render_conformance_markdown(
     else:
         lines.append("- None.")
 
+    lines.extend(["", "## RAAML Analyses", ""])
+    if report.get("raaml_analyses"):
+        for ra_entry in report["raaml_analyses"]:
+            rel_txt = (
+                ", ".join(
+                    f"`{rd['decision_id']}`={rd['conformance_status']}"
+                    for rd in ra_entry.get("related_decisions", [])
+                )
+                or "None"
+            )
+            lines.extend(
+                _wrap_bullet(
+                    f"**`{ra_entry['id']}`** ({ra_entry['title']}, "
+                    f"`{ra_entry['analysis_type']}`, "
+                    f"`{ra_entry['approval_status']}`): "
+                    f"YAML `{ra_entry['yaml_path']}`, "
+                    f"{_html_link('HTML', ra_entry['html_path'])}, "
+                    f"decisions: {rel_txt}."
+                )
+            )
+    else:
+        lines.append("- None recorded.")
+
     lines.extend(["", "## Errors and Deviations", ""])
     if report["errors"]:
         for err in report["errors"]:
@@ -2318,9 +3154,10 @@ def _build_parser() -> argparse.ArgumentParser:
     p_app.add_argument("--json", action="store_true", dest="as_json")
 
     p_rep = sub.add_parser(
-        "report", help="Generate the 14-section Final AIR Review Report."
+        "report", help="Generate the 15-section Final AIR Review Report."
     )
     p_rep.add_argument("review_yaml", type=Path)
+    p_rep.add_argument("--repo", type=Path, default=None)
     p_rep.add_argument("-o", "--output", type=Path, default=None)
     p_rep.add_argument(
         "--orphan",
@@ -2439,7 +3276,14 @@ def main(argv: list[str] | None = None) -> int:
 
         if args.command == "report":
             data = _load_yaml_mapping(args.review_yaml, "Review YAML")
-            rep = build_final_report(data, schema_path=args.schema)
+            rep_repo = (
+                args.repo
+                if args.repo is not None
+                else _infer_repo_root_from_review_path(args.review_yaml)
+            )
+            rep = build_final_report(
+                data, repo_root=rep_repo, schema_path=args.schema
+            )
             rendered = (
                 json.dumps(rep, indent=2) + "\n"
                 if args.as_json

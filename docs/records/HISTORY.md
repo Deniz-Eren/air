@@ -20,6 +20,40 @@ Keep entries newest first without changes to their initial IDs or links.
 :columns: id; title; status; traces as "Traces to"; traces_back as "Traced by"
 ```
 
+### TSK_0025 — Connect RAAML to fingerprints, Git hooks, and review reports
+
+```{task} Connect RAAML to fingerprints, Git hooks, and review reports
+---
+id: TSK_0025
+status: done
+traces: >-
+  SYS_EVOLUTION_0001, SWR_EVOLUTION_0003, SYS_HANDOVER_0001, SWR_HANDOVER_0001,
+  SWR_SCHEMA_0004
+---
+
+Completed 2026-12-17. Extended `tools/air/code_fingerprint.py` with
+`inspect_raaml_yaml_tree` and `compute_raaml_yaml_fingerprint` to calculate
+SHA-256 fingerprints for connected RAAML YAML files (with recursive `TransferIn`
+subtrees) in `docs/70-validation/raaml/`. Stamped cited components and approvals
+on `raaml_analyses[]`. Extended `tools/air/verify_approvals.py`,
+`tools/air/install_target_hooks.py`, and target Git hooks in
+`assets/templates/hooks/` to examine signed commits for new RAAML approvals.
+Found stale RAAML approvals on YAML, subtree, component, and metadata edits, and
+removed stale approvals with `verify_approvals.py fix`.
+
+Extended `tools/air/handover_review.py` (`check`, `approve --stamp-hashes`,
+`preflight`, `verify`, and `report`) to include `raaml_analyses[]` and keep
+approved RAAML records unchanged with file checks. Added Section 15 (`RAAML
+Analyses (FTA and FMEA)`) to 80-column AIR review reports (based on OMG RAAML
+1.1). That section shows summary tables, control results, RPN values,
+`docs/70-validation/raaml/` paths, `build/air/raaml/` HTML links, and component
+traceability links. Updated `COMP_EVOLUTION_0001`, `COMP_HANDOVER_0001`, and
+`references/refactoring-handover.md`, added `VER_EVOLUTION_0009` and
+`VER_HANDOVER_0004`, and added tests in
+`tests/evolution/test_raaml_approvals.py` and
+`tests/handover/test_raaml_handover.py`.
+```
+
 ### TSK_0028 — Add procedure for visual review of diagrams to AIR skill
 
 ```{task} Add procedure for visual review of diagrams to AIR skill

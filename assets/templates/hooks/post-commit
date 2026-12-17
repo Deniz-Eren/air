@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 ##
 # @file     post-commit
-# @brief    Target-repository post-commit hook verifying signed AIR approvals
+# @brief    Target-repository post-commit hook for signed AIR/RAAML approvals
 #
 # @copyright
 # Copyright (c) 2026 Deniz Eren <deniz.eren@outlook.com>

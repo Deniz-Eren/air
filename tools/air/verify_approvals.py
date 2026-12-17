@@ -32,13 +32,18 @@ if str(REPO_ROOT / "tools" / "air") not in sys.path:
     sys.path.insert(0, str(REPO_ROOT / "tools" / "air"))
 
 from code_fingerprint import (
+    RAAML_YAML_DIR,
     ComponentParseError,
     compute_annotation_sha256,
     compute_decision_sha256,
+    compute_raaml_analysis_sha256,
+    compute_raaml_yaml_fingerprint,
     compute_review_body_sha256,
     compute_source_fingerprint,
     compute_walkthrough_sha256,
+    inspect_raaml_yaml_tree,
     read_git_blob,
+    read_raaml_disk_text,
     stamp_review_hashes,
 )
 from validate_review import (
@@ -49,6 +54,7 @@ from validate_review import (
 from yaml_format import write_yaml
 
 DEFAULT_AIR_DIR = "docs/70-validation/air"
+DEFAULT_RAAML_DIR = RAAML_YAML_DIR
 EMAIL_ANGLE_RE = re.compile(r"<([^<>\s]+@[^<>\s]+)>")
 EMAIL_PLAIN_RE = re.compile(r"([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})")
 SHA256_HEX_RE = re.compile(r"^[a-f0-9]{64}$")
@@ -394,6 +400,50 @@ def _extract_approved_map(
                         reviewer_name=name,
                         reviewer_email=raw_email,
                     )
+
+    ras = data.get("raaml_analyses")
+    if isinstance(ras, list):
+        for ra in ras:
+            if not isinstance(ra, dict):
+                continue
+            rid = ra.get("id")
+            if not isinstance(rid, str):
+                continue
+            ra_lc = ra.get("lifecycle")
+            if (
+                isinstance(ra_lc, dict)
+                and ra_lc.get("approval_status") == "approved"
+                and isinstance(ra.get("approvals"), list)
+            ):
+                ra_hash = compute_raaml_analysis_sha256(ra)
+                for app in ra["approvals"]:
+                    if (
+                        not isinstance(app, dict)
+                        or app.get("status") != "approved"
+                    ):
+                        continue
+                    actor = _actor_fields(app.get("reviewer"))
+                    if actor is None:
+                        continue
+                    name, raw_email = actor
+                    email = raw_email.strip().lower()
+                    key = (
+                        "raaml_analysis",
+                        review_id,
+                        rid,
+                        email,
+                        app.get("decided_at"),
+                        app.get("approved_in_version"),
+                        app.get("item_sha256"),
+                        ra_hash,
+                    )
+                    out[key] = NewApproval(
+                        file_path=file_path,
+                        item_id=rid,
+                        approval_id=str(app.get("id", "")),
+                        reviewer_name=name,
+                        reviewer_email=raw_email,
+                    )
     return out
 
 
@@ -528,6 +578,91 @@ def _changed_files_set(repo_root: Path, *, staged: bool) -> set[str]:
     return {line.strip() for line in proc.stdout.splitlines() if line.strip()}
 
 
+def _is_git_index_symlink(repo_root: Path, rel_path: str) -> bool:
+    proc = _git(repo_root, "ls-files", "--stage", "--", rel_path)
+    if proc.returncode != 0:
+        return False
+    for line in proc.stdout.splitlines():
+        parts = line.split()
+        if parts and parts[0] == "120000":
+            return True
+    return False
+
+
+def _raaml_yaml_changed(
+    repo_root: Path,
+    yaml_path: str,
+    *,
+    transfer_yaml_paths: list[str] | None,
+    head_transfer_yaml_paths: list[str] | None,
+    recorded_sha: str | None,
+    staged: bool,
+    changed_files: set[str],
+    raaml_dir: str = DEFAULT_RAAML_DIR,
+) -> str | None:
+    reader_error: list[str] = []
+
+    def _staged_reader(rel: str) -> str | None:
+        if _is_git_index_symlink(repo_root, rel):
+            reader_error.append(
+                f"connected RAAML YAML '{rel}' must not be a symlink"
+            )
+            return None
+        blob = read_git_blob(repo_root, f":{rel}")
+        if blob is not None:
+            return blob
+        if rel in changed_files:
+            return None
+        text, disk_err = read_raaml_disk_text(repo_root, rel, raaml_dir)
+        if disk_err is not None:
+            reader_error.append(disk_err)
+            return None
+        return text
+
+    curr_fp, curr_paths, curr_err = inspect_raaml_yaml_tree(
+        repo_root,
+        yaml_path,
+        transfer_yaml_paths=transfer_yaml_paths,
+        read_text=_staged_reader if staged else None,
+        raaml_dir=raaml_dir,
+    )
+    if reader_error:
+        curr_fp = None
+        curr_err = reader_error[0]
+
+    if recorded_sha is not None:
+        if curr_err is not None or curr_fp is None:
+            return curr_err or f"connected RAAML YAML '{yaml_path}' is missing"
+        if curr_fp != recorded_sha:
+            return f"connected RAAML YAML '{yaml_path}' changed"
+        return None
+
+    if not _has_head(repo_root):
+        return None
+
+    head_fp, head_paths, _ = inspect_raaml_yaml_tree(
+        repo_root,
+        yaml_path,
+        transfer_yaml_paths=head_transfer_yaml_paths,
+        read_text=lambda rel: read_git_blob(repo_root, f"HEAD:{rel}"),
+        raaml_dir=raaml_dir,
+    )
+    all_paths = (
+        set(curr_paths)
+        | set(head_paths)
+        | {yaml_path}
+        | set(transfer_yaml_paths or [])
+        | set(head_transfer_yaml_paths or [])
+    )
+    if not any(p in changed_files for p in all_paths):
+        return None
+    if curr_err is not None or (curr_fp is None and head_fp is not None):
+        return curr_err or f"connected RAAML YAML '{yaml_path}' is missing"
+    if curr_fp != head_fp:
+        return f"connected RAAML YAML '{yaml_path}' changed since HEAD"
+    return None
+
+
 def find_stale_approvals_in_doc(
     repo_root: Path,
     file_path: str,
@@ -536,8 +671,9 @@ def find_stale_approvals_in_doc(
     *,
     staged: bool,
     changed_files: set[str],
+    raaml_dir: str = DEFAULT_RAAML_DIR,
 ) -> list[StaleApproval]:
-    """Detect approved decisions, walkthroughs, or annotations made stale."""
+    """Detect approved decisions, walkthroughs, annotations, or RAAML items."""
     stale: list[StaleApproval] = []
     if not isinstance(data, dict):
         return stale
@@ -559,6 +695,16 @@ def find_stale_approvals_in_doc(
         }
         if isinstance(head_data, dict)
         and isinstance(head_data.get("code_walkthroughs"), list)
+        else {}
+    )
+    head_ras = (
+        {
+            r["id"]: r
+            for r in head_data.get("raaml_analyses", [])
+            if isinstance(r, dict) and isinstance(r.get("id"), str)
+        }
+        if isinstance(head_data, dict)
+        and isinstance(head_data.get("raaml_analyses"), list)
         else {}
     )
 
@@ -804,6 +950,130 @@ def find_stale_approvals_in_doc(
                     StaleApproval(file_path, "annotation", aid, ann_reason)
                 )
 
+    raw_ras = data.get("raaml_analyses")
+    for ra in raw_ras if isinstance(raw_ras, list) else []:
+        if not isinstance(ra, dict) or not isinstance(ra.get("id"), str):
+            continue
+        rid = ra["id"]
+        ra_lc = ra.get("lifecycle")
+        if (
+            not isinstance(ra_lc, dict)
+            or ra_lc.get("approval_status") != "approved"
+        ):
+            continue
+        curr_ra_hash = compute_raaml_analysis_sha256(ra)
+        raw_ra_apps = ra.get("approvals")
+        ra_app_list = raw_ra_apps if isinstance(raw_ra_apps, list) else []
+        rec_ra_hashes = [
+            app["item_sha256"]
+            for app in ra_app_list
+            if isinstance(app, dict)
+            and app.get("status") == "approved"
+            and app.get("item_sha256")
+        ]
+        has_unstamped_ra = any(
+            isinstance(app, dict)
+            and app.get("status") == "approved"
+            and not app.get("item_sha256")
+            for app in ra_app_list
+        )
+        ra_reason: str | None = None
+        head_ra = head_ras.get(rid)
+        head_ra_lc = (
+            head_ra.get("lifecycle") if isinstance(head_ra, dict) else None
+        )
+        if rec_ra_hashes and any(h != curr_ra_hash for h in rec_ra_hashes):
+            ra_reason = "RAAML analysis content changed after approval"
+        elif (
+            has_unstamped_ra
+            and isinstance(head_ra, dict)
+            and isinstance(head_ra_lc, dict)
+            and head_ra_lc.get("approval_status") == "approved"
+            and compute_raaml_analysis_sha256(head_ra) != curr_ra_hash
+        ):
+            ra_reason = "RAAML analysis content changed since HEAD"
+
+        if ra_reason is None and isinstance(ra.get("yaml_path"), str):
+            raw_transfers = ra.get("transfer_yaml_paths")
+            tpaths = (
+                [p for p in raw_transfers if isinstance(p, str)]
+                if isinstance(raw_transfers, list)
+                else []
+            )
+            raw_head_t = (
+                head_ra.get("transfer_yaml_paths")
+                if isinstance(head_ra, dict)
+                else raw_transfers
+            )
+            head_tpaths = (
+                [p for p in raw_head_t if isinstance(p, str)]
+                if isinstance(raw_head_t, list)
+                else []
+            )
+            ra_reason = _raaml_yaml_changed(
+                repo_root,
+                ra["yaml_path"],
+                transfer_yaml_paths=tpaths,
+                head_transfer_yaml_paths=head_tpaths,
+                recorded_sha=ra.get("yaml_sha256"),
+                staged=staged,
+                changed_files=changed_files,
+                raaml_dir=raaml_dir,
+            )
+
+        if ra_reason is None:
+            raw_ra_targets = ra.get("targets")
+            for target in (
+                raw_ra_targets if isinstance(raw_ra_targets, list) else []
+            ):
+                if not isinstance(target, dict) or not isinstance(
+                    target.get("path"), str
+                ):
+                    continue
+                ra_reason = _source_changed(
+                    repo_root,
+                    target["path"],
+                    lines=target.get("lines"),
+                    symbol=target.get("symbol"),
+                    component_kind=target.get("kind"),
+                    recorded_sha=target.get("content_sha256"),
+                    staged=staged,
+                    changed_files=changed_files,
+                )
+                if ra_reason is not None:
+                    break
+
+        if ra_reason is None:
+            raw_links = ra.get("element_links")
+            for elink in raw_links if isinstance(raw_links, list) else []:
+                if (
+                    not isinstance(elink, dict)
+                    or elink.get("target_kind") != "component"
+                ):
+                    continue
+                ct = elink.get("code_target")
+                if not isinstance(ct, dict) or not isinstance(
+                    ct.get("path"), str
+                ):
+                    continue
+                ra_reason = _source_changed(
+                    repo_root,
+                    ct["path"],
+                    lines=ct.get("lines"),
+                    symbol=ct.get("symbol"),
+                    component_kind=ct.get("kind"),
+                    recorded_sha=ct.get("content_sha256"),
+                    staged=staged,
+                    changed_files=changed_files,
+                )
+                if ra_reason is not None:
+                    break
+
+        if ra_reason is not None:
+            stale.append(
+                StaleApproval(file_path, "raaml_analysis", rid, ra_reason)
+            )
+
     if (
         isinstance(head_data, dict)
         and isinstance(data.get("review"), dict)
@@ -833,6 +1103,7 @@ def invalidate_stale_in_doc(
     *,
     use_index: bool = False,
     staged_paths: set[str] | None = None,
+    raaml_dir: str = DEFAULT_RAAML_DIR,
 ) -> int:
     """Clear stale approvals and comments in place; return count updated."""
     stale_review = any(
@@ -853,6 +1124,11 @@ def invalidate_stale_in_doc(
         s.item_id
         for s in stale_items
         if s.file_path == file_path and s.item_kind == "annotation"
+    }
+    stale_ras = {
+        s.item_id
+        for s in stale_items
+        if s.file_path == file_path and s.item_kind == "raaml_analysis"
     }
     count = 0
 
@@ -927,6 +1203,50 @@ def invalidate_stale_in_doc(
                 _refresh_source_sha(ann)
                 if aid in stale_anns:
                     count += 1
+
+    def _raaml_fix_reader(rel_src: str) -> str | None:
+        read_from_idx = use_index or (
+            staged_paths is not None and rel_src in staged_paths
+        )
+        if read_from_idx:
+            if _is_git_index_symlink(repo_root, rel_src):
+                return None
+            return read_git_blob(repo_root, f":{rel_src}")
+        text, _ = read_raaml_disk_text(repo_root, rel_src, raaml_dir)
+        return text
+
+    for ra in data.get("raaml_analyses", []):
+        rid = ra["id"]
+        if rid not in stale_ras:
+            continue
+        if isinstance(ra.get("lifecycle"), dict):
+            ra["lifecycle"]["review_status"] = "needs_reapproval"
+            ra["lifecycle"]["approval_status"] = "pending"
+            ra["lifecycle"]["approved_in_version"] = None
+        ra["approvals"] = []
+        ra["comments"] = []
+        if isinstance(ra.get("yaml_path"), str):
+            digest = compute_raaml_yaml_fingerprint(
+                repo_root,
+                ra["yaml_path"],
+                transfer_yaml_paths=ra.get("transfer_yaml_paths"),
+                read_text=_raaml_fix_reader,
+                raaml_dir=raaml_dir,
+            )
+            if digest is not None:
+                ra["yaml_sha256"] = digest
+            else:
+                ra.pop("yaml_sha256", None)
+        for target in ra.get("targets", []):
+            _refresh_source_sha(target, is_target=True)
+        for elink in ra.get("element_links", []):
+            if (
+                isinstance(elink, dict)
+                and elink.get("target_kind") == "component"
+                and isinstance(elink.get("code_target"), dict)
+            ):
+                _refresh_source_sha(elink["code_target"], is_target=True)
+        count += 1
 
     if count > 0:
         if data["review"]["status"] == "approved":
@@ -1037,10 +1357,16 @@ def _verify_commit_new_approvals(
 
 
 def _cmd_pre_commit(
-    repo_root: Path, air_dir: str, schema_path: Path, *, as_json: bool
+    repo_root: Path,
+    air_dir: str,
+    schema_path: Path,
+    *,
+    as_json: bool,
+    raaml_dir: str = DEFAULT_RAAML_DIR,
 ) -> int:
     air_files = _list_air_yaml_paths(repo_root, air_dir, staged=True)
-    if not air_files:
+    raaml_files = _list_air_yaml_paths(repo_root, raaml_dir, staged=True)
+    if not air_files and not raaml_files:
         return 0
 
     changed_files = _changed_files_set(repo_root, staged=True)
@@ -1052,6 +1378,16 @@ def _cmd_pre_commit(
     stale_all: list[StaleApproval] = []
     new_by_key: dict[tuple[Any, ...], NewApproval] = {}
     val_errors: list[str] = []
+
+    for rel in raaml_files:
+        if rel not in changed_files and _has_head(repo_root):
+            continue
+        blob = read_git_blob(repo_root, f":{rel}")
+        if blob is None:
+            continue
+        _, parse_err = _parse_yaml_text(blob)
+        if parse_err is not None:
+            val_errors.append(f"{rel}: [raaml_yaml_error] {parse_err}")
 
     for rel in air_files:
         blob = read_git_blob(repo_root, f":{rel}")
@@ -1095,6 +1431,7 @@ def _cmd_pre_commit(
                 head_doc,
                 staged=True,
                 changed_files=changed_files,
+                raaml_dir=raaml_dir,
             )
         )
         if rel in changed_files or not _has_head(repo_root):
@@ -1161,6 +1498,7 @@ def _cmd_fix(
     schema_path: Path,
     *,
     stamp_hashes: bool,
+    raaml_dir: str = DEFAULT_RAAML_DIR,
 ) -> int:
     air_files = sorted(
         set(_list_air_yaml_paths(repo_root, air_dir, staged=False))
@@ -1228,6 +1566,7 @@ def _cmd_fix(
             head_doc,
             staged=True,
             changed_files=staged_changed,
+            raaml_dir=raaml_dir,
         ):
             stale_by_key[(item.file_path, item.item_kind, item.item_id)] = item
         for item in find_stale_approvals_in_doc(
@@ -1237,6 +1576,7 @@ def _cmd_fix(
             head_doc,
             staged=False,
             changed_files=work_changed,
+            raaml_dir=raaml_dir,
         ):
             stale_by_key.setdefault(
                 (item.file_path, item.item_kind, item.item_id), item
@@ -1252,12 +1592,17 @@ def _cmd_fix(
                 stale,
                 use_index=False,
                 staged_paths=staged_changed,
+                raaml_dir=raaml_dir,
             )
             modified = True
         if stamp_hashes:
             try:
                 stamp_review_hashes(
-                    data, repo_root, use_index=False, strict_components=True
+                    data,
+                    repo_root,
+                    use_index=False,
+                    strict_components=True,
+                    raaml_dir=raaml_dir,
                 )
             except ComponentParseError as exc:
                 print(
@@ -1368,6 +1713,7 @@ def main(argv: list[str] | None = None) -> int:
     p_pre = sub.add_parser("pre-commit", help="Run staged pre-commit checks.")
     p_pre.add_argument("--repo", type=Path, default=Path("."))
     p_pre.add_argument("--air-dir", default=DEFAULT_AIR_DIR)
+    p_pre.add_argument("--raaml-dir", default=DEFAULT_RAAML_DIR)
     p_pre.add_argument("--schema", type=Path, default=DEFAULT_SCHEMA_PATH)
     p_pre.add_argument("--json", action="store_true")
 
@@ -1376,6 +1722,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     p_fix.add_argument("--repo", type=Path, default=Path("."))
     p_fix.add_argument("--air-dir", default=DEFAULT_AIR_DIR)
+    p_fix.add_argument("--raaml-dir", default=DEFAULT_RAAML_DIR)
     p_fix.add_argument("--schema", type=Path, default=DEFAULT_SCHEMA_PATH)
     p_fix.add_argument(
         "--stamp-hashes",
@@ -1404,7 +1751,11 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "pre-commit":
         return _cmd_pre_commit(
-            repo, args.air_dir, args.schema, as_json=args.json
+            repo,
+            args.air_dir,
+            args.schema,
+            as_json=args.json,
+            raaml_dir=args.raaml_dir,
         )
     if args.command == "fix":
         return _cmd_fix(
@@ -1412,6 +1763,7 @@ def main(argv: list[str] | None = None) -> int:
             args.air_dir,
             args.schema,
             stamp_hashes=args.stamp_hashes,
+            raaml_dir=args.raaml_dir,
         )
     if args.command == "post-commit":
         return _cmd_post_commit(repo, args.air_dir, no_reset=args.no_reset)
