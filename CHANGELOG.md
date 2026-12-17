@@ -21,6 +21,19 @@ Changelog](https://keepachangelog.com).
 
 ### Added
 
+- Added on-demand RAAML workflow documentation and the end-to-end RAAML
+  lifecycle sample (`COMP_CORE_0002`, `VER_CORE_0005`, `VER_HANDOVER_0005`).
+  Updated `SKILL.md`, `README.md`, `references/workflows.md`,
+  `references/evolution-and-regeneration.md`,
+  `references/questionnaire-design.md`, and `references/known-limitations.md` in
+  STE for `raaml_fta` and `raaml_fmea` expansions. Recorded
+  `docs/70-validation/raaml/` directory rules, `element_links[]`, OMG RAAML 1.1
+  text ("based on OMG RAAML 1.1"), and target `.editorconfig`,
+  `.docs-traceability-setup.yml`, and Sphinx setup. Added the sample repository
+  in `assets/examples/raaml-lifecycle/` with closed FTA (and `TransferOut`
+  subtree) and FMEA YAML files in `docs/70-validation/raaml/`. Added automated
+  tests in `tests/core/test_skill_structure.py` and
+  `tests/handover/test_raaml_sample_lifecycle.py`.
 - Added a mandatory procedure for visual review of diagrams to `SKILL.md`,
   `references/questionnaire-design.md`, `references/workflows.md`, and
   `references/evolution-and-regeneration.md` (`COMP_CORE_0002`,

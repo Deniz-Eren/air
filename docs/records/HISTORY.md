@@ -20,6 +20,35 @@ Keep entries newest first without changes to their initial IDs or links.
 :columns: id; title; status; traces as "Traces to"; traces_back as "Traced by"
 ```
 
+### TSK_0026 — Write RAAML workflow documentation and a lifecycle sample
+
+```{task} Write RAAML workflow documentation and a lifecycle sample
+---
+id: TSK_0026
+status: done
+traces: >-
+  SYS_CORE_0001, SWR_CORE_0001, SYS_APP_0001, SYS_EVOLUTION_0001,
+  SYS_HANDOVER_0001
+---
+
+Completed 2026-12-17. Updated `SKILL.md`, `README.md`,
+`references/workflows.md`, `references/evolution-and-regeneration.md`,
+`references/questionnaire-design.md`, and `references/known-limitations.md` in
+STE for on-demand `raaml_fta` and `raaml_fmea` expansions. Recorded
+`docs/70-validation/raaml/` directory rules, `element_links[]`, OMG RAAML 1.1
+text ("based on OMG RAAML 1.1"), and target `.editorconfig`,
+`.docs-traceability-setup.yml`, and Sphinx setup. Updated `.editorconfig` and
+`.docs-traceability-setup.yml` in this repository.
+
+Added the `pulse-telemetry-raaml` lifecycle sample in
+`assets/examples/raaml-lifecycle/`. It includes closed `fta-1.0` (with an
+`INHIBIT` control and `TransferOut` subtree) and `fmea-1.0` YAML files in clear
+directories in `docs/70-validation/raaml/`. Added automated tests in
+`tests/core/test_skill_structure.py` (`VER_CORE_0005`) and
+`tests/handover/test_raaml_sample_lifecycle.py` (`VER_HANDOVER_0005`), and
+updated `COMP_CORE_0002`.
+```
+
 ### TSK_0025 — Connect RAAML to fingerprints, Git hooks, and review reports
 
 ```{task} Connect RAAML to fingerprints, Git hooks, and review reports

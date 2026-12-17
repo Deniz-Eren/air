@@ -122,8 +122,10 @@ class SkillStructureTests(unittest.TestCase):
             "references/known-limitations.md",
             "assets/schemas/air-review.schema.json",
             "assets/templates/validation-air-index.md",
+            "assets/templates/validation-raaml-index.md",
             "assets/templates/questionnaire-starter.yaml",
             "assets/examples/lifecycle/README.md",
+            "assets/examples/raaml-lifecycle/README.md",
         }
         self.assertTrue(
             required_skill_links.issubset(skill_links),
@@ -338,6 +340,106 @@ class SkillStructureTests(unittest.TestCase):
         self.assertIn("Remove temporary screenshots", evo_s6_norm)
         self.assertIn("Section 5.1", wf_p3_norm)
         self.assertIn("Section 5.1", evo_s6_norm)
+
+    def test_skill_references_and_readme_document_raaml_workflow_and_configs(
+        self,
+    ) -> None:
+        docs = {
+            "SKILL.md": (ROOT / "SKILL.md").read_text(encoding="utf-8"),
+            "README.md": (ROOT / "README.md").read_text(encoding="utf-8"),
+            "references/workflows.md": (
+                ROOT / "references" / "workflows.md"
+            ).read_text(encoding="utf-8"),
+            "references/evolution-and-regeneration.md": (
+                ROOT / "references" / "evolution-and-regeneration.md"
+            ).read_text(encoding="utf-8"),
+            "references/questionnaire-design.md": (
+                ROOT / "references" / "questionnaire-design.md"
+            ).read_text(encoding="utf-8"),
+            "references/known-limitations.md": (
+                ROOT / "references" / "known-limitations.md"
+            ).read_text(encoding="utf-8"),
+            "assets/templates/validation-raaml-index.md": (
+                ROOT / "assets" / "templates" / "validation-raaml-index.md"
+            ).read_text(encoding="utf-8"),
+        }
+
+        conformance_claim_re = re.compile(
+            r"(?<!no\s)(?<!not\s)(?<!never\s)"
+            r"(?:"
+            r"\b(?:conforms|compliant|conformant)\s+(?:with|to)\s+"
+            r"(?:the\s+)?OMG\s+RAAML"
+            r"|\bOMG\s+RAAML(?:\s+1\.1)?\s+(?:compliant|conformant)\b"
+            r")",
+            re.IGNORECASE,
+        )
+        for name, text in docs.items():
+            norm = re.sub(r"\s+", " ", text)
+            self.assertIn("based on OMG RAAML 1.1", norm, name)
+            self.assertIn("docs/70-validation/raaml/", norm, name)
+            self.assertIsNone(
+                conformance_claim_re.search(norm),
+                f"{name} must not claim OMG RAAML conformance/compliance",
+            )
+
+        for name in (
+            "SKILL.md",
+            "README.md",
+            "references/workflows.md",
+            "references/evolution-and-regeneration.md",
+            "references/questionnaire-design.md",
+        ):
+            norm = re.sub(r"\s+", " ", docs[name])
+            for token in (
+                "raaml_fta",
+                "raaml_fmea",
+                "element_links[]",
+                "build/air/raaml/",
+                "fta-1.0",
+                "fmea-1.0",
+            ):
+                self.assertIn(token, norm, f"{name} missing {token}")
+
+        for name in (
+            "SKILL.md",
+            "references/workflows.md",
+            "references/known-limitations.md",
+        ):
+            norm = re.sub(r"\s+", " ", docs[name])
+            for token in (
+                ".editorconfig",
+                "docs/70-validation/raaml/**.{yaml,yml}",
+                ".docs-traceability-setup.yml",
+                "code_tag_exclude",
+                "toctree",
+                "raaml/index",
+                "exclude_patterns",
+                "70-validation/raaml",
+            ):
+                self.assertIn(token, norm, f"{name} missing {token}")
+
+        # Verify this repository's own .editorconfig and
+        # .docs-traceability-setup.yml include the RAAML exclusions.
+        editorconfig = (ROOT / ".editorconfig").read_text(encoding="utf-8")
+        raaml_section = re.search(
+            r"^\[docs/70-validation/raaml/\*\*\.\{yaml,yml\}\]\s*\n"
+            r"(?:[^\[]*\n)*?max_line_length\s*=\s*off\b",
+            editorconfig,
+            re.MULTILINE,
+        )
+        self.assertIsNotNone(
+            raaml_section,
+            ".editorconfig must disable max_line_length for "
+            "docs/70-validation/raaml/**.{yaml,yml}",
+        )
+
+        trace_cfg = yaml.safe_load(
+            (ROOT / ".docs-traceability-setup.yml").read_text(encoding="utf-8")
+        )
+        self.assertIn(
+            "docs/70-validation/raaml",
+            trace_cfg["model"]["code_tag_exclude"],
+        )
 
 
 if __name__ == "__main__":

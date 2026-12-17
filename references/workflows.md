@@ -64,8 +64,9 @@ For each significant design area discovered in Phase 1:
    `<target>/docs/70-validation/air/air-review-v1.0.yaml` that obeys
    [yaml-schema.md](yaml-schema.md), [domain-taxonomy.md](domain-taxonomy.md),
    and [questionnaire-design.md](questionnaire-design.md). Keep initial reviews
-   at an architectural level and do not include `code_walkthroughs` without a
-   `drill_down_code` request.
+   at an architectural level. Do not include `code_walkthroughs` without a
+   `drill_down_code` request, and do not make `docs/70-validation/raaml/`
+   without a `raaml_fta` or `raaml_fmea` request.
 4. Validate the YAML strictly and verify cited paths and line limits in
    `<target>`:
 
@@ -116,7 +117,13 @@ For each significant design area discovered in Phase 1:
    automatically. It scans YAML tokens with `yaml.scan()` to reject `&`, `*`,
    `<<`, `!`, and multi-document YAML files. It shows a notice for Mermaid
    diagram headers not in `mermaid-offline.js` and stops with an error when
-   `--strict-app` is set. Add `--serve` (with optional `--port`) to operate
+   `--strict-app` is set.
+
+   When `raaml_analyses[]` is present, it validates each closed RAAML YAML file
+   and `TransferIn` subtree through the `raaml` skill (based on OMG RAAML 1.1).
+   It writes standalone HTML with `element_links[]` into
+   `<target>/build/air/raaml/`. Pass `--raaml-bin` when a custom `raaml`
+   executable is necessary. Add `--serve` (with optional `--port`) to operate
    `build/air/` on `127.0.0.1` and write validated YAML directly into
    `<target>/docs/70-validation/air/` without file selection. Offline `file://`
    operation stays available in `<target>/build/air/index.html`.
@@ -146,13 +153,18 @@ application (`assets/templates/app/yaml-codec.js`) export one standard YAML
 layout. That layout uses 2-space indentation, double-quoted single-line strings,
 literal `|` block scalars for multi-line text, and lines that do not wrap at 80
 columns. Standard `diff` tools then show only human decision, comment, and
-approval changes. Do not include YAML files for AIR reviews in 80-column
-line-length or greedy prose-packing checks (`check_text.py`). Keep those YAML
-files out of checks in `.editorconfig` and `.docs-traceability-setup.yml`:
+approval changes. Do not include AIR review YAML or RAAML YAML files in
+80-column line-length or greedy prose-packing checks (`check_text.py`). Keep
+those YAML files out of checks in `.editorconfig` and
+`.docs-traceability-setup.yml`:
 
 ```ini
 # In <target>/.editorconfig
 [docs/70-validation/air/**.{yaml,yml}]
+indent_size = 2
+max_line_length = off
+
+[docs/70-validation/raaml/**.{yaml,yml}]
 indent_size = 2
 max_line_length = off
 ```
@@ -162,23 +174,26 @@ max_line_length = off
 model:
   code_tag_exclude:
     - "docs/70-validation/air"
+    - "docs/70-validation/raaml"
 ```
 
 Target projects that build docs with Sphinx (`-W`, default in
 `docs-traceability-setup`) fail with `toc.not_included` if
-`docs/70-validation/air/index.md` or generated reports are not in `toctree` and
-not excluded. Generated Markdown reports from `tools/air/handover_review.py`
-(`report`, `preflight`, and `verify`) wrap lines to 80 columns with greedy prose
-packing. Those reports copy verbatim project text and human comments from YAML,
-which can trigger STE checks. Select one of these two setups:
+`docs/70-validation/air/index.md`, `docs/70-validation/raaml/index.md` (when
+present), or generated reports are not in `toctree` and not excluded. Generated
+Markdown reports from `tools/air/handover_review.py` (`report`, `preflight`, and
+`verify`) wrap lines to 80 columns with greedy prose packing. Those reports copy
+verbatim project text and human comments from YAML, which can trigger STE
+checks. Select one of these two setups:
 
-1. **Add `docs/70-validation/air/index.md` to Sphinx `toctree`:**
+1. **Add validation `index.md` files to Sphinx `toctree`:**
 
    If `<target>/docs/70-validation/index.md` exists, link `70-validation/index`
-   from `<target>/docs/index.md` and `air/index` from
+   from `<target>/docs/index.md`. Link `air/index` (and `raaml/index` when
+   `docs/70-validation/raaml/` exists) from
    `<target>/docs/70-validation/index.md`. If `docs/70-validation/index.md` does
-   not exist, add `70-validation/air/index` directly to
-   `<target>/docs/index.md`:
+   not exist, add `70-validation/air/index` (and `70-validation/raaml/index`)
+   directly to `<target>/docs/index.md`:
 
    ````markdown
    <!-- In <target>/docs/index.md -->
@@ -193,6 +208,7 @@ which can trigger STE checks. Select one of these two setups:
    :maxdepth: 2
 
    air/index
+   raaml/index
    ```
    ````
 
@@ -203,35 +219,43 @@ which can trigger STE checks. Select one of these two setups:
    metadata) so `sphinx-build -W` passes with default `myst_enable_extensions =
    ["colon_fence"]`.
 
-2. **Exclude `70-validation/air` from Sphinx, source-text, and STE checks:**
+2. **Exclude `70-validation/air` and `70-validation/raaml` from Sphinx,
+   source-text, and STE checks:**
 
-   - **Sphinx (`conf.py`):** Add `"70-validation/air"` to `exclude_patterns` in
+   - **Sphinx (`conf.py`):** Add `"70-validation/air"` and
+     `"70-validation/raaml"` to `exclude_patterns` in
      `<target>/config/sphinx/conf.py` (or `<target>/docs/conf.py`):
 
      ```python
      exclude_patterns = [
          # ... existing entries ...
          "70-validation/air",
+         "70-validation/raaml",
      ]
      ```
 
    - **Target pre-commit STE and source-text checks:** Add
-     `docs/70-validation/air` to `exclude_paths` in `.agent-scaffolding.yml`:
+     `docs/70-validation/air` and `docs/70-validation/raaml` to `exclude_paths`
+     in `.agent-scaffolding.yml`:
 
      ```yaml
-     exclude_paths: [docs/70-validation/air]
+     exclude_paths: [docs/70-validation/air, docs/70-validation/raaml]
      ```
 
    - **Optional `.editorconfig` exclusion:** If the target skips line-length
-     checks on generated AIR files, add:
+     checks on generated AIR and RAAML files, add:
 
      ```ini
      [docs/70-validation/air/**]
      max_line_length = off
+
+     [docs/70-validation/raaml/**]
+     max_line_length = off
      ```
 
-   - **Direct `ste_check.py` scans:** Omit `docs/70-validation/air/` from the
-     input file list when you run `ste_check.py scan` on target docs.
+   - **Direct `ste_check.py` scans:** Omit `docs/70-validation/air/` and
+     `docs/70-validation/raaml/` from the input file list when you run
+     `ste_check.py scan` on target docs.
 
 ## Phase 4: Human Review
 
@@ -270,10 +294,12 @@ expansion, freeze, handover, and regeneration specification.
 
 1. When the human finds missing domains, shallow questions, missing diagrams, or
    wrong findings, they submit AIR Expansion Requests (`AIR-EXP-*`). For deeper
-   source inspection, the human can start `drill_down_code` from an evidence
-   reference or the drill-down form (`code_targets` and `drill_down_mode`:
-   `architectural_structure`, `function_overview`, or `line_by_line`). They then
-   freeze the review (`review.status: frozen`).
+   source inspection, the human starts `drill_down_code` (`code_targets` and
+   `drill_down_mode`: `architectural_structure`, `function_overview`, or
+   `line_by_line`). For on-demand safety or failure analysis, the human starts
+   `raaml_fta` (unwanted top event and controls) or `raaml_fmea` (component and
+   failure mode classes, based on OMG RAAML 1.1). They then freeze the review
+   (`review.status: frozen`).
 2. The human exports the frozen handover YAML (sealed with `content_sha256`) and
    handover manifest into `<target>/docs/70-validation/air/`, or runs:
 
@@ -287,9 +313,16 @@ expansion, freeze, handover, and regeneration specification.
 
 3. Validate the frozen handover YAML with `scripts/validate_review.py`.
 4. Re-examine `<target>` independently for each pending request and find related
-   gaps. Write an evolution patch with new domains, sections, questions,
-   evidence, diagrams, uncertainties, and `code_walkthroughs`. Set each request
-   status to resolved, deferred, rejected, or open.
+   gaps. For `raaml_fta` and `raaml_fmea` requests, make
+   `<target>/docs/70-validation/raaml/` (with `index.md` from
+   [validation-raaml-index.md](../assets/templates/validation-raaml-index.md)).
+   Put closed `fta-1.0` files in `fta/<event-or-subsystem>/` (with `TransferOut`
+   subtrees in `subtrees/`) and `fmea-1.0` files in
+   `fmea/<component-or-subsystem>/`. Validate each RAAML YAML file with
+   `tools/air/raaml_integration.py validate`. Write an evolution patch with new
+   domains, sections, questions, evidence, diagrams, uncertainties,
+   `code_walkthroughs`, and `add_raaml_analyses` (with `element_links[]`). Set
+   each request status to resolved, deferred, rejected, or open.
 5. Keep all previous question IDs and human answers unchanged. If the meaning of
    a question changes materially, supersede it (`supersede_decisions`) so the
    previous ID stays marked `superseded` with `superseded_by`.
@@ -350,17 +383,20 @@ Phase 8 contract and CLI procedures.
 
 5. Commit newly approved items with a cryptographic Git signature (`git commit
    -S`) whose signer email matches `reviewer.email`. Routine commits without new
-   approvals stay unsigned. If a later edit changes an approved item or cited
-   source code, `pre-commit` blocks the commit. Run
-   `tools/air/verify_approvals.py fix --repo "<target>"` and stage the
-   invalidated YAML.
-6. Write the 14-section final AIR report (wrapped to 80 columns) with
-   `handover_review.py report`. Add `--orphan` in Sphinx targets when the report
+   approvals stay unsigned. If a later edit changes an approved item, a
+   connected RAAML YAML file (or `TransferIn` subtree), or cited source code,
+   `pre-commit` blocks the commit. Run `tools/air/verify_approvals.py fix --repo
+   "<target>"` and stage the invalidated YAML.
+6. Write the 15-section final AIR report (wrapped to 80 columns, with Section 15
+   for RAAML FTA and FMEA) with `handover_review.py report`. Pass `--repo
+   "<target>"` to read FTA control gates and FMEA RPN values from
+   `docs/70-validation/raaml/`. Add `--orphan` in Sphinx targets when the report
    is not in a `toctree`:
 
    ```bash
    "$SKILL/scripts/air-python" "$SKILL/tools/air/handover_review.py" report \
      "<target>/docs/70-validation/air/air-review-v1.1-approved.yaml" \
+     --repo "<target>" \
      -o "<target>/docs/70-validation/air/air-review-v1.1-report.md"
    ```
 

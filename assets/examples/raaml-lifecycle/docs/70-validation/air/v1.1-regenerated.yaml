@@ -1,0 +1,463 @@
+# Copyright (c) 2026 Deniz Eren <deniz.eren@outlook.com>
+# SPDX-License-Identifier: MIT
+
+schema_version: "1.0.0"
+skill_version: "0.1.0"
+review:
+  id: "AIR-REV-RAAML-001"
+  version: "1.1"
+  status: "in_progress"
+  created_at: "2026-12-17T09:00:00Z"
+  updated_at: "2026-12-17T10:00:00Z"
+  reviewer:
+    name: "Alice Reviewer"
+    email: "alice@example.com"
+  approvals: []
+  integrity:
+    content_sha256: null
+    generator_mode: "single_agent"
+project:
+  name: "pulse-telemetry-raaml"
+  type: "software"
+  description: "Sample telemetry ingestion daemon with bounded queue and SQLite WAL storage writer."
+  repository_path: "assets/examples/raaml-lifecycle"
+  commit_ref: "a1b2c3d4e5f6"
+  languages:
+    - "C++20"
+    - "Python 3"
+  summary: "Receives burst telemetry frames through BoundedQueue and persists batches via StorageWriter."
+  diagrams:
+    - id: "DIAG-SYS-001"
+      title: "Telemetry Ingestion and WAL Storage Pipeline"
+      type: "system_architecture"
+      mermaid: |-
+        flowchart LR
+            UDP["UDP Burst Input"] --> LOOP["EventLoop::step"]
+            LOOP --> Q["BoundedQueue::push"]
+            Q --> W["StorageWriter.flush_batch"]
+            W --> DB["SQLite WAL"]
+domains:
+  - id: "system_architecture"
+    title: "System Architecture"
+    description: "Ingestion loop and bounded queue topology."
+    category: "project_content"
+    applicable: true
+    sections:
+      - id: "core_topology"
+        title: "Core Ingestion Topology"
+  - id: "data_architecture"
+    title: "Data Architecture"
+    description: "Batch persistence and WAL durability policy."
+    category: "project_content"
+    applicable: true
+    sections:
+      - id: "storage_durability"
+        title: "Storage Durability"
+decisions:
+  - id: "ARCH-001"
+    domain: "system_architecture"
+    section: "core_topology"
+    title: "Bounded queue backpressure guard"
+    question: "Should EventLoop enforce a bounded queue backpressure guard during burst ingestion?"
+    context: "BoundedQueue rejects excess frames once depth reaches capacity instead of growing unbounded memory."
+    why_it_matters: "Backpressure prevents out-of-memory crashes and provides an explicit barrier against silent frame loss."
+    current_implementation:
+      summary: "EventLoop::step pushes frames into BoundedQueue::push with an explicit capacity limit."
+      option_id: "opt_bounded_queue"
+      spans_multiple: false
+    evidence:
+      - path: "src/telemetry/queue.cpp"
+        lines: "36-38"
+        symbol: "telemetry::EventLoop::step"
+        component_kind: "method"
+        kind: "source"
+        summary: "EventLoop forwards frames into BoundedQueue."
+      - path: "src/telemetry/queue.cpp"
+        lines: "19-26"
+        symbol: "telemetry::BoundedQueue::push"
+        component_kind: "method"
+        kind: "source"
+        summary: "BoundedQueue enforces capacity guard on push."
+    documented_intention: "Keep bounded memory under sensor burst loads."
+    inferred_rationale: null
+    confidence: "verified"
+    options:
+      - id: "opt_bounded_queue"
+        label: "Keep bounded queue with backpressure guard"
+        summary: "Enforce explicit capacity limit and surface drop signals when full."
+        advantages:
+          - "Deterministic memory ceiling"
+          - "Testable INHIBIT safety barrier"
+        disadvantages:
+          - "Requires tuned capacity per burst rate"
+        consequences: "Preserves bounded ingestion topology."
+      - id: "opt_unbounded_queue"
+        label: "Use unbounded queue"
+        summary: "Buffer all bursts in heap memory."
+        advantages:
+          - "Zero immediate drops under short spikes"
+        disadvantages:
+          - "Unbounded RAM growth under slow disk"
+        consequences: "Risks OOM kill during WAL stalls."
+    recommendation:
+      option_id: "opt_bounded_queue"
+      rationale: "Bounded capacity with explicit backpressure preserves stability and supports fault tree barrier analysis."
+      subjective_tradeoff: false
+    consequences:
+      accept_existing: "Keep bounded queue and verify controls."
+      change: "Replace queue with unbounded heap buffering."
+    human_decision:
+      disposition: "accept_existing"
+      selected_option_id: "opt_bounded_queue"
+      custom_solution: null
+      additional_requirements:
+        - "Assess telemetry data-loss controls with an on-demand FTA."
+      approvals:
+        - id: "APP-ARCH-001-1"
+          reviewer:
+            name: "Alice Reviewer"
+            email: "alice@example.com"
+          disposition: "accept_existing"
+          selected_option_id: "opt_bounded_queue"
+          custom_solution: null
+          decided_at: "2026-12-17T09:15:00Z"
+          approved_in_version: "1.0"
+          status: "approved"
+      comments:
+        - id: "CMT-ARCH-001-1"
+          author:
+            name: "Alice Reviewer"
+            email: "alice@example.com"
+          created_at: "2026-12-17T09:15:00Z"
+          text: "Bounded queue stays; request FTA for data loss."
+    relationships:
+      depends_on: []
+      impacts:
+        - "DATA-001"
+      related_decisions:
+        - "DATA-001"
+      related_requirements:
+        - "REQ-INGEST-001"
+      related_components:
+        - "src/telemetry/queue.cpp"
+    lifecycle:
+      review_status: "reviewed"
+      approval_status: "approved"
+      approved_in_version: "1.0"
+      introduced_in_version: "1.0"
+      last_modified_in_version: "1.0"
+  - id: "DATA-001"
+    domain: "data_architecture"
+    section: "storage_durability"
+    title: "SQLite WAL checkpoint batch flush policy"
+    question: "How should StorageWriter flush telemetry batches during WAL checkpoint pressure?"
+    context: "StorageWriter.flush_batch skips writes when wal_ready is False, stalling queue drainage."
+    why_it_matters: "Long WAL checkpoints can trigger queue overflow and drop telemetry batches."
+    current_implementation:
+      summary: "StorageWriter.flush_batch returns 0 whenever WAL checkpoint is busy without bounded retry."
+      option_id: "opt_skip_flush"
+      spans_multiple: false
+    evidence:
+      - path: "src/telemetry/storage_writer.py"
+        lines: "22-28"
+        symbol: "StorageWriter.flush_batch"
+        component_kind: "method"
+        kind: "source"
+        summary: "Batch flush skips when wal_ready is False."
+    documented_intention: "Guarantee atomic WAL commits with bounded flush latency."
+    inferred_rationale: null
+    confidence: "verified"
+    options:
+      - id: "opt_skip_flush"
+        label: "Skip flush when WAL busy"
+        summary: "Return 0 and wait for next loop tick."
+        advantages:
+          - "Minimal code complexity"
+        disadvantages:
+          - "Silent batch stalls under long locks"
+        consequences: "Leaves queue overflow risk unmitigated."
+      - id: "opt_wal_checkpoint"
+        label: "Bounded WAL checkpoint with stall alarm"
+        summary: "Enforce bounded checkpoint duration and alert when flush stalls."
+        advantages:
+          - "Reduces FMEA detectability and occurrence"
+          - "Prevents silent data loss"
+        disadvantages:
+          - "Adds checkpoint health monitoring"
+        consequences: "Requires FMEA verification of StorageWriter."
+    recommendation:
+      option_id: "opt_wal_checkpoint"
+      rationale: "Bounded WAL checkpoints and stall alarms cut data-loss risk during sustained sensor bursts."
+      subjective_tradeoff: false
+    consequences:
+      accept_existing: "Keep silent skip behavior."
+      change: "Add bounded WAL checkpoint policy and stall alarm."
+    human_decision:
+      disposition: "change_to_option"
+      selected_option_id: "opt_wal_checkpoint"
+      custom_solution: null
+      additional_requirements:
+        - "Perform on-demand FMEA on StorageWriter."
+      approvals:
+        - id: "APP-DATA-001-1"
+          reviewer:
+            name: "Alice Reviewer"
+            email: "alice@example.com"
+          disposition: "change_to_option"
+          selected_option_id: "opt_wal_checkpoint"
+          custom_solution: null
+          decided_at: "2026-12-17T09:18:00Z"
+          approved_in_version: "1.0"
+          status: "approved"
+      comments: []
+    relationships:
+      depends_on:
+        - "ARCH-001"
+      impacts: []
+      related_decisions:
+        - "ARCH-001"
+      related_requirements:
+        - "REQ-DURABILITY-001"
+      related_components:
+        - "src/telemetry/storage_writer.py"
+    lifecycle:
+      review_status: "reviewed"
+      approval_status: "approved"
+      approved_in_version: "1.0"
+      introduced_in_version: "1.0"
+      last_modified_in_version: "1.0"
+uncertainty_register: []
+review_evolution:
+  evolution_version: "1.1"
+  status: "completed"
+  frozen_at: null
+  expansion_requests:
+    - id: "AIR-EXP-001"
+      type: "raaml_fta"
+      kind: "investigation"
+      priority: "high"
+      target:
+        domain: "system_architecture"
+        section: "core_topology"
+        question_id: "ARCH-001"
+        code_targets:
+          - path: "src/telemetry/queue.cpp"
+            lines: "36-38"
+            symbol: "telemetry::EventLoop::step"
+            kind: "method"
+      request:
+        title: "RAAML FTA for telemetry data loss"
+        description: "Analyze fault paths leading to unrecoverable telemetry data loss and evaluate backpressure barrier controls."
+        raaml_request:
+          unwanted_event: "Unrecoverable telemetry data loss during burst ingestion"
+          component_name: "EventLoop"
+          subdir: "fta/data-loss"
+          controls_to_examine:
+            - "BoundedQueue backpressure barrier"
+            - "SQLite WAL durability checkpoint"
+        required_coverage:
+          - "INHIBIT barrier gate"
+          - "Queue overflow TransferOut subtree"
+        expected_outputs:
+          - "Closed fta-1.0 YAML in docs/70-validation/raaml/"
+      requested_actions:
+        - "investigate_existing_implementation"
+        - "generate_raaml_fta"
+      created_at: "2026-12-17T09:19:00Z"
+      author:
+        name: "Alice Reviewer"
+        email: "alice@example.com"
+      processing:
+        status: "resolved"
+        agent_response: "Created closed fta-1.0 tree and queue-overflow TransferOut subtree in docs/70-validation/raaml/fta/data-loss/."
+        resolved_in_version: "1.1"
+      review_impact:
+        questionnaire_update_required: true
+        existing_answers_must_be_preserved: true
+        new_questions_require_approval: true
+    - id: "AIR-EXP-002"
+      type: "raaml_fmea"
+      kind: "investigation"
+      priority: "high"
+      target:
+        domain: "data_architecture"
+        section: "storage_durability"
+        question_id: "DATA-001"
+        code_targets:
+          - path: "src/telemetry/storage_writer.py"
+            lines: "22-28"
+            symbol: "StorageWriter.flush_batch"
+            kind: "method"
+      request:
+        title: "RAAML FMEA for storage-writer"
+        description: "Evaluate LossOfFunction failure mode, WAL lock cause, telemetry-gap effect, and RPN mitigation."
+        raaml_request:
+          component_name: "storage-writer"
+          subdir: "fmea/storage-writer"
+          failure_modes:
+            - "LossOfFunction"
+          rpn_scale_note: "SEV 1-10, DET 1-10, OCC probability 0-1"
+        required_coverage:
+          - "LossOfFunction"
+          - "RPN history"
+        expected_outputs:
+          - "Closed fmea-1.0 YAML in docs/70-validation/raaml/"
+      requested_actions:
+        - "investigate_existing_implementation"
+        - "generate_raaml_fmea"
+      created_at: "2026-12-17T09:20:00Z"
+      author:
+        name: "Alice Reviewer"
+        email: "alice@example.com"
+      processing:
+        status: "resolved"
+        agent_response: "Created closed fmea-1.0 LossOfFunction analysis in docs/70-validation/raaml/fmea/storage-writer/."
+        resolved_in_version: "1.1"
+      review_impact:
+        questionnaire_update_required: true
+        existing_answers_must_be_preserved: true
+        new_questions_require_approval: true
+version_history:
+  - version: "1.0"
+    timestamp: "2026-12-17T09:00:00Z"
+    summary: "Initial architectural review with no default RAAML."
+    change_report:
+      questions_added:
+        - "ARCH-001"
+        - "DATA-001"
+      questions_modified: []
+      questions_superseded: []
+      questions_removed: []
+      diagrams_changed:
+        - "DIAG-SYS-001"
+      evidence_added:
+        - "src/telemetry/queue.cpp"
+        - "src/telemetry/storage_writer.py"
+      answers_preserved: []
+      decisions_requiring_reapproval: []
+      outstanding_expansion_requests: []
+      new_issues_discovered: []
+  - version: "1.1"
+    timestamp: "2026-12-17T10:00:00Z"
+    summary: "Add on-demand RAAML FTA (with INHIBIT control and queue-overflow TransferOut subtree) and StorageWriter FMEA."
+    change_report:
+      questions_added: []
+      questions_modified: []
+      questions_superseded: []
+      questions_removed: []
+      diagrams_changed:
+        - "AIR-RAAML-001"
+        - "AIR-RAAML-002"
+      evidence_added:
+        - "AIR-RAAML-001:docs/70-validation/raaml/fta/data-loss/data-loss.yaml"
+        - "AIR-RAAML-001:docs/70-validation/raaml/fta/data-loss/subtrees/queue-overflow.yaml"
+        - "AIR-RAAML-001:src/telemetry/queue.cpp:36-38 (telemetry::EventLoop::step)"
+        - "AIR-RAAML-001:src/telemetry/storage_writer.py:22-28 (StorageWriter.flush_batch)"
+        - "AIR-RAAML-002:docs/70-validation/raaml/fmea/storage-writer/storage-writer.yaml"
+        - "AIR-RAAML-002:src/telemetry/storage_writer.py:22-28 (StorageWriter.flush_batch)"
+      answers_preserved:
+        - "ARCH-001"
+        - "DATA-001"
+      decisions_requiring_reapproval: []
+      outstanding_expansion_requests: []
+      new_issues_discovered: []
+raaml_analyses:
+  - id: "AIR-RAAML-001"
+    title: "Telemetry Data Loss Fault Tree"
+    analysis_type: "fta"
+    yaml_path: "docs/70-validation/raaml/fta/data-loss/data-loss.yaml"
+    transfer_yaml_paths:
+      - "docs/70-validation/raaml/fta/data-loss/subtrees/queue-overflow.yaml"
+    expansion_request_id: "AIR-EXP-001"
+    summary: "Fault tree for burst telemetry data loss with backpressure INHIBIT barrier and queue-overflow TransferOut subtree."
+    unwanted_event: "Unrecoverable telemetry data loss during burst ingestion"
+    controls_assessed:
+      - "BoundedQueue backpressure barrier (INHIBIT barrier-gate)"
+      - "SQLite WAL durability checkpoint"
+    targets:
+      - path: "src/telemetry/queue.cpp"
+        lines: "36-38"
+        symbol: "telemetry::EventLoop::step"
+        kind: "method"
+      - path: "src/telemetry/storage_writer.py"
+        lines: "22-28"
+        symbol: "StorageWriter.flush_batch"
+        kind: "method"
+    related_decisions:
+      - "ARCH-001"
+      - "DATA-001"
+    element_links:
+      - element_id: "data-loss"
+        link_text: "EventLoop::step"
+        target_kind: "component"
+        code_target:
+          path: "src/telemetry/queue.cpp"
+          lines: "36-38"
+          symbol: "telemetry::EventLoop::step"
+          kind: "method"
+        note: "Top event entry point in ingestion loop."
+      - element_id: "wal-commit-fail"
+        link_text: "StorageWriter.flush_batch"
+        target_kind: "component"
+        code_target:
+          path: "src/telemetry/storage_writer.py"
+          lines: "22-28"
+          symbol: "StorageWriter.flush_batch"
+          kind: "method"
+        note: "WAL flush basic event source."
+      - element_id: "barrier-gate"
+        link_text: "backpressure"
+        target_kind: "decision"
+        target_id: "ARCH-001"
+        note: "Linked backpressure architecture decision."
+      - element_id: "ingest-drop"
+        link_text: "WAL commit"
+        target_kind: "raaml_analysis"
+        target_id: "AIR-RAAML-002"
+        note: "Companion FMEA for storage-writer."
+    lifecycle:
+      review_status: "unreviewed"
+      approval_status: "pending"
+      approved_in_version: null
+    approvals: []
+    comments: []
+  - id: "AIR-RAAML-002"
+    title: "Storage Writer LossOfFunction FMEA"
+    analysis_type: "fmea"
+    yaml_path: "docs/70-validation/raaml/fmea/storage-writer/storage-writer.yaml"
+    expansion_request_id: "AIR-EXP-002"
+    summary: "LossOfFunction FMEA for StorageWriter showing RPN reduction from 2.7 to 0.48 with bounded WAL checkpointing."
+    component_name: "storage-writer"
+    targets:
+      - path: "src/telemetry/storage_writer.py"
+        lines: "22-28"
+        symbol: "StorageWriter.flush_batch"
+        kind: "method"
+    related_decisions:
+      - "DATA-001"
+    element_links:
+      - element_id: "storage-writer"
+        link_text: "StorageWriter.flush_batch"
+        target_kind: "component"
+        code_target:
+          path: "src/telemetry/storage_writer.py"
+          lines: "22-28"
+          symbol: "StorageWriter.flush_batch"
+          kind: "method"
+        note: "Analyzed storage writer method."
+      - element_id: "wal-checkpoint-lock"
+        link_text: "checkpoint"
+        target_kind: "decision"
+        target_id: "DATA-001"
+        note: "Linked WAL durability decision."
+      - element_id: "telemetry-gap"
+        link_text: "Telemetry data loss"
+        target_kind: "raaml_analysis"
+        target_id: "AIR-RAAML-001"
+        note: "Companion FTA for system-level data loss."
+    lifecycle:
+      review_status: "unreviewed"
+      approval_status: "pending"
+      approved_in_version: null
+    approvals: []
+    comments: []

@@ -54,11 +54,13 @@ item.
 - **Limitation:** `tools/air/code_fingerprint.py`,
   `tools/air/verify_approvals.py`, and `tools/air/handover_review.py` calculate
   parsed component fingerprints for Python (`ast`), C, and C++ (`tree-sitter`,
-  `tree-sitter-c`, and `tree-sitter-cpp`). When a Python, C, or C++ component is
-  missing, has a different name, or identifies two or more items, the tools show
-  an error message. They do not select a line range automatically. For non-code
-  files (such as YAML, Markdown, shell, and CMake) and other languages, the
-  tools keep full-file SHA-256 fingerprints (`lines` is for display only).
+  `tree-sitter-c`, and `tree-sitter-cpp`). They also calculate recursive SHA-256
+  fingerprints for connected RAAML YAML files (with `TransferIn` subtrees) in
+  `docs/70-validation/raaml/`. When a Python, C, or C++ component is missing,
+  has a different name, or identifies two or more items, the tools show an error
+  message. They do not select a line range automatically. For non-code files
+  (such as YAML, Markdown, shell, and CMake) and other languages, the tools keep
+  full-file SHA-256 fingerprints (`lines` is for display only).
 - **Mitigation:** Record full `symbol` names and optional `component_kind`
   values for Python, C, and C++ targets (or set `component_kind: file` or
   `module` for whole-file targets). Use accurate 1-based `lines` values for
@@ -120,19 +122,32 @@ item.
 
 - **Limitation:** Target repositories that run Sphinx with `-W`
   (`docs-traceability-setup`) or source-text checks (`check_text.py`,
-  `ste_check.py`) can fail on AIR files in `docs/70-validation/air/`. Files not
-  in a `toctree` cause Sphinx `toc.not_included` errors. Canonical AIR YAML
-  files do not wrap lines at 80 columns so Python CLI tools and the HTML
-  application write the same layout. Generated reports copy verbatim project
-  text and human comments from YAML, which can fail STE scans.
-- **Mitigation:** Always keep YAML files for AIR reviews out of 80-column
-  line-length and prose-packing checks. Set `max_line_length = off` for
-  `docs/70-validation/air/**.{yaml,yml}` in `.editorconfig`, and add
-  `docs/70-validation/air` to `model.code_tag_exclude` in
-  `.docs-traceability-setup.yml`. Add `docs/70-validation/air/index.md` to the
-  target `toctree`, and pass `--orphan` to `tools/air/handover_review.py`
+  `ste_check.py`) can fail on AIR and RAAML files in `docs/70-validation/air/`
+  and `docs/70-validation/raaml/`. Files not in a `toctree` cause Sphinx
+  `toc.not_included` errors. Canonical AIR and RAAML YAML files do not wrap
+  lines at 80 columns. Generated reports copy verbatim project text and human
+  comments from YAML, which can fail STE scans.
+- **Mitigation:** Keep AIR and RAAML YAML files out of 80-column line-length and
+  prose-packing checks. Set `max_line_length = off` for
+  `docs/70-validation/air/**.{yaml,yml}` and
+  `docs/70-validation/raaml/**.{yaml,yml}` in `.editorconfig`. Add
+  `docs/70-validation/air` and `docs/70-validation/raaml` to
+  `model.code_tag_exclude` in `.docs-traceability-setup.yml`. Add
+  `docs/70-validation/air/index.md` and `docs/70-validation/raaml/index.md` to
+  the target `toctree`. Pass `--orphan` to `tools/air/handover_review.py`
   (`report`, `preflight`, and `verify`) for MyST `orphan: true` frontmatter and
-  80-column line length. Alternatively, keep `70-validation/air` out of Sphinx
-  (`exclude_patterns` in `conf.py`) and out of STE and source-text checks
-  (`.agent-scaffolding.yml` `exclude_paths`, `.editorconfig`, or `ste_check.py`
-  scan paths).
+  80-column line length. Alternatively, keep `70-validation/air` and
+  `70-validation/raaml` out of Sphinx (`exclude_patterns` in `conf.py`) and out
+  of STE and source-text checks (`.agent-scaffolding.yml` `exclude_paths`,
+  `.editorconfig`, or `ste_check.py` scan paths).
+
+## 11. On-Demand `raaml` Skill Runtime Dependency
+
+- **Limitation:** To validate and generate HTML for `raaml_analyses[]`, the
+  environment must have the `raaml` skill (based on OMG RAAML 1.1, with no
+  statement of conformance) available through Python import, `PATH`,
+  `RAAML_BIN`, `RAAML_SKILL`, or `--raaml-bin`. Reviews without
+  `raaml_analyses[]` do not use `raaml`.
+- **Mitigation:** Install the `raaml` skill in its `.venv` or pass `--raaml-bin`
+  to `tools/air/raaml_integration.py`, `tools/air/generate_app.py`, and
+  `tools/air/evolve_review.py regenerate` when RAAML expansions are present.

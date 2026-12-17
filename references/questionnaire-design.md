@@ -149,3 +149,20 @@ only when the human submits a `drill_down_code` expansion request:
   `alternatives`, optional `symbol`, `component_kind`, `content_sha256`,
   `approvals`, and `comments`) and `options` linked to related decisions.
   Multiple reviewers can then inspect, comment on, and approve code changes.
+
+## 7. On-Demand RAAML FTA and FMEA Diagrams
+
+Generate `raaml_analyses[]` (`AIR-RAAML-*`) only after the human submits a
+`raaml_fta` or `raaml_fmea` expansion request. The `raaml` skill is based on OMG
+RAAML 1.1 and does not state conformance or compliance.
+
+- Store closed `fta-1.0` YAML in `docs/70-validation/raaml/fta/<name>/` (with
+  `TransferOut` subtrees in `subtrees/`) and `fmea-1.0` YAML in
+  `docs/70-validation/raaml/fmea/<name>/`.
+- Never add custom link keys inside closed RAAML YAML files. Record
+  `element_links[]` (`element_id`, `link_text`, `target_kind`, `target_id` or
+  `code_target`) on the `raaml_analyses[]` entry in `docs/70-validation/air/`.
+- During HTML generation, AIR puts HTML-safe links into the generated SVG and
+  HTML diagram text in `<target>/build/air/` and `<target>/build/air/raaml/`.
+- Examine every generated RAAML diagram visually with the Section 5.1 checklist
+  before human handover.

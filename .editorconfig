@@ -20,9 +20,13 @@ indent_size = 4
 [*.{yaml,yml,json}]
 max_line_length = off
 
-# Exclude AIR review YAML files from 80-column line-length and prose-packing
+# Exclude AIR and RAAML YAML files from 80-column line-length and prose-packing
 # checks so Python CLI tools and the HTML app write one standard YAML layout.
 [docs/70-validation/air/**.{yaml,yml}]
+indent_size = 2
+max_line_length = off
+
+[docs/70-validation/raaml/**.{yaml,yml}]
 indent_size = 2
 max_line_length = off
 

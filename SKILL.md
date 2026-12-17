@@ -58,7 +58,7 @@ evidence, uncertainties, impact links, comparisons, and knowledge checks.
 
 ## Mandatory Target-Project Paths
 
-Every target project reviewed with `air` uses two separated locations:
+Every target project reviewed with `air` uses these separated locations:
 
 - **Enduring review and approval YAML (`<target>/docs/70-validation/air/`):** If
   `<target>/docs/70-validation/air/index.md` does not exist, make
@@ -67,38 +67,51 @@ Every target project reviewed with `air` uses two separated locations:
   Keep all canonical review, frozen handover, per-reviewer, and approved YAML
   files in this folder. Multiple reviewers can keep separate YAML files in this
   folder and merge them with `tools/air/merge_reviews.py`.
+- **On-demand RAAML YAML (`<target>/docs/70-validation/raaml/`):** Initial
+  reviews stay architectural with no default FTA or FMEA work. When the human
+  submits a `raaml_fta` or `raaml_fmea` expansion request, make this directory.
+  Then copy
+  [validation-raaml-index.md](assets/templates/validation-raaml-index.md) as
+  `index.md`. Keep closed `fta-1.0` files in `fta/<event-or-subsystem>/` (with
+  `TransferOut` subtrees in `subtrees/`) and `fmea-1.0` files in
+  `fmea/<component-or-subsystem>/`. Do not add custom keys to closed RAAML YAML
+  files. Keep approvals, comments, and `element_links[]` in
+  `docs/70-validation/air/` (`raaml_analyses[]`). The `raaml` skill is based on
+  OMG RAAML 1.1 and does not state conformance or compliance.
 - **Disposable HTML application for reviews (`<target>/build/air/`):** Generate
-  all HTML, CSS, JavaScript, and bundled browser assets into
-  `<target>/build/air/`. Direct all YAML output from the HTML app back into
-  `<target>/docs/70-validation/air/`. All Python CLI tools
-  (`tools/air/yaml_format.py`) and the HTML application
+  all HTML, CSS, JavaScript, bundled browser assets, and standalone RAAML HTML
+  diagrams (`<target>/build/air/raaml/`) into `<target>/build/air/`. Direct all
+  YAML output from the HTML app back into `<target>/docs/70-validation/air/`.
+  All Python CLI tools (`tools/air/yaml_format.py`) and the HTML application
   (`assets/templates/app/yaml-codec.js`) export one standard YAML layout and do
   not wrap lines at 80 columns. Standard `diff` tools then show only human
   decision, comment, and approval changes.
 
 ### Sphinx (`docs-traceability-setup`) and STE Integration
 
-Do not include YAML files for AIR reviews in 80-column line-length or
+Do not include AIR review YAML or RAAML YAML files in 80-column line-length or
 prose-packing checks (`check_text.py`). Set `max_line_length = off` for
-`docs/70-validation/air/**.{yaml,yml}` in `.editorconfig`, and add
-`docs/70-validation/air` to `model.code_tag_exclude` in
-`.docs-traceability-setup.yml` (when present).
+`docs/70-validation/air/**.{yaml,yml}` and
+`docs/70-validation/raaml/**.{yaml,yml}` in `.editorconfig`. Add
+`docs/70-validation/air` and `docs/70-validation/raaml` to
+`model.code_tag_exclude` in `.docs-traceability-setup.yml` (when present).
 
 When `<target>` builds documentation with Sphinx (`docs-traceability-setup`) or
 runs source-text and STE checks (`check_text.py`, `ste_check.py`), select one of
 these two setups:
 
 - **Include in Sphinx `toctree`:** Add `70-validation/index` (with `air/index`
-  in `docs/70-validation/index.md`) or `70-validation/air/index` to `{toctree}`
-  in `<target>/docs/index.md`. Pass `--orphan` to `tools/air/handover_review.py`
+  and `raaml/index` in `docs/70-validation/index.md`) or
+  `70-validation/air/index` and `70-validation/raaml/index` to `{toctree}` in
+  `<target>/docs/index.md`. Pass `--orphan` to `tools/air/handover_review.py`
   (`report`, `preflight`, and `verify`) for generated reports not in `toctree`
   to add MyST orphan frontmatter (`orphan: true`).
-- **Exclude `70-validation/air` from Sphinx and STE checks:** Add
-  `"70-validation/air"` to `exclude_patterns` in
-  `<target>/config/sphinx/conf.py` (or `<target>/docs/conf.py`). Add
-  `docs/70-validation/air` to `exclude_paths` in `.agent-scaffolding.yml` (or
-  remove it from `ste_check.py` and `check_text.py` scans) to keep generated AIR
-  files out of STE and source-text checks.
+- **Exclude `70-validation/air` and `70-validation/raaml` from Sphinx and STE
+  checks:** Add `"70-validation/air"` and `"70-validation/raaml"` to
+  `exclude_patterns` in `<target>/config/sphinx/conf.py` (or
+  `<target>/docs/conf.py`). Add `docs/70-validation/air` and
+  `docs/70-validation/raaml` to `exclude_paths` in `.agent-scaffolding.yml` (or
+  omit them from `ste_check.py` and `check_text.py` scans).
 
 See [references/workflows.md](references/workflows.md) for configuration
 snippets and [references/known-limitations.md](references/known-limitations.md)
@@ -227,20 +240,25 @@ See [evolution-and-regeneration.md](references/evolution-and-regeneration.md)
 for full expansion, freeze, handover, and regeneration rules.
 
 Initial reviews stay at an architectural level and do not include line-by-line
-code walkthroughs by default. When the human finds gaps, errors, or code areas
-where deeper review is necessary, they submit AIR Expansion Requests
-(`AIR-EXP-*`). For specified files, classes, functions, or line ranges, they use
-`drill_down_code`. They then freeze the review (`review.status: frozen`) and
-export the handover YAML and manifest to `<target>/docs/70-validation/air/` (or
-run `tools/air/evolve_review.py freeze` / `handover`).
+code walkthroughs or RAAML analyses by default. When the human finds gaps or
+areas for deeper analysis, they submit AIR Expansion Requests (`AIR-EXP-*`).
+They use `drill_down_code` for source walkthroughs, `raaml_fta` for an unwanted
+top event and its controls, and `raaml_fmea` for a component and failure mode
+classes (based on OMG RAAML 1.1). They then freeze the review (`review.status:
+frozen`) and export the handover YAML and manifest to
+`<target>/docs/70-validation/air/` (or run `tools/air/evolve_review.py freeze` /
+`handover`).
 
-The agent examines `<target>` again and builds an evolution patch. It runs
-`tools/air/evolve_review.py regenerate --generate-app` to increase
-`review.version` and write the 10-field `change_report`. This step preserves all
-previous IDs and answers, validates `--previous`, and updates
-`<target>/build/air/`. When regeneration adds or changes Mermaid or RAAML
-diagrams, do the mandatory visual review of diagrams in `<target>/build/air/`
-again before human handover.
+The agent examines `<target>` again and builds an evolution patch. For RAAML
+expansions, it writes closed `fta-1.0` or `fmea-1.0` YAML in clear directories
+under `<target>/docs/70-validation/raaml/` and links diagram elements through
+`raaml_analyses[].element_links[]`. It runs `tools/air/evolve_review.py
+regenerate --generate-app --repo "<target>"` to increase `review.version` and
+write the 10-field `change_report`. This step preserves all previous IDs and
+answers, validates `--previous` and connected RAAML YAML, and updates
+`<target>/build/air/` and `<target>/build/air/raaml/`. When regeneration adds or
+changes Mermaid or RAAML diagrams, do the mandatory visual review of diagrams in
+`<target>/build/air/` again before human handover.
 
 ### Phase 6: Review Completion and Approval
 
@@ -249,22 +267,24 @@ gates, final reporting, handover preflight, and conformance rules.
 
 Run `tools/air/handover_review.py check --strict-completion --repo "<target>"`
 to verify zero open expansion requests, zero dependency conflicts, valid schema,
-and complete coverage. Leave deferred items explicitly unresolved (`defer`).
-Seal the approved YAML with `tools/air/handover_review.py approve --repo
-"<target>" --stamp-hashes` to record `review.status: approved`,
-`review.approvals[]`, `refactoring_handover.ready_for_handover: true`, source
-and item fingerprints, and `review.integrity.content_sha256`. Sign commits that
-add newly approved items (`git commit -S`) with a key whose email matches
-`reviewer.email`. Generate the 14-section final AIR report (wrapped to 80
-columns) with `tools/air/handover_review.py report`. Add `--orphan` to write
+and complete coverage (with `raaml_analyses[]`). Leave deferred items explicitly
+unresolved (`defer`). Seal the approved YAML with `tools/air/handover_review.py
+approve --repo "<target>" --stamp-hashes` to record `review.status: approved`,
+`review.approvals[]`, `refactoring_handover.ready_for_handover: true`, source,
+RAAML YAML, and item fingerprints, and `review.integrity.content_sha256`. Sign
+commits that add newly approved items (`git commit -S`) with a key whose email
+matches `reviewer.email`. Generate the 15-section final AIR report (wrapped to
+80 columns, with Section 15 for RAAML FTA and FMEA) with
+`tools/air/handover_review.py report --repo "<target>"`. Add `--orphan` to write
 MyST `orphan: true` frontmatter for Sphinx targets.
 
-When an approved YAML item, a cited code component, or a non-code file changes
-later, the target `pre-commit` hook blocks the commit. It also blocks commits
-when a Python, C, or C++ component is missing, has a new name, or identifies two
-or more items. Run `tools/air/verify_approvals.py fix --repo "<target>"` to set
-affected items to `needs_reapproval` and remove stale `approvals` and
-`comments`. Then stage the updated YAML.
+The target `pre-commit` hook blocks commits when an approved YAML item, a cited
+component, or a non-code file changes. It also blocks commits when a connected
+RAAML YAML file or `TransferIn` subtree changes. Commits also fail when a
+Python, C, or C++ component is missing, renamed, or ambiguous. Run
+`tools/air/verify_approvals.py fix --repo "<target>"` to set affected items to
+`needs_reapproval` and remove stale `approvals` and `comments`. Then stage the
+updated YAML.
 
 ### Phase 7: Refactoring Handover
 
@@ -293,6 +313,8 @@ conformance report, and verify that approved human decisions did not change.
 - *"Validate `docs/70-validation/air/air-review-v1.0.yaml`."*
 - *"Process the frozen AIR expansion requests in `docs/70-validation/air/` and
   regenerate `build/air/`."*
+- *"Run an on-demand RAAML FTA for telemetry data loss and an FMEA for the
+  storage writer."*
 - *"Finalize and seal the approved AIR specification for refactoring handover."*
 - *"Create a phased refactoring plan from the approved AIR YAML in
   `docs/70-validation/air/`."*
@@ -311,8 +333,9 @@ conformance report, and verify that approved human decisions did not change.
 - [yaml-schema.md](references/yaml-schema.md): Schema v1.0.0, strict rules,
   approval traceability, validation CLI, and migrations.
 - [evolution-and-regeneration.md](references/evolution-and-regeneration.md):
-  Expansion requests, `drill_down_code` walkthroughs, freeze and handover
-  packages, `evolve_review.py` regeneration, and change reports.
+  Expansion requests, `drill_down_code` walkthroughs, on-demand `raaml_fta` and
+  `raaml_fmea` expansions, freeze and handover packages, `evolve_review.py`
+  regeneration, and change reports.
 - [refactoring-handover.md](references/refactoring-handover.md): Phase 6
   completion checks and final reporting, Phase 7 refactoring handover contract
   and preflight gate, and Phase 8 conformance verification
@@ -323,3 +346,6 @@ conformance report, and verify that approved human decisions did not change.
 - [lifecycle sample](assets/examples/lifecycle/README.md): Complete eight-phase
   sample review (`v1.0` through freeze, regeneration, approval, and conformance)
   for `pulse-telemetry`.
+- [RAAML lifecycle sample](assets/examples/raaml-lifecycle/README.md):
+  End-to-end `raaml_fta` and `raaml_fmea` expansion, regeneration, offline HTML,
+  and Section 15 report sample for `pulse-telemetry-raaml`.

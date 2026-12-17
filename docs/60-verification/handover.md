@@ -67,3 +67,24 @@ and FMEA report section with `--orphan` and Sphinx `-W`. That section shows
 summary tables, control results, RPN values, `docs/70-validation/raaml/` paths,
 `build/air/raaml/` HTML links, and component traceability links.
 ```
+
+```{ver} Verify end-to-end RAAML lifecycle sample and offline HTML output
+---
+id: VER_HANDOVER_0005
+status: active
+tags: e2e
+verifies: >-
+  SYS_CORE_0001, SWR_CORE_0001, SYS_APP_0001, SYS_EVOLUTION_0001,
+  SYS_HANDOVER_0001
+---
+
+`RaamlSampleLifecycleTests` in `tests/handover/test_raaml_sample_lifecycle.py`
+examines the sample in `assets/examples/raaml-lifecycle/` for
+{need}`SYS_CORE_0001`, {need}`SWR_CORE_0001`, {need}`SYS_APP_0001`,
+{need}`SYS_EVOLUTION_0001`, and {need}`SYS_HANDOVER_0001`. It validates closed
+FTA (with `TransferOut` subtree) and FMEA YAML files in
+`docs/70-validation/raaml/` and runs `raaml_fta` and `raaml_fmea` regeneration
+again. It tests offline HTML with element links in `build/air/` and
+`build/air/raaml/`, hash sealing, preflight, and Section 15 of the review
+report.
+```

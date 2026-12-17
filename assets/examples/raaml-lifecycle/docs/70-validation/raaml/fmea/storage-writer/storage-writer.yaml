@@ -1,0 +1,26 @@
+# Copyright (c) 2026 Deniz Eren <deniz.eren@outlook.com>
+# SPDX-License-Identifier: MIT
+
+format: fmea-1.0
+item:
+  name: storage-writer
+  description: SQLite WAL batch writer in StorageWriter.flush_batch
+  id: TEL-STORAGE-WRITER
+failureMode:
+  kind: LossOfFunction
+  description: Writer drops telemetry batches when WAL checkpoint stalls
+  detectability: 3
+  premitigationDetectabilities: [6]
+causes:
+  wal-checkpoint-lock:
+    description: Long checkpoint blocks StorageWriter.flush_batch commits
+    occurrence: 0.02
+    premitigationOccurrences: [0.05]
+effects:
+  telemetry-gap:
+    description: Telemetry data loss occurs during burst ingestion window
+    severity: 8
+    premitigationSeverities: [9]
+rpn:
+  RPN: 0.48
+  previousRPNValues: [2.7]

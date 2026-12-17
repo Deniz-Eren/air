@@ -1,0 +1,27 @@
+# Copyright (c) 2026 Deniz Eren <deniz.eren@outlook.com>
+# SPDX-License-Identifier: MIT
+
+format: fta-1.0
+tree:
+  name: queue-overflow
+  description: BoundedQueue overflow subtree during UDP burst traffic
+  transferOut: true
+  topEvent: queue-full
+events:
+  queue-full:
+    kind: TopEvent
+    description: BoundedQueue::push rejects frames because depth reached limit
+  udp-burst:
+    kind: BasicEvent
+    description: Sensor burst exceeds configured ingestion queue capacity
+    probability: 0.01
+  slow-flush:
+    kind: BasicEvent
+    description: StorageWriter.flush_batch stalls during WAL checkpoint
+    probability: 0.005
+gates:
+  overflow-gate:
+    kind: AND
+    description: Burst traffic combined with slow WAL flush fills the queue
+    inputs: [udp-burst, slow-flush]
+    output: queue-full

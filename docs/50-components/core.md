@@ -21,11 +21,14 @@ Sphinx page for {need}`ARC_CORE_0001`.
 :status: active
 :refines: ARC_CORE_0001, ICD_CORE_0001
 :satisfies: SWR_CORE_0001, SWR_CORE_0004, SWR_SCHEMA_0003
-:traces: ADR_0004, ADR_0006, ADR_0007, ADR_0010
+:traces: ADR_0004, ADR_0006, ADR_0007, ADR_0010, ADR_0012
 
-Root `SKILL.md`, `scripts/air-python`, `references/*.md`, and starter templates
-under `assets/templates/` supply the modular AIR methodology and 8-phase
-workflow for {need}`ARC_CORE_0001`. They also supply the 13-domain segregated
-taxonomy, integration and `skills` subsections, `docs/70-validation/air/` setup,
-and mandatory visual review of generated diagrams.
+Root `SKILL.md`, `README.md`, `scripts/air-python`, `references/*.md`, starter
+templates under `assets/templates/`, and lifecycle samples under
+`assets/examples/` supply the AIR workflow for {need}`ARC_CORE_0001`. They
+supply the 13-domain segregated taxonomy, integration and `skills` subsections,
+`docs/70-validation/air/` setup, and visual review of generated diagrams. They
+also record on-demand `raaml_fta` and `raaml_fmea` expansions,
+`docs/70-validation/raaml/` layout, and `element_links[]`. They record target
+tool settings and the RAAML lifecycle sample (based on OMG RAAML 1.1).
 ```

@@ -1,0 +1,93 @@
+# Copyright (c) 2026 Deniz Eren <deniz.eren@outlook.com>
+# SPDX-License-Identifier: MIT
+
+handover_type: "air_review_evolution"
+review_id: "AIR-REV-RAAML-001"
+review_version: "1.0"
+suggested_next_version: "1.1"
+schema_version: "1.0.0"
+skill_version: "0.1.0"
+project_name: "pulse-telemetry-raaml"
+repository_path: "assets/examples/raaml-lifecycle"
+commit_ref: "a1b2c3d4e5f6"
+status: "frozen"
+frozen_at: "2026-12-17T09:25:00Z"
+content_sha256: "795e50e2148f1cd7236dbf509694dca6f1cfdf23b8e9ce007404ff1d10fa9a27"
+target_yaml_path: "docs/70-validation/air/v1.0-frozen.yaml"
+pending_expansion_ids:
+  - "AIR-EXP-001"
+  - "AIR-EXP-002"
+pending_expansions:
+  - id: "AIR-EXP-001"
+    type: "raaml_fta"
+    kind: "investigation"
+    priority: "high"
+    title: "RAAML FTA for telemetry data loss"
+    description: "Analyze fault paths leading to unrecoverable telemetry data loss and evaluate backpressure barrier controls."
+    target:
+      domain: "system_architecture"
+      section: "core_topology"
+      question_id: "ARCH-001"
+      code_targets:
+        - path: "src/telemetry/queue.cpp"
+          lines: "36-38"
+          symbol: "telemetry::EventLoop::step"
+          kind: "method"
+    requested_actions:
+      - "investigate_existing_implementation"
+      - "generate_raaml_fta"
+    raaml_request:
+      unwanted_event: "Unrecoverable telemetry data loss during burst ingestion"
+      component_name: "EventLoop"
+      subdir: "fta/data-loss"
+      controls_to_examine:
+        - "BoundedQueue backpressure barrier"
+        - "SQLite WAL durability checkpoint"
+    raaml_format: "fta-1.0"
+    raaml_target_dir: "docs/70-validation/raaml/fta/data-loss"
+    required_coverage:
+      - "INHIBIT barrier gate"
+      - "Queue overflow TransferOut subtree"
+    expected_outputs:
+      - "Closed fta-1.0 YAML in docs/70-validation/raaml/"
+  - id: "AIR-EXP-002"
+    type: "raaml_fmea"
+    kind: "investigation"
+    priority: "high"
+    title: "RAAML FMEA for storage-writer"
+    description: "Evaluate LossOfFunction failure mode, WAL lock cause, telemetry-gap effect, and RPN mitigation."
+    target:
+      domain: "data_architecture"
+      section: "storage_durability"
+      question_id: "DATA-001"
+      code_targets:
+        - path: "src/telemetry/storage_writer.py"
+          lines: "22-28"
+          symbol: "StorageWriter.flush_batch"
+          kind: "method"
+    requested_actions:
+      - "investigate_existing_implementation"
+      - "generate_raaml_fmea"
+    raaml_request:
+      component_name: "storage-writer"
+      subdir: "fmea/storage-writer"
+      failure_modes:
+        - "LossOfFunction"
+      rpn_scale_note: "SEV 1-10, DET 1-10, OCC probability 0-1"
+    raaml_format: "fmea-1.0"
+    raaml_target_dir: "docs/70-validation/raaml/fmea/storage-writer"
+    required_coverage:
+      - "LossOfFunction"
+      - "RPN history"
+    expected_outputs:
+      - "Closed fmea-1.0 YAML in docs/70-validation/raaml/"
+regeneration_instructions:
+  - "Validate docs/70-validation/air/v1.0-frozen.yaml with scripts/validate_review.py."
+  - "Examine every entry in pending_expansions against the target repository in read-only mode without relying on chat history."
+  - "Keep every existing decision ID and human_decision intact; supersede an ID with superseded_by only if its underlying meaning changes materially."
+  - "For drill_down_code requests, add code_walkthroughs (AIR-CW-*) linked via expansion_request_id with the requested drill_down_mode."
+  - "For raaml_fta and raaml_fmea requests, use the raaml skill (based on OMG RAAML 1.1) to write closed fta-1.0 and fmea-1.0 YAML files in clear directories in docs/70-validation/raaml/ (for example fta/<event>/ or fmea/<component>/) and ensure docs/70-validation/raaml/index.md exists."
+  - "Validate every RAAML YAML file and any TransferIn or TransferOut subtrees with raaml validate or tools/air/raaml_integration.py validate --repo <target> without adding custom keys to the closed RAAML YAML."
+  - "Record each analysis in raaml_analyses[] (AIR-RAAML-*) with add_raaml_analyses linked via expansion_request_id, attach diagram traceability in element_links[], and run evolve_review.py regenerate with --repo <target>."
+  - "Regenerate to v1.1 with tools/air/evolve_review.py regenerate to record the change_report and validate transitions with --previous."
+  - "Regenerate the disposable offline HTML app in build/air/ with tools/air/generate_app.py for continued human review."

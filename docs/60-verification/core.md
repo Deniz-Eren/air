@@ -56,10 +56,12 @@ reference layout satisfy {need}`SYS_CORE_0001` and {need}`SWR_CORE_0001`.
 `SkillStructureTests` in `tests/core/test_skill_structure.py` validates
 `SKILL.md` frontmatter, reference links, `docs/70-validation/air/` rules, and
 `questionnaire-starter.yaml` category segregation. It validates the 1:1
-`system_skill` rule and the `project_local` skill rule in
-`references/domain-taxonomy.md`. It also validates the visual review of diagrams
-across `SKILL.md` and `references/` for {need}`SYS_CORE_0001`,
-{need}`SWR_CORE_0001`, {need}`SWR_CORE_0004`, and {need}`SWR_SCHEMA_0003`.
+`system_skill` rule, the `project_local` skill rule, and the visual review of
+diagrams across `SKILL.md` and `references/`. It also validates on-demand
+`raaml_fta` and `raaml_fmea` documentation, `docs/70-validation/raaml/` rules,
+and target tool settings in `SKILL.md`, `references/`, and `README.md`. It
+examines OMG RAAML 1.1 wording for {need}`SYS_CORE_0001`, {need}`SWR_CORE_0001`,
+{need}`SWR_CORE_0004`, and {need}`SWR_SCHEMA_0003`.
 ```
 
 ```{ver} Verify the standalone Python script for AIR

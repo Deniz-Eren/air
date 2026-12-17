@@ -1,0 +1,38 @@
+# Copyright (c) 2026 Deniz Eren <deniz.eren@outlook.com>
+# SPDX-License-Identifier: MIT
+
+format: fta-1.0
+tree:
+  name: telemetry-data-loss
+  description: Unwanted telemetry data loss during burst ingestion
+  transferOut: false
+  topEvent: data-loss
+events:
+  data-loss:
+    kind: TopEvent
+    description: Unrecoverable telemetry frames lost inside EventLoop::step
+  ingest-drop:
+    kind: IntermediateEvent
+    description: Ingestion path drops frames before durable WAL commit
+  wal-commit-fail:
+    kind: BasicEvent
+    description: SQLite WAL flush fails inside StorageWriter.flush_batch
+    probability: 0.002
+  backpressure-disabled:
+    kind: HouseEvent
+    description: BoundedQueue backpressure guard is disabled in config
+    probability: OCCURS
+gates:
+  drop-gate:
+    kind: OR
+    description: Queue overflow subtree or WAL commit failure drops frames
+    inputs:
+      - wal-commit-fail
+      - tree: subtrees/queue-overflow.yaml
+    output: ingest-drop
+  barrier-gate:
+    kind: INHIBIT
+    description: Frame drop causes data loss only when backpressure is disabled
+    inputs: [ingest-drop]
+    condition: [backpressure-disabled]
+    output: data-loss

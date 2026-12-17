@@ -73,6 +73,38 @@ Each `drill_down_code` request supplies:
 Link each generated walkthrough (`AIR-CW-*`) to its source request through
 `expansion_request_id`.
 
+### 3.1 On-Demand RAAML FTA and FMEA (`raaml_fta`, `raaml_fmea`)
+
+Initial reviews stay architectural and do not include FTA or FMEA work by
+default. Do not make `<target>/docs/70-validation/raaml/` until the human
+submits a `raaml_fta` or `raaml_fmea` expansion request. The `raaml` skill is
+based on OMG RAAML 1.1 and does not state conformance or compliance.
+
+Structured `request.raaml_request` fields:
+
+- **`raaml_fta`:** `unwanted_event` (required), optional `component_name`,
+  `subdir` (for example `fta/telemetry-data-loss`), and `controls_to_examine[]`.
+- **`raaml_fmea`:** `component_name` (required), optional `failure_modes[]`
+  (`LossOfFunction`, `PartialFunction`, `IntermittentFunction`,
+  `DelayedFunction`, `ExceedingFunction`, `DegradationOfFunction`,
+  `UnintendedFunction`), `subdir` (for example `fmea/storage-writer`), and
+  `rpn_scale_note`.
+
+Directory and link rules:
+
+- Make `<target>/docs/70-validation/raaml/index.md` from
+  [validation-raaml-index.md](../assets/templates/validation-raaml-index.md).
+- Keep closed `fta-1.0` files in `docs/70-validation/raaml/fta/<name>/` (with
+  `TransferOut` subtrees in `subtrees/`) and `fmea-1.0` files in
+  `docs/70-validation/raaml/fmea/<name>/`.
+- Do not add custom keys to closed `fta-1.0` or `fmea-1.0` YAML files. Keep
+  review metadata, `approvals[]`, `comments[]`, and diagram `element_links[]`
+  (`decision`, `walkthrough`, `raaml_analysis`, or `component`) in
+  `docs/70-validation/air/` (`raaml_analyses[]`, `AIR-RAAML-*`).
+- Generate in-page diagrams and standalone HTML files in
+  `<target>/build/air/raaml/`. See the [RAAML lifecycle
+  sample](../assets/examples/raaml-lifecycle/README.md).
+
 ## 4. Formal Review Freeze and Handover Package
 
 You can collect more than 1 expansion request before 1 regeneration cycle. After
