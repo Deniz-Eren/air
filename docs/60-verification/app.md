@@ -144,3 +144,26 @@ approvals and comments. They also verify element link movement in the
 application to decisions, walkthroughs, RAAML analyses, and code drill-down
 steps, plus opposite links on decisions and walkthroughs.
 ```
+
+```{ver} Verify controls to remove active-reviewer approvals and comments
+---
+id: VER_APP_0010
+status: active
+tags: integration
+verifies: SYS_APP_0001, SWR_APP_0001, SWR_APP_0004, SWR_APP_0006
+---
+
+`ReviewerClearStateTests` and `ReviewerClearAppUiTests` in
+`tests/app/test_reviewer_clear_app.py` verify `assets/templates/app/index.html`,
+`assets/templates/app/state.js`, `assets/templates/app/app.js`, and
+`assets/templates/app/styles.css` for {need}`SYS_APP_0001`,
+{need}`SWR_APP_0001`, {need}`SWR_APP_0004`, and {need}`SWR_APP_0006`.
+
+They test controls to remove approvals, remove comments, and set items back to
+initial empty values on decisions, walkthroughs, annotations, and RAAML
+analyses. They also test the report-wide `Clear My Review` window
+(`#btn-clear-my-review`) that can set items back to initial empty values. They
+make sure that actions change only entries of the active reviewer and keep
+entries from other reviewers unchanged. They also verify freeze and superseded
+locks and valid YAML output.
+```

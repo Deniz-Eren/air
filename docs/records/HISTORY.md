@@ -20,6 +20,31 @@ Keep entries newest first without changes to their initial IDs or links.
 :columns: id; title; status; traces as "Traces to"; traces_back as "Traced by"
 ```
 
+### TSK_0027 — Add controls to remove active-reviewer approvals and comments
+
+```{task} Add controls to remove active-reviewer approvals and comments
+---
+id: TSK_0027
+status: done
+traces: >-
+  SYS_APP_0001, SWR_APP_0001, SWR_APP_0004, SWR_APP_0006
+---
+
+Completed 2026-12-17. Extended `assets/templates/app/state.js`,
+`assets/templates/app/app.js`, `assets/templates/app/index.html`, and
+`assets/templates/app/styles.css` with active-reviewer controls. The active
+reviewer can remove their approval, remove their comments, and set an item back
+to initial empty values. Added these controls on decisions, code walkthroughs,
+annotations, and RAAML analyses.
+
+Added a report-wide `Clear My Review` button (`#btn-clear-my-review`) and
+window. The window removes all approvals and comments for the active reviewer,
+and can set items with no active approval to initial empty values. Kept entries
+from other reviewers unchanged, obeyed freeze and superseded locks, updated
+`COMP_APP_0001`, added `VER_APP_0010`, and added tests in
+`tests/app/test_reviewer_clear_app.py`.
+```
+
 ### TSK_0024 — Add the RAAML Analyses section to the HTML application
 
 ```{task} Add the RAAML Analyses section to the HTML application

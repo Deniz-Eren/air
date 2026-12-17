@@ -461,6 +461,12 @@ pre {
   color: #ffffff;
 }
 
+.btn-danger {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #ffffff;
+}
+
 .btn-secondary {
   background: var(--surface);
   color: var(--text);
@@ -606,6 +612,15 @@ pre {
   background: var(--bg);
   margin-bottom: 8px;
   font-size: 13px;
+}
+
+.comment-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 4px;
 }
 
 .warning-box {

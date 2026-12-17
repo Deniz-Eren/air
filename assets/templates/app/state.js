@@ -467,6 +467,138 @@
     );
   }
 
+  function actorEmailKey(actor) {
+    const norm = normalizeActor(actor);
+    return norm.email ? norm.email.toLowerCase() : "";
+  }
+
+  function matchesActorEmail(entryActor, emailKey) {
+    return Boolean(
+      emailKey &&
+        entryActor &&
+        typeof entryActor.email === "string" &&
+        entryActor.email.trim().toLowerCase() === emailKey
+    );
+  }
+
+  function hasReviewerApproval(approvals, reviewer) {
+    if (!isValidActor(reviewer) || !Array.isArray(approvals)) {
+      return false;
+    }
+    const key = actorEmailKey(reviewer);
+    return approvals.some(
+      (a) => a && a.status === "approved" && matchesActorEmail(a.reviewer, key)
+    );
+  }
+
+  function hasActiveDecisionRecord(approvals) {
+    return (approvals || []).some(
+      (a) =>
+        a &&
+        (a.status === "approved" ||
+          a.status === "deferred" ||
+          a.status === "rejected")
+    );
+  }
+
+  function recomputeDecisionLifecycle(model, dec) {
+    const hd = dec.human_decision;
+    const lc = dec.lifecycle;
+    const remApproved = (hd.approvals || []).find(
+      (a) => a && a.status === "approved"
+    );
+    const remRejected = (hd.approvals || []).find(
+      (a) => a && a.status === "rejected"
+    );
+    if (remApproved) {
+      lc.review_status = "reviewed";
+      lc.approval_status = "approved";
+      lc.approved_in_version =
+        remApproved.approved_in_version || model.review.version;
+    } else if (hd.disposition === "defer") {
+      lc.review_status = "reviewed";
+      lc.approval_status = "deferred";
+      lc.approved_in_version = null;
+    } else if (hd.disposition === "requires_investigation") {
+      lc.review_status = "needs_investigation";
+      lc.approval_status = "pending";
+      lc.approved_in_version = null;
+    } else if (hd.disposition === "pending") {
+      lc.review_status = "unreviewed";
+      lc.approval_status = "pending";
+      lc.approved_in_version = null;
+    } else {
+      lc.review_status = "reviewed";
+      lc.approval_status = remRejected ? "rejected" : "pending";
+      lc.approved_in_version = null;
+    }
+    lc.last_modified_in_version = model.review.version;
+  }
+
+  function recomputeItemLifecycle(model, item) {
+    const apps = item.approvals || [];
+    const remApproved = apps.find((a) => a && a.status === "approved");
+    const remRejected = apps.find((a) => a && a.status === "rejected");
+    if (remApproved) {
+      item.lifecycle = {
+        review_status: "reviewed",
+        approval_status: "approved",
+        approved_in_version:
+          remApproved.approved_in_version || model.review.version,
+      };
+    } else if (remRejected) {
+      item.lifecycle = {
+        review_status: "reviewed",
+        approval_status: "rejected",
+        approved_in_version: null,
+      };
+    } else {
+      item.lifecycle = {
+        review_status: "unreviewed",
+        approval_status: "pending",
+        approved_in_version: null,
+      };
+    }
+  }
+
+  function recomputeAnnotationStatus(ann) {
+    const remApproved = (ann.approvals || []).some(
+      (a) => a && a.status === "approved"
+    );
+    ann.approval_status = remApproved ? "approved" : "pending";
+  }
+
+  function removeOwnedCommentFromList(comments, commentId, actor) {
+    const list = Array.isArray(comments) ? comments : [];
+    const idx = list.findIndex((c) => c && c.id === commentId);
+    if (idx < 0) {
+      throw new Error("Unknown comment ID: " + String(commentId));
+    }
+    const key = actorEmailKey(actor);
+    if (!matchesActorEmail(list[idx].author, key)) {
+      throw new Error(
+        "Only comments authored by the active reviewer can be removed."
+      );
+    }
+    return list.splice(idx, 1)[0];
+  }
+
+  function isDecisionInDefaultState(dec) {
+    const hd = dec.human_decision || {};
+    const lc = dec.lifecycle || {};
+    return (
+      hd.disposition === "pending" &&
+      (hd.selected_option_id === null ||
+        hd.selected_option_id === undefined) &&
+      (hd.custom_solution === null || hd.custom_solution === undefined) &&
+      (!Array.isArray(hd.additional_requirements) ||
+        hd.additional_requirements.length === 0) &&
+      lc.review_status === "unreviewed" &&
+      lc.approval_status === "pending" &&
+      (lc.approved_in_version === null || lc.approved_in_version === undefined)
+    );
+  }
+
   function updateDecision(model, decisionId, payload, reviewer, nowIso) {
     if (isFrozen(model)) {
       throw new Error("Review is frozen; decision editing is disabled.");
@@ -1049,6 +1181,724 @@
     leaveApprovedReview(model);
     model.review.updated_at = ts;
     return entry;
+  }
+
+  function unapproveDecision(model, decisionId, reviewer, nowIso) {
+    if (isFrozen(model)) {
+      throw new Error("Review is frozen; decision editing is disabled.");
+    }
+    const dec = findDecision(model, decisionId);
+    if (isSupersededLifecycle(dec.lifecycle)) {
+      throw new Error("Superseded decision '" + dec.id + "' cannot be edited.");
+    }
+    const actor = requireValidActor(reviewer);
+    const key = actorEmailKey(actor);
+    const hd = dec.human_decision;
+    const before = Array.isArray(hd.approvals) ? hd.approvals : [];
+    const kept = before.filter(
+      (a) =>
+        !(a && a.status === "approved" && matchesActorEmail(a.reviewer, key))
+    );
+    const removed = before.length - kept.length;
+    if (removed === 0) {
+      throw new Error(
+        "No active approval found for " + actor.email + " on " + dec.id + "."
+      );
+    }
+    const ts = isoNow(nowIso);
+    hd.approvals = kept;
+    recomputeDecisionLifecycle(model, dec);
+    leaveApprovedReview(model);
+    model.review.updated_at = ts;
+    return { decision: dec, approvalsRemoved: removed };
+  }
+
+  function resetDecisionToDefault(model, decisionId, reviewer, nowIso) {
+    if (isFrozen(model)) {
+      throw new Error("Review is frozen; decision editing is disabled.");
+    }
+    const dec = findDecision(model, decisionId);
+    if (isSupersededLifecycle(dec.lifecycle)) {
+      throw new Error("Superseded decision '" + dec.id + "' cannot be edited.");
+    }
+    const actor = requireValidActor(reviewer);
+    const key = actorEmailKey(actor);
+    const ts = isoNow(nowIso);
+    const hd = dec.human_decision;
+
+    const oldApps = Array.isArray(hd.approvals) ? hd.approvals : [];
+    const keptApps = oldApps.filter(
+      (a) => !(a && matchesActorEmail(a.reviewer, key))
+    );
+    const approvalsRemoved = oldApps.length - keptApps.length;
+    hd.approvals = keptApps;
+
+    const oldCmts = Array.isArray(hd.comments) ? hd.comments : [];
+    const keptCmts = oldCmts.filter(
+      (c) => !(c && matchesActorEmail(c.author, key))
+    );
+    const commentsRemoved = oldCmts.length - keptCmts.length;
+    hd.comments = keptCmts;
+
+    const otherActive = hasActiveDecisionRecord(keptApps);
+    let resetToDefaults = false;
+    if (!otherActive && !isDecisionInDefaultState(dec)) {
+      hd.disposition = "pending";
+      hd.selected_option_id = null;
+      hd.custom_solution = null;
+      hd.additional_requirements = [];
+      resetToDefaults = true;
+    }
+    const changed =
+      approvalsRemoved > 0 || commentsRemoved > 0 || resetToDefaults;
+    if (changed) {
+      recomputeDecisionLifecycle(model, dec);
+      leaveApprovedReview(model);
+      model.review.updated_at = ts;
+    }
+    return {
+      decision: dec,
+      approvalsRemoved: approvalsRemoved,
+      commentsRemoved: commentsRemoved,
+      resetToDefaults: resetToDefaults,
+      otherApprovalsRemaining: otherActive,
+      changed: changed,
+    };
+  }
+
+  function removeDecisionComment(
+    model,
+    decisionId,
+    commentId,
+    reviewer,
+    nowIso
+  ) {
+    if (isFrozen(model)) {
+      throw new Error("Review is frozen; removing comments is disabled.");
+    }
+    const dec = findDecision(model, decisionId);
+    if (isSupersededLifecycle(dec.lifecycle)) {
+      throw new Error("Superseded decision '" + dec.id + "' cannot be edited.");
+    }
+    const actor = requireValidActor(reviewer);
+    const removed = removeOwnedCommentFromList(
+      dec.human_decision.comments,
+      commentId,
+      actor
+    );
+    leaveApprovedReview(model);
+    model.review.updated_at = isoNow(nowIso);
+    return removed;
+  }
+
+  function unapproveWalkthrough(model, walkthroughId, reviewer, nowIso) {
+    if (isFrozen(model)) {
+      throw new Error("Review is frozen; walkthrough editing is disabled.");
+    }
+    const cw = findWalkthrough(model, walkthroughId);
+    if (isSupersededLifecycle(cw.lifecycle)) {
+      throw new Error(
+        "Superseded walkthrough '" + cw.id + "' cannot be edited."
+      );
+    }
+    const actor = requireValidActor(reviewer);
+    const key = actorEmailKey(actor);
+    const before = Array.isArray(cw.approvals) ? cw.approvals : [];
+    const kept = before.filter(
+      (a) =>
+        !(a && a.status === "approved" && matchesActorEmail(a.reviewer, key))
+    );
+    const removed = before.length - kept.length;
+    if (removed === 0) {
+      throw new Error(
+        "No active approval found for " + actor.email + " on " + cw.id + "."
+      );
+    }
+    const ts = isoNow(nowIso);
+    cw.approvals = kept;
+    recomputeItemLifecycle(model, cw);
+    leaveApprovedReview(model);
+    model.review.updated_at = ts;
+    return { walkthrough: cw, approvalsRemoved: removed };
+  }
+
+  function resetWalkthroughToDefault(model, walkthroughId, reviewer, nowIso) {
+    if (isFrozen(model)) {
+      throw new Error("Review is frozen; walkthrough editing is disabled.");
+    }
+    const cw = findWalkthrough(model, walkthroughId);
+    if (isSupersededLifecycle(cw.lifecycle)) {
+      throw new Error(
+        "Superseded walkthrough '" + cw.id + "' cannot be edited."
+      );
+    }
+    const actor = requireValidActor(reviewer);
+    const key = actorEmailKey(actor);
+    const ts = isoNow(nowIso);
+
+    const oldApps = Array.isArray(cw.approvals) ? cw.approvals : [];
+    const keptApps = oldApps.filter(
+      (a) => !(a && matchesActorEmail(a.reviewer, key))
+    );
+    let approvalsRemoved = oldApps.length - keptApps.length;
+    cw.approvals = keptApps;
+
+    const oldCmts = Array.isArray(cw.comments) ? cw.comments : [];
+    const keptCmts = oldCmts.filter(
+      (c) => !(c && matchesActorEmail(c.author, key))
+    );
+    let commentsRemoved = oldCmts.length - keptCmts.length;
+    cw.comments = keptCmts;
+
+    for (const ann of cw.annotations || []) {
+      const aOldApps = Array.isArray(ann.approvals) ? ann.approvals : [];
+      const aKeptApps = aOldApps.filter(
+        (a) => !(a && matchesActorEmail(a.reviewer, key))
+      );
+      const aAppRem = aOldApps.length - aKeptApps.length;
+      if (aAppRem > 0) {
+        approvalsRemoved += aAppRem;
+        ann.approvals = aKeptApps;
+        recomputeAnnotationStatus(ann);
+      }
+
+      const aOldCmts = Array.isArray(ann.comments) ? ann.comments : [];
+      const aKeptCmts = aOldCmts.filter(
+        (c) => !(c && matchesActorEmail(c.author, key))
+      );
+      const aCmtRem = aOldCmts.length - aKeptCmts.length;
+      if (aCmtRem > 0) {
+        commentsRemoved += aCmtRem;
+        ann.comments = aKeptCmts;
+      }
+    }
+
+    const changed = approvalsRemoved > 0 || commentsRemoved > 0;
+    if (changed) {
+      recomputeItemLifecycle(model, cw);
+      leaveApprovedReview(model);
+      model.review.updated_at = ts;
+    }
+    const otherRemaining =
+      keptApps.some(
+        (a) => a && (a.status === "approved" || a.status === "rejected")
+      ) ||
+      (cw.annotations || []).some((ann) =>
+        (ann.approvals || []).some((a) => a && a.status === "approved")
+      );
+    return {
+      walkthrough: cw,
+      approvalsRemoved: approvalsRemoved,
+      commentsRemoved: commentsRemoved,
+      otherApprovalsRemaining: otherRemaining,
+      changed: changed,
+    };
+  }
+
+  function removeWalkthroughComment(
+    model,
+    walkthroughId,
+    commentId,
+    reviewer,
+    nowIso
+  ) {
+    if (isFrozen(model)) {
+      throw new Error("Review is frozen; removing comments is disabled.");
+    }
+    const cw = findWalkthrough(model, walkthroughId);
+    if (isSupersededLifecycle(cw.lifecycle)) {
+      throw new Error(
+        "Superseded walkthrough '" + cw.id + "' cannot be edited."
+      );
+    }
+    const actor = requireValidActor(reviewer);
+    const removed = removeOwnedCommentFromList(cw.comments, commentId, actor);
+    leaveApprovedReview(model);
+    model.review.updated_at = isoNow(nowIso);
+    return removed;
+  }
+
+  function unapproveAnnotation(
+    model,
+    walkthroughId,
+    annIndex,
+    reviewer,
+    nowIso
+  ) {
+    if (isFrozen(model)) {
+      throw new Error("Review is frozen; annotation editing is disabled.");
+    }
+    const cw = findWalkthrough(model, walkthroughId);
+    if (isSupersededLifecycle(cw.lifecycle)) {
+      throw new Error(
+        "Superseded walkthrough '" + cw.id + "' cannot be edited."
+      );
+    }
+    const anns = cw.annotations || [];
+    if (annIndex < 0 || annIndex >= anns.length) {
+      throw new Error("Invalid annotation index: " + annIndex);
+    }
+    const ann = anns[annIndex];
+    const actor = requireValidActor(reviewer);
+    const key = actorEmailKey(actor);
+    const before = Array.isArray(ann.approvals) ? ann.approvals : [];
+    const kept = before.filter(
+      (a) =>
+        !(a && a.status === "approved" && matchesActorEmail(a.reviewer, key))
+    );
+    const removed = before.length - kept.length;
+    if (removed === 0) {
+      throw new Error(
+        "No active approval found for " +
+          actor.email +
+          " on " +
+          cw.id +
+          " annotation #" +
+          (annIndex + 1) +
+          "."
+      );
+    }
+    const ts = isoNow(nowIso);
+    ann.approvals = kept;
+    recomputeAnnotationStatus(ann);
+    leaveApprovedReview(model);
+    model.review.updated_at = ts;
+    return { annotation: ann, approvalsRemoved: removed };
+  }
+
+  function resetAnnotationToDefault(
+    model,
+    walkthroughId,
+    annIndex,
+    reviewer,
+    nowIso
+  ) {
+    if (isFrozen(model)) {
+      throw new Error("Review is frozen; annotation editing is disabled.");
+    }
+    const cw = findWalkthrough(model, walkthroughId);
+    if (isSupersededLifecycle(cw.lifecycle)) {
+      throw new Error(
+        "Superseded walkthrough '" + cw.id + "' cannot be edited."
+      );
+    }
+    const anns = cw.annotations || [];
+    if (annIndex < 0 || annIndex >= anns.length) {
+      throw new Error("Invalid annotation index: " + annIndex);
+    }
+    const ann = anns[annIndex];
+    const actor = requireValidActor(reviewer);
+    const key = actorEmailKey(actor);
+    const ts = isoNow(nowIso);
+
+    const oldApps = Array.isArray(ann.approvals) ? ann.approvals : [];
+    const keptApps = oldApps.filter(
+      (a) => !(a && matchesActorEmail(a.reviewer, key))
+    );
+    const approvalsRemoved = oldApps.length - keptApps.length;
+    ann.approvals = keptApps;
+
+    const oldCmts = Array.isArray(ann.comments) ? ann.comments : [];
+    const keptCmts = oldCmts.filter(
+      (c) => !(c && matchesActorEmail(c.author, key))
+    );
+    const commentsRemoved = oldCmts.length - keptCmts.length;
+    ann.comments = keptCmts;
+
+    const changed = approvalsRemoved > 0 || commentsRemoved > 0;
+    if (changed) {
+      recomputeAnnotationStatus(ann);
+      leaveApprovedReview(model);
+      model.review.updated_at = ts;
+    }
+    return {
+      annotation: ann,
+      approvalsRemoved: approvalsRemoved,
+      commentsRemoved: commentsRemoved,
+      otherApprovalsRemaining: keptApps.some(
+        (a) => a && a.status === "approved"
+      ),
+      changed: changed,
+    };
+  }
+
+  function removeAnnotationComment(
+    model,
+    walkthroughId,
+    annIndex,
+    commentId,
+    reviewer,
+    nowIso
+  ) {
+    if (isFrozen(model)) {
+      throw new Error("Review is frozen; removing comments is disabled.");
+    }
+    const cw = findWalkthrough(model, walkthroughId);
+    if (isSupersededLifecycle(cw.lifecycle)) {
+      throw new Error(
+        "Superseded walkthrough '" + cw.id + "' cannot be edited."
+      );
+    }
+    const anns = cw.annotations || [];
+    if (annIndex < 0 || annIndex >= anns.length) {
+      throw new Error("Invalid annotation index: " + annIndex);
+    }
+    const actor = requireValidActor(reviewer);
+    const removed = removeOwnedCommentFromList(
+      anns[annIndex].comments,
+      commentId,
+      actor
+    );
+    leaveApprovedReview(model);
+    model.review.updated_at = isoNow(nowIso);
+    return removed;
+  }
+
+  function unapproveRaamlAnalysis(model, raamlId, reviewer, nowIso) {
+    if (isFrozen(model)) {
+      throw new Error("Review is frozen; RAAML approval editing is disabled.");
+    }
+    const ra = findRaamlAnalysis(model, raamlId);
+    if (isSupersededLifecycle(ra.lifecycle)) {
+      throw new Error(
+        "Superseded RAAML analysis '" + ra.id + "' cannot be edited."
+      );
+    }
+    const actor = requireValidActor(reviewer);
+    const key = actorEmailKey(actor);
+    const before = Array.isArray(ra.approvals) ? ra.approvals : [];
+    const kept = before.filter(
+      (a) =>
+        !(a && a.status === "approved" && matchesActorEmail(a.reviewer, key))
+    );
+    const removed = before.length - kept.length;
+    if (removed === 0) {
+      throw new Error(
+        "No active approval found for " + actor.email + " on " + ra.id + "."
+      );
+    }
+    const ts = isoNow(nowIso);
+    ra.approvals = kept;
+    recomputeItemLifecycle(model, ra);
+    leaveApprovedReview(model);
+    model.review.updated_at = ts;
+    return { raaml: ra, approvalsRemoved: removed };
+  }
+
+  function resetRaamlToDefault(model, raamlId, reviewer, nowIso) {
+    if (isFrozen(model)) {
+      throw new Error("Review is frozen; RAAML approval editing is disabled.");
+    }
+    const ra = findRaamlAnalysis(model, raamlId);
+    if (isSupersededLifecycle(ra.lifecycle)) {
+      throw new Error(
+        "Superseded RAAML analysis '" + ra.id + "' cannot be edited."
+      );
+    }
+    const actor = requireValidActor(reviewer);
+    const key = actorEmailKey(actor);
+    const ts = isoNow(nowIso);
+
+    const oldApps = Array.isArray(ra.approvals) ? ra.approvals : [];
+    const keptApps = oldApps.filter(
+      (a) => !(a && matchesActorEmail(a.reviewer, key))
+    );
+    const approvalsRemoved = oldApps.length - keptApps.length;
+    ra.approvals = keptApps;
+
+    const oldCmts = Array.isArray(ra.comments) ? ra.comments : [];
+    const keptCmts = oldCmts.filter(
+      (c) => !(c && matchesActorEmail(c.author, key))
+    );
+    const commentsRemoved = oldCmts.length - keptCmts.length;
+    ra.comments = keptCmts;
+
+    const changed = approvalsRemoved > 0 || commentsRemoved > 0;
+    if (changed) {
+      recomputeItemLifecycle(model, ra);
+      leaveApprovedReview(model);
+      model.review.updated_at = ts;
+    }
+    return {
+      raaml: ra,
+      approvalsRemoved: approvalsRemoved,
+      commentsRemoved: commentsRemoved,
+      otherApprovalsRemaining: keptApps.some(
+        (a) => a && (a.status === "approved" || a.status === "rejected")
+      ),
+      changed: changed,
+    };
+  }
+
+  function removeRaamlComment(model, raamlId, commentId, reviewer, nowIso) {
+    if (isFrozen(model)) {
+      throw new Error("Review is frozen; removing comments is disabled.");
+    }
+    const ra = findRaamlAnalysis(model, raamlId);
+    if (isSupersededLifecycle(ra.lifecycle)) {
+      throw new Error(
+        "Superseded RAAML analysis '" + ra.id + "' cannot be edited."
+      );
+    }
+    const actor = requireValidActor(reviewer);
+    const removed = removeOwnedCommentFromList(ra.comments, commentId, actor);
+    leaveApprovedReview(model);
+    model.review.updated_at = isoNow(nowIso);
+    return removed;
+  }
+
+  function countReviewerContributions(model, reviewer) {
+    const key = actorEmailKey(reviewer);
+    const counts = {
+      ownApprovals: 0,
+      ownComments: 0,
+      ownReviewApprovals: 0,
+      otherApprovals: 0,
+      otherComments: 0,
+      otherReviewApprovals: 0,
+    };
+    if (!model) {
+      return counts;
+    }
+
+    function tallyApps(list) {
+      for (const a of list || []) {
+        if (!a) {
+          continue;
+        }
+        if (matchesActorEmail(a.reviewer, key)) {
+          counts.ownApprovals += 1;
+        } else {
+          counts.otherApprovals += 1;
+        }
+      }
+    }
+
+    function tallyCmts(list) {
+      for (const c of list || []) {
+        if (!c) {
+          continue;
+        }
+        if (matchesActorEmail(c.author, key)) {
+          counts.ownComments += 1;
+        } else {
+          counts.otherComments += 1;
+        }
+      }
+    }
+
+    for (const dec of model.decisions || []) {
+      if (isSupersededLifecycle(dec.lifecycle)) {
+        continue;
+      }
+      const hd = dec.human_decision || {};
+      tallyApps(hd.approvals);
+      tallyCmts(hd.comments);
+    }
+    for (const cw of model.code_walkthroughs || []) {
+      if (isSupersededLifecycle(cw.lifecycle)) {
+        continue;
+      }
+      tallyApps(cw.approvals);
+      tallyCmts(cw.comments);
+      for (const ann of cw.annotations || []) {
+        tallyApps(ann.approvals);
+        tallyCmts(ann.comments);
+      }
+    }
+    for (const ra of model.raaml_analyses || []) {
+      if (isSupersededLifecycle(ra.lifecycle)) {
+        continue;
+      }
+      tallyApps(ra.approvals);
+      tallyCmts(ra.comments);
+    }
+    for (const rapp of (model.review && model.review.approvals) || []) {
+      if (!rapp) {
+        continue;
+      }
+      if (matchesActorEmail(rapp.reviewer, key)) {
+        counts.ownReviewApprovals += 1;
+      } else {
+        counts.otherReviewApprovals += 1;
+      }
+    }
+    return counts;
+  }
+
+  function clearReviewerApprovalsAndComments(model, reviewer, opts, nowIso) {
+    if (isFrozen(model)) {
+      throw new Error(
+        "Review is frozen; clearing approvals and comments is disabled."
+      );
+    }
+    const actor = requireValidActor(reviewer);
+    const key = actorEmailKey(actor);
+    const resetItems = Boolean(opts && opts.resetItemsToDefaults);
+    const ts = isoNow(nowIso);
+
+    let approvalsRemoved = 0;
+    let commentsRemoved = 0;
+    let reviewApprovalsRemoved = 0;
+    let itemsReset = 0;
+
+    for (const dec of model.decisions || []) {
+      if (isSupersededLifecycle(dec.lifecycle)) {
+        continue;
+      }
+      const hd = dec.human_decision;
+      const oldApps = Array.isArray(hd.approvals) ? hd.approvals : [];
+      const keptApps = oldApps.filter(
+        (a) => !(a && matchesActorEmail(a.reviewer, key))
+      );
+      const decAppRem = oldApps.length - keptApps.length;
+      if (decAppRem > 0) {
+        hd.approvals = keptApps;
+        approvalsRemoved += decAppRem;
+      }
+
+      const oldCmts = Array.isArray(hd.comments) ? hd.comments : [];
+      const keptCmts = oldCmts.filter(
+        (c) => !(c && matchesActorEmail(c.author, key))
+      );
+      const decCmtRem = oldCmts.length - keptCmts.length;
+      if (decCmtRem > 0) {
+        hd.comments = keptCmts;
+        commentsRemoved += decCmtRem;
+      }
+
+      let didReset = false;
+      const otherActive = hasActiveDecisionRecord(keptApps);
+      if (resetItems && !otherActive && !isDecisionInDefaultState(dec)) {
+        hd.disposition = "pending";
+        hd.selected_option_id = null;
+        hd.custom_solution = null;
+        hd.additional_requirements = [];
+        didReset = true;
+        itemsReset += 1;
+      }
+      if (decAppRem > 0 || didReset) {
+        recomputeDecisionLifecycle(model, dec);
+      }
+    }
+
+    for (const cw of model.code_walkthroughs || []) {
+      if (isSupersededLifecycle(cw.lifecycle)) {
+        continue;
+      }
+      const oldApps = Array.isArray(cw.approvals) ? cw.approvals : [];
+      const keptApps = oldApps.filter(
+        (a) => !(a && matchesActorEmail(a.reviewer, key))
+      );
+      const cwAppRem = oldApps.length - keptApps.length;
+      if (cwAppRem > 0) {
+        cw.approvals = keptApps;
+        approvalsRemoved += cwAppRem;
+        recomputeItemLifecycle(model, cw);
+      }
+
+      const oldCmts = Array.isArray(cw.comments) ? cw.comments : [];
+      const keptCmts = oldCmts.filter(
+        (c) => !(c && matchesActorEmail(c.author, key))
+      );
+      const cwCmtRem = oldCmts.length - keptCmts.length;
+      if (cwCmtRem > 0) {
+        cw.comments = keptCmts;
+        commentsRemoved += cwCmtRem;
+      }
+
+      for (const ann of cw.annotations || []) {
+        const aOldApps = Array.isArray(ann.approvals) ? ann.approvals : [];
+        const aKeptApps = aOldApps.filter(
+          (a) => !(a && matchesActorEmail(a.reviewer, key))
+        );
+        const aAppRem = aOldApps.length - aKeptApps.length;
+        if (aAppRem > 0) {
+          ann.approvals = aKeptApps;
+          approvalsRemoved += aAppRem;
+          recomputeAnnotationStatus(ann);
+        }
+
+        const aOldCmts = Array.isArray(ann.comments) ? ann.comments : [];
+        const aKeptCmts = aOldCmts.filter(
+          (c) => !(c && matchesActorEmail(c.author, key))
+        );
+        const aCmtRem = aOldCmts.length - aKeptCmts.length;
+        if (aCmtRem > 0) {
+          ann.comments = aKeptCmts;
+          commentsRemoved += aCmtRem;
+        }
+      }
+    }
+
+    for (const ra of model.raaml_analyses || []) {
+      if (isSupersededLifecycle(ra.lifecycle)) {
+        continue;
+      }
+      const oldApps = Array.isArray(ra.approvals) ? ra.approvals : [];
+      const keptApps = oldApps.filter(
+        (a) => !(a && matchesActorEmail(a.reviewer, key))
+      );
+      const raAppRem = oldApps.length - keptApps.length;
+      if (raAppRem > 0) {
+        ra.approvals = keptApps;
+        approvalsRemoved += raAppRem;
+        recomputeItemLifecycle(model, ra);
+      }
+
+      const oldCmts = Array.isArray(ra.comments) ? ra.comments : [];
+      const keptCmts = oldCmts.filter(
+        (c) => !(c && matchesActorEmail(c.author, key))
+      );
+      const raCmtRem = oldCmts.length - keptCmts.length;
+      if (raCmtRem > 0) {
+        ra.comments = keptCmts;
+        commentsRemoved += raCmtRem;
+      }
+    }
+
+    const revApps =
+      model.review && Array.isArray(model.review.approvals)
+        ? model.review.approvals
+        : [];
+    const keptRevApps = revApps.filter(
+      (a) => !(a && matchesActorEmail(a.reviewer, key))
+    );
+    reviewApprovalsRemoved = revApps.length - keptRevApps.length;
+    if (reviewApprovalsRemoved > 0) {
+      model.review.approvals = keptRevApps;
+    }
+
+    const itemChanges = approvalsRemoved + commentsRemoved + itemsReset;
+    if (
+      itemChanges > 0 ||
+      (reviewApprovalsRemoved > 0 && keptRevApps.length === 0)
+    ) {
+      leaveApprovedReview(model);
+    }
+    if (itemChanges > 0 || reviewApprovalsRemoved > 0) {
+      model.review.updated_at = ts;
+      if (
+        model.review &&
+        model.review.status === "approved" &&
+        reviewApprovalsRemoved > 0
+      ) {
+        if (!model.review.integrity) {
+          model.review.integrity = {
+            content_sha256: null,
+            generator_mode: "single_agent",
+          };
+        }
+        model.review.integrity.content_sha256 = computeContentSha256(model);
+      }
+    }
+
+    return {
+      approvalsRemoved: approvalsRemoved,
+      commentsRemoved: commentsRemoved,
+      reviewApprovalsRemoved: reviewApprovalsRemoved,
+      itemsReset: itemsReset,
+    };
   }
 
   function standaloneHtmlPathForRaamlYaml(yamlPath) {
@@ -2089,13 +2939,28 @@
     isFrozen: isFrozen,
     getEffectiveSelection: getEffectiveSelection,
     updateDecision: updateDecision,
+    unapproveDecision: unapproveDecision,
+    resetDecisionToDefault: resetDecisionToDefault,
     addDecisionComment: addDecisionComment,
+    removeDecisionComment: removeDecisionComment,
     approveWalkthrough: approveWalkthrough,
+    unapproveWalkthrough: unapproveWalkthrough,
+    resetWalkthroughToDefault: resetWalkthroughToDefault,
     addWalkthroughComment: addWalkthroughComment,
+    removeWalkthroughComment: removeWalkthroughComment,
     approveAnnotation: approveAnnotation,
+    unapproveAnnotation: unapproveAnnotation,
+    resetAnnotationToDefault: resetAnnotationToDefault,
     addAnnotationComment: addAnnotationComment,
+    removeAnnotationComment: removeAnnotationComment,
     approveRaamlAnalysis: approveRaamlAnalysis,
+    unapproveRaamlAnalysis: unapproveRaamlAnalysis,
+    resetRaamlToDefault: resetRaamlToDefault,
     addRaamlComment: addRaamlComment,
+    removeRaamlComment: removeRaamlComment,
+    hasReviewerApproval: hasReviewerApproval,
+    countReviewerContributions: countReviewerContributions,
+    clearReviewerApprovalsAndComments: clearReviewerApprovalsAndComments,
     standaloneHtmlPathForRaamlYaml: standaloneHtmlPathForRaamlYaml,
     getLinkedRaamlForDecision: getLinkedRaamlForDecision,
     getLinkedRaamlForWalkthrough: getLinkedRaamlForWalkthrough,

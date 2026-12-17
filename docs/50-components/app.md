@@ -27,12 +27,17 @@ The client application draws Mermaid diagrams offline, preselects the current
 implementation separately from recommendations, and segregates
 `project_content`, `project_integration`, and `project_scaffolding`. It shows
 feedback notices for read-only system skills and supports multi-reviewer
-approvals, comments, and freeze edit locks. It supports `AIR-EXP-*` drill-down
-requests and offline `code_walkthroughs`. It also gives on-demand `raaml_fta`
-and `raaml_fmea` controls with input panels on decision cards, evidence items,
-and the Expansion and Freeze view. It fills the selected domain, decision ID,
-and code target automatically and exports valid YAML into
-`docs/70-validation/air/`.
+approvals, comments, and freeze edit locks. Each reviewer can remove their
+approval, remove their comments, or set an item back to initial empty values. A
+report action removes all approvals and comments for the active reviewer, and
+can set items with no active approval to initial empty values. It keeps entries
+from other reviewers unchanged.
+
+The client application supports `AIR-EXP-*` drill-down requests and offline
+`code_walkthroughs`. It also gives on-demand `raaml_fta` and `raaml_fmea`
+controls with input panels on decision cards, evidence items, and the Expansion
+and Freeze view. It fills the selected domain, decision ID, and code target
+automatically and exports valid YAML into `docs/70-validation/air/`.
 
 When `raaml_analyses[]` entries exist, `tools/air/generate_app.py` validates
 them and generates HTML through `tools/air/raaml_integration.py` (with optional

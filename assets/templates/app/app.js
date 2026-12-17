@@ -395,6 +395,16 @@
     }, 3200);
   }
 
+  function isCurrentReviewerActor(actor) {
+    if (!AirState.isValidActor(ui.reviewer) || !actor) {
+      return false;
+    }
+    const curEmail = String(ui.reviewer.email || "").trim().toLowerCase();
+    const otherEmail =
+      typeof actor.email === "string" ? actor.email.trim().toLowerCase() : "";
+    return Boolean(curEmail && otherEmail && curEmail === otherEmail);
+  }
+
   function statusPillClass(status) {
     if (
       status === "approved" ||
@@ -519,6 +529,12 @@
       } else {
         saveBtn.title = "Save YAML directly (Ctrl+S)";
       }
+    }
+
+    const clearBtn = $("btn-clear-my-review");
+    if (clearBtn) {
+      clearBtn.disabled =
+        !ui.model || AirState.isFrozen(ui.model) || !valid;
     }
 
     $("freeze-banner").hidden = !AirState.isFrozen(ui.model);
@@ -1344,6 +1360,10 @@
 
     out.push(renderComparison(dec.architecture_comparison));
 
+    const decSuperseded =
+      lc.review_status === "superseded" || lc.approval_status === "superseded";
+    const decLocked = frozen || decSuperseded;
+
     out.push('<div class="card"><h3>Options &amp; Human Decision</h3>');
     for (const opt of dec.options || []) {
       const isSelected = eff.optionId === opt.id;
@@ -1358,7 +1378,7 @@
           esc(opt.id) +
           '"' +
           (isSelected ? " checked" : "") +
-          (frozen ? " disabled" : "") +
+          (decLocked ? " disabled" : "") +
           " /> <strong>" +
           esc(opt.label) +
           "</strong>" +
@@ -1398,11 +1418,15 @@
       ["not_applicable", "Not applicable"],
       ["requires_investigation", "Requires further investigation"],
     ];
+    const decHasOwnApproval = AirState.hasReviewerApproval(
+      hd.approvals,
+      ui.reviewer
+    );
     out.push(
       '<form id="decision-form">' +
         '<div class="form-group"><label for="dec-disposition">Disposition' +
         '</label><select id="dec-disposition"' +
-        (frozen ? " disabled" : "") +
+        (decLocked ? " disabled" : "") +
         ">" +
         disps
           .map(
@@ -1420,24 +1444,31 @@
         '<div class="form-group"><label for="dec-custom">Custom solution ' +
         "(required for custom_solution)</label>" +
         '<textarea id="dec-custom"' +
-        (frozen ? " disabled" : "") +
+        (decLocked ? " disabled" : "") +
         ">" +
         esc(hd.custom_solution || "") +
         "</textarea></div>" +
         '<div class="form-group"><label for="dec-add-reqs">Additional ' +
         "requirements (one per line)</label>" +
         '<textarea id="dec-add-reqs"' +
-        (frozen ? " disabled" : "") +
+        (decLocked ? " disabled" : "") +
         ">" +
         esc((hd.additional_requirements || []).join("\n")) +
         "</textarea></div>" +
         '<div class="inline-list">' +
         '<button id="btn-save-dec" class="btn btn-primary" type="submit"' +
-        (frozen ? " disabled" : "") +
+        (decLocked ? " disabled" : "") +
         ">Save Decision</button>" +
         '<button id="btn-approve-dec" class="btn btn-success" type="button"' +
-        (frozen ? " disabled" : "") +
+        (decLocked ? " disabled" : "") +
         ">Save &amp; Approve as Current Reviewer</button>" +
+        '<button id="btn-unapprove-dec" class="btn btn-secondary" ' +
+        'type="button"' +
+        (decLocked || !decHasOwnApproval ? " disabled" : "") +
+        ">Unapprove</button>" +
+        '<button id="btn-reset-dec" class="btn btn-secondary" type="button"' +
+        (decLocked ? " disabled" : "") +
+        ">Reset to Defaults</button>" +
         "</div></form></div>"
     );
 
@@ -1480,14 +1511,22 @@
       "<h3>Per-Reviewer Comments (" + (hd.comments || []).length + ")</h3>"
     );
     for (const cmt of hd.comments || []) {
+      const canDel = !decLocked && isCurrentReviewerActor(cmt.author);
       out.push(
-        '<div class="comment-item"><strong>' +
+        '<div class="comment-item"><div class="comment-head"><span><strong>' +
           esc(cmt.author.name) +
           "</strong> &lt;" +
           esc(cmt.author.email) +
-          "&gt; <span class=\"muted\">" +
+          '&gt; <span class="muted">' +
           esc(cmt.created_at) +
-          "</span><div>" +
+          "</span></span>" +
+          (canDel
+            ? '<button class="btn btn-small btn-secondary" ' +
+              'data-del-dec-cmt="' +
+              esc(cmt.id) +
+              '" type="button">Remove</button>'
+            : "") +
+          "</div><div>" +
           esc(cmt.text) +
           "</div></div>"
       );
@@ -1497,10 +1536,10 @@
         '<label for="dec-comment-text">Add comment as active reviewer</label>' +
         '<textarea id="dec-comment-text" placeholder="Rationale, ' +
         'constraints, or concerns..."' +
-        (frozen ? " disabled" : "") +
+        (decLocked ? " disabled" : "") +
         "></textarea></div>" +
         '<button class="btn btn-secondary" type="submit"' +
-        (frozen ? " disabled" : "") +
+        (decLocked ? " disabled" : "") +
         ">Add Comment</button></form>"
     );
     out.push("</div></div></div>");
@@ -1634,6 +1673,10 @@
         review_status: "unreviewed",
         approval_status: "pending",
       };
+      const cwSuperseded =
+        lc.review_status === "superseded" ||
+        lc.approval_status === "superseded";
+      const cwLocked = frozen || cwSuperseded;
       const isFocused = ui.selectedWalkthroughId === cw.id;
       out.push(
         '<div class="card' +
@@ -1751,6 +1794,10 @@
                 "</ul>"
             );
           }
+          const annHasOwnApp = AirState.hasReviewerApproval(
+            ann.approvals,
+            ui.reviewer
+          );
           out.push(
             '<div class="inline-list">' +
               '<button class="btn btn-small btn-success" data-ann-approve="' +
@@ -1758,15 +1805,30 @@
               '" data-ann-idx="' +
               idx +
               '" type="button"' +
-              (frozen ? " disabled" : "") +
+              (cwLocked ? " disabled" : "") +
               ">Approve Annotation</button>" +
+              '<button class="btn btn-small btn-secondary" ' +
+              'data-ann-unapprove="' +
+              esc(cw.id) +
+              '" data-ann-idx="' +
+              idx +
+              '" type="button"' +
+              (cwLocked || !annHasOwnApp ? " disabled" : "") +
+              ">Unapprove</button>" +
               '<button class="btn btn-small btn-secondary" data-ann-comment="' +
               esc(cw.id) +
               '" data-ann-idx="' +
               idx +
               '" type="button"' +
-              (frozen ? " disabled" : "") +
-              ">Comment</button></div>"
+              (cwLocked ? " disabled" : "") +
+              ">Comment</button>" +
+              '<button class="btn btn-small btn-secondary" data-ann-reset="' +
+              esc(cw.id) +
+              '" data-ann-idx="' +
+              idx +
+              '" type="button"' +
+              (cwLocked ? " disabled" : "") +
+              ">Reset</button></div>"
           );
           if ((ann.approvals || []).length > 0) {
             for (const app of ann.approvals) {
@@ -1785,12 +1847,25 @@
           }
           if ((ann.comments || []).length > 0) {
             for (const cmt of ann.comments) {
+              const canDel = !cwLocked && isCurrentReviewerActor(cmt.author);
               out.push(
-                '<div class="comment-item"><strong>' +
+                '<div class="comment-item"><div class="comment-head"><span>' +
+                  "<strong>" +
                   esc(cmt.author.name) +
                   "</strong>: " +
                   esc(cmt.text) +
-                  "</div>"
+                  "</span>" +
+                  (canDel
+                    ? '<button class="btn btn-small btn-secondary" ' +
+                      'data-del-ann-cmt="' +
+                      esc(cw.id) +
+                      '" data-ann-idx="' +
+                      idx +
+                      '" data-cmt-id="' +
+                      esc(cmt.id) +
+                      '" type="button">Remove</button>'
+                    : "") +
+                  "</div></div>"
               );
             }
           }
@@ -1813,7 +1888,7 @@
               esc(opt.id) +
               '"' +
               (curSel === opt.id ? " checked" : "") +
-              (frozen ? " disabled" : "") +
+              (cwLocked ? " disabled" : "") +
               " /> <strong>" +
               esc(opt.label) +
               "</strong></div><p>" +
@@ -1834,18 +1909,32 @@
         }
       }
 
+      const cwHasOwnApp = AirState.hasReviewerApproval(
+        cw.approvals,
+        ui.reviewer
+      );
       out.push(
         '<div class="inline-list" style="margin-top:10px">' +
           '<button class="btn btn-small btn-success" data-cw-approve="' +
           esc(cw.id) +
           '" type="button"' +
-          (frozen ? " disabled" : "") +
+          (cwLocked ? " disabled" : "") +
           ">Approve Walkthrough</button>" +
+          '<button class="btn btn-small btn-secondary" data-cw-unapprove="' +
+          esc(cw.id) +
+          '" type="button"' +
+          (cwLocked || !cwHasOwnApp ? " disabled" : "") +
+          ">Unapprove</button>" +
           '<button class="btn btn-small btn-secondary" data-cw-comment="' +
           esc(cw.id) +
           '" type="button"' +
-          (frozen ? " disabled" : "") +
-          ">Add Walkthrough Comment</button></div>"
+          (cwLocked ? " disabled" : "") +
+          ">Add Walkthrough Comment</button>" +
+          '<button class="btn btn-small btn-secondary" data-cw-reset="' +
+          esc(cw.id) +
+          '" type="button"' +
+          (cwLocked ? " disabled" : "") +
+          ">Reset to Defaults</button></div>"
       );
 
       if ((cw.approvals || []).length > 0) {
@@ -1867,12 +1956,23 @@
       if ((cw.comments || []).length > 0) {
         out.push("<h4>Walkthrough Comments</h4>");
         for (const cmt of cw.comments) {
+          const canDel = !cwLocked && isCurrentReviewerActor(cmt.author);
           out.push(
-            '<div class="comment-item"><strong>' +
+            '<div class="comment-item"><div class="comment-head"><span>' +
+              "<strong>" +
               esc(cmt.author.name) +
               "</strong>: " +
               esc(cmt.text) +
-              "</div>"
+              "</span>" +
+              (canDel
+                ? '<button class="btn btn-small btn-secondary" ' +
+                  'data-del-cw-cmt="' +
+                  esc(cw.id) +
+                  '" data-cmt-id="' +
+                  esc(cmt.id) +
+                  '" type="button">Remove</button>'
+                : "") +
+              "</div></div>"
           );
         }
       }
@@ -2305,6 +2405,10 @@
         );
       }
 
+      const raHasOwnApp = AirState.hasReviewerApproval(
+        ra.approvals,
+        ui.reviewer
+      );
       out.push(
         '<div class="inline-list" style="margin-top:10px">' +
           '<button class="btn btn-small btn-success" data-raaml-approve="' +
@@ -2312,11 +2416,21 @@
           '" type="button"' +
           (locked ? " disabled" : "") +
           ">Approve Analysis</button>" +
+          '<button class="btn btn-small btn-secondary" data-raaml-unapprove="' +
+          esc(ra.id) +
+          '" type="button"' +
+          (locked || !raHasOwnApp ? " disabled" : "") +
+          ">Unapprove</button>" +
           '<button class="btn btn-small btn-secondary" data-raaml-reject="' +
           esc(ra.id) +
           '" type="button"' +
           (locked ? " disabled" : "") +
-          ">Reject Analysis</button></div>"
+          ">Reject Analysis</button>" +
+          '<button class="btn btn-small btn-secondary" data-raaml-reset="' +
+          esc(ra.id) +
+          '" type="button"' +
+          (locked ? " disabled" : "") +
+          ">Reset to Defaults</button></div>"
       );
 
       out.push('<div class="grid-two" style="margin-top:10px"><div>');
@@ -2350,14 +2464,24 @@
         "<h4>Per-Reviewer Comments (" + (ra.comments || []).length + ")</h4>"
       );
       for (const cmt of ra.comments || []) {
+        const canDel = !locked && isCurrentReviewerActor(cmt.author);
         out.push(
-          '<div class="comment-item"><strong>' +
+          '<div class="comment-item"><div class="comment-head"><span><strong>' +
             esc(cmt.author.name) +
             "</strong> &lt;" +
             esc(cmt.author.email) +
             '&gt; <span class="muted">' +
             esc(cmt.created_at) +
-            "</span><div>" +
+            "</span></span>" +
+            (canDel
+              ? '<button class="btn btn-small btn-secondary" ' +
+                'data-del-raaml-cmt="' +
+                esc(ra.id) +
+                '" data-cmt-id="' +
+                esc(cmt.id) +
+                '" type="button">Remove</button>'
+              : "") +
+            "</div><div>" +
             esc(cmt.text) +
             "</div></div>"
         );
@@ -3567,6 +3691,96 @@
     };
   }
 
+  function openClearMyReviewModal() {
+    if (!ui.model) {
+      return;
+    }
+    if (AirState.isFrozen(ui.model)) {
+      showToast(
+        "Review is frozen. Unfreeze first to clear approvals and comments."
+      );
+      return;
+    }
+    if (!AirState.isValidActor(ui.reviewer)) {
+      showToast("Set a valid reviewer name and email first.");
+      return;
+    }
+    const c = AirState.countReviewerContributions(ui.model, ui.reviewer);
+    const totalOwnApps = c.ownApprovals + c.ownReviewApprovals;
+    const totalOtherApps = c.otherApprovals + c.otherReviewApprovals;
+    const body =
+      '<div class="warning-box"><strong>Scope: Active Reviewer Only</strong> ' +
+      "Only approvals and comments belonging to <strong>" +
+      esc(ui.reviewer.name) +
+      "</strong> (&lt;" +
+      esc(ui.reviewer.email) +
+      "&gt;) will be cleared across this review.</div>" +
+      "<p><strong>Your recorded items:</strong> " +
+      esc(totalOwnApps) +
+      " approval(s), " +
+      esc(c.ownComments) +
+      " comment(s).</p>" +
+      "<p class=\"muted\"><strong>Preserved items from other reviewers:" +
+      "</strong> " +
+      esc(totalOtherApps) +
+      " approval(s), " +
+      esc(c.otherComments) +
+      " comment(s) (never modified by this action).</p>" +
+      '<div class="form-group"><label class="checkbox-item">' +
+      '<input id="clear-reset-defaults" type="checkbox" />' +
+      "<span>Also reset review items (with no remaining approvals) to " +
+      "original empty defaults</span></label></div>" +
+      '<div class="inline-list">' +
+      '<button id="btn-confirm-clear-all" class="btn btn-danger" ' +
+      'type="button">Clear My Approvals &amp; Comments</button>' +
+      '<button id="btn-cancel-clear-all" class="btn btn-secondary" ' +
+      'type="button">Cancel</button></div>';
+
+    openModal("Clear My Approvals & Comments", body);
+
+    $("btn-cancel-clear-all").onclick = closeModal;
+    $("btn-confirm-clear-all").onclick = function () {
+      const resetBox = $("clear-reset-defaults");
+      const resetDefaults = Boolean(resetBox && resetBox.checked);
+      try {
+        const res = AirState.clearReviewerApprovalsAndComments(
+          ui.model,
+          ui.reviewer,
+          { resetItemsToDefaults: resetDefaults }
+        );
+        const totalApps = res.approvalsRemoved + res.reviewApprovalsRemoved;
+        const anyChange =
+          totalApps > 0 || res.commentsRemoved > 0 || res.itemsReset > 0;
+        if (anyChange) {
+          saveToLocalStorage();
+        }
+        closeModal();
+        if (anyChange) {
+          showToast(
+            "Cleared " +
+              totalApps +
+              " approval(s) and " +
+              res.commentsRemoved +
+              " comment(s)" +
+              (res.itemsReset > 0
+                ? " and reset " + res.itemsReset + " item(s)"
+                : "") +
+              " for " +
+              ui.reviewer.email +
+              "."
+          );
+          renderAll();
+        } else {
+          showToast(
+            "No approvals or comments found for " + ui.reviewer.email + "."
+          );
+        }
+      } catch (err) {
+        showToast(err.message);
+      }
+    };
+  }
+
   function wireMainEvents() {
     const main = $("main-content");
 
@@ -3683,6 +3897,64 @@
           );
           saveToLocalStorage();
           showToast("Rejected RAAML analysis " + raId);
+          renderAll();
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    });
+
+    main.querySelectorAll("[data-raaml-unapprove]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        const raId = btn.dataset.raamlUnapprove;
+        try {
+          AirState.unapproveRaamlAnalysis(ui.model, raId, ui.reviewer);
+          saveToLocalStorage();
+          showToast("Unapproved RAAML analysis " + raId);
+          renderAll();
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    });
+
+    main.querySelectorAll("[data-raaml-reset]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        const raId = btn.dataset.raamlReset;
+        try {
+          const res = AirState.resetRaamlToDefault(ui.model, raId, ui.reviewer);
+          if (res.changed) {
+            saveToLocalStorage();
+            showToast(
+              res.otherApprovalsRemaining
+                ? "Cleared your RAAML entries; another reviewer's record " +
+                    "remains."
+                : "Reset RAAML analysis " + raId + " to defaults."
+            );
+            renderAll();
+          } else {
+            showToast(
+              "No entries to clear for " + ui.reviewer.email + " on " +
+                raId + "."
+            );
+          }
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    });
+
+    main.querySelectorAll("[data-del-raaml-cmt]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        try {
+          AirState.removeRaamlComment(
+            ui.model,
+            btn.dataset.delRaamlCmt,
+            btn.dataset.cmtId,
+            ui.reviewer
+          );
+          saveToLocalStorage();
+          showToast("Removed your RAAML comment.");
           renderAll();
         } catch (err) {
           showToast(err.message);
@@ -3856,7 +4128,76 @@
           saveDecision(true);
         });
       }
+
+      const unappBtn = $("btn-unapprove-dec");
+      if (unappBtn) {
+        unappBtn.addEventListener("click", function () {
+          try {
+            AirState.unapproveDecision(
+              ui.model,
+              ui.selectedDecisionId,
+              ui.reviewer
+            );
+            saveToLocalStorage();
+            showToast("Unapproved " + ui.selectedDecisionId);
+            renderAll();
+          } catch (err) {
+            showToast(err.message);
+          }
+        });
+      }
+
+      const resetDecBtn = $("btn-reset-dec");
+      if (resetDecBtn) {
+        resetDecBtn.addEventListener("click", function () {
+          try {
+            const res = AirState.resetDecisionToDefault(
+              ui.model,
+              ui.selectedDecisionId,
+              ui.reviewer
+            );
+            if (res.changed) {
+              saveToLocalStorage();
+              showToast(
+                res.otherApprovalsRemaining
+                  ? "Cleared your approval and comments; another reviewer's " +
+                      "record remains."
+                  : "Reset " + ui.selectedDecisionId + " to defaults."
+              );
+              renderAll();
+            } else {
+              showToast(
+                "No entries to clear for " +
+                  ui.reviewer.email +
+                  " on " +
+                  ui.selectedDecisionId +
+                  "."
+              );
+            }
+          } catch (err) {
+            showToast(err.message);
+          }
+        });
+      }
     }
+
+    main.querySelectorAll("[data-del-dec-cmt]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        try {
+          AirState.removeDecisionComment(
+            ui.model,
+            ui.selectedDecisionId,
+            btn.dataset.delDecCmt,
+            ui.reviewer
+          );
+          saveToLocalStorage();
+          showToast("Removed your comment.");
+          renderAll();
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    });
 
     const cmtForm = $("comment-form");
     if (cmtForm) {
@@ -3919,6 +4260,68 @@
       });
     });
 
+    main.querySelectorAll("[data-cw-unapprove]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        const cwId = btn.dataset.cwUnapprove;
+        try {
+          AirState.unapproveWalkthrough(ui.model, cwId, ui.reviewer);
+          saveToLocalStorage();
+          showToast("Unapproved walkthrough " + cwId);
+          renderAll();
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    });
+
+    main.querySelectorAll("[data-cw-reset]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        const cwId = btn.dataset.cwReset;
+        try {
+          const res = AirState.resetWalkthroughToDefault(
+            ui.model,
+            cwId,
+            ui.reviewer
+          );
+          if (res.changed) {
+            saveToLocalStorage();
+            showToast(
+              res.otherApprovalsRemaining
+                ? "Cleared your walkthrough entries; another reviewer's " +
+                    "record remains."
+                : "Reset walkthrough " + cwId + " to defaults."
+            );
+            renderAll();
+          } else {
+            showToast(
+              "No entries to clear for " + ui.reviewer.email + " on " +
+                cwId + "."
+            );
+          }
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    });
+
+    main.querySelectorAll("[data-del-cw-cmt]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        try {
+          AirState.removeWalkthroughComment(
+            ui.model,
+            btn.dataset.delCwCmt,
+            btn.dataset.cmtId,
+            ui.reviewer
+          );
+          saveToLocalStorage();
+          showToast("Removed your walkthrough comment.");
+          renderAll();
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    });
+
     main.querySelectorAll("[data-cw-comment]").forEach(function (btn) {
       btn.addEventListener("click", function () {
         const text = window.prompt("Walkthrough comment:");
@@ -3953,6 +4356,72 @@
           );
           saveToLocalStorage();
           showToast("Approved code annotation.");
+          renderAll();
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    });
+
+    main.querySelectorAll("[data-ann-unapprove]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        try {
+          AirState.unapproveAnnotation(
+            ui.model,
+            btn.dataset.annUnapprove,
+            Number.parseInt(btn.dataset.annIdx, 10),
+            ui.reviewer
+          );
+          saveToLocalStorage();
+          showToast("Unapproved code annotation.");
+          renderAll();
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    });
+
+    main.querySelectorAll("[data-ann-reset]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        try {
+          const res = AirState.resetAnnotationToDefault(
+            ui.model,
+            btn.dataset.annReset,
+            Number.parseInt(btn.dataset.annIdx, 10),
+            ui.reviewer
+          );
+          if (res.changed) {
+            saveToLocalStorage();
+            showToast(
+              res.otherApprovalsRemaining
+                ? "Cleared your annotation entries; another reviewer's " +
+                    "approval remains."
+                : "Reset code annotation to defaults."
+            );
+            renderAll();
+          } else {
+            showToast(
+              "No annotation entries to clear for " + ui.reviewer.email + "."
+            );
+          }
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    });
+
+    main.querySelectorAll("[data-del-ann-cmt]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        try {
+          AirState.removeAnnotationComment(
+            ui.model,
+            btn.dataset.delAnnCmt,
+            Number.parseInt(btn.dataset.annIdx, 10),
+            btn.dataset.cmtId,
+            ui.reviewer
+          );
+          saveToLocalStorage();
+          showToast("Removed your annotation comment.");
           renderAll();
         } catch (err) {
           showToast(err.message);
@@ -4307,6 +4776,8 @@
     });
 
     const syncReviewer = function () {
+      const prevEmail = String(ui.reviewer.email || "").trim().toLowerCase();
+      const prevValid = AirState.isValidActor(ui.reviewer);
       ui.reviewer = AirState.normalizeActor({
         name: $("reviewer-name").value,
         email: $("reviewer-email").value,
@@ -4320,9 +4791,21 @@
         ui.model.review.reviewer = ui.reviewer;
       }
       updateTopbar();
+      const nextEmail = String(ui.reviewer.email || "").trim().toLowerCase();
+      const nextValid = AirState.isValidActor(ui.reviewer);
+      if (ui.model && (prevEmail !== nextEmail || prevValid !== nextValid)) {
+        renderMain();
+      }
     };
     $("reviewer-name").addEventListener("input", syncReviewer);
     $("reviewer-email").addEventListener("input", syncReviewer);
+
+    const clearMyBtn = $("btn-clear-my-review");
+    if (clearMyBtn) {
+      clearMyBtn.addEventListener("click", function () {
+        openClearMyReviewModal();
+      });
+    }
 
     $("btn-import").addEventListener("click", async function () {
       if (typeof window.showOpenFilePicker === "function") {

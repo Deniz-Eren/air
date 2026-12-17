@@ -21,6 +21,17 @@ Changelog](https://keepachangelog.com).
 
 ### Added
 
+- Added active-reviewer controls to remove approvals and comments in the offline
+  HTML application for reviews (`COMP_APP_0001`, `VER_APP_0010`). Extended
+  `assets/templates/app/state.js`, `assets/templates/app/app.js`,
+  `assets/templates/app/index.html`, and `assets/templates/app/styles.css`. The
+  active reviewer can remove their approvals, remove their comments, and set
+  items back to initial empty values on decisions, walkthroughs, annotations,
+  and RAAML analyses. Added a report-wide `Clear My Review` window
+  (`#btn-clear-my-review`) that can also set items that are not approved back to
+  initial empty values. Applied these actions only to entries of the active
+  reviewer and kept entries from other reviewers unchanged. Obeyed freeze and
+  superseded locks, and added tests in `tests/app/test_reviewer_clear_app.py`.
 - Added the RAAML Analyses section to the offline HTML application for reviews
   and its generator (`COMP_APP_0001`, `VER_APP_0009`). Extended
   `tools/air/generate_app.py` to validate and generate HTML for all
