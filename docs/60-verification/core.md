@@ -55,9 +55,10 @@ reference layout satisfy {need}`SYS_CORE_0001` and {need}`SWR_CORE_0001`.
 
 `SkillStructureTests` in `tests/core/test_skill_structure.py` validates
 `SKILL.md` frontmatter, reference links, `docs/70-validation/air/` rules, and
-`questionnaire-starter.yaml` category segregation. It also validates the 1:1
+`questionnaire-starter.yaml` category segregation. It validates the 1:1
 `system_skill` rule and the `project_local` skill rule in
-`references/domain-taxonomy.md` for {need}`SYS_CORE_0001`,
+`references/domain-taxonomy.md`. It also validates the visual review of diagrams
+across `SKILL.md` and `references/` for {need}`SYS_CORE_0001`,
 {need}`SWR_CORE_0001`, {need}`SWR_CORE_0004`, and {need}`SWR_SCHEMA_0003`.
 ```
 

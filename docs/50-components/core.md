@@ -26,6 +26,6 @@ Sphinx page for {need}`ARC_CORE_0001`.
 Root `SKILL.md`, `scripts/air-python`, `references/*.md`, and starter templates
 under `assets/templates/` supply the modular AIR methodology and 8-phase
 workflow for {need}`ARC_CORE_0001`. They also supply the 13-domain segregated
-taxonomy, integration and `skills` subsections, and `docs/70-validation/air/`
-setup.
+taxonomy, integration and `skills` subsections, `docs/70-validation/air/` setup,
+and mandatory visual review of generated diagrams.
 ```

@@ -178,6 +178,23 @@ replacement. Obey these rules on every cycle:
 5. Do not change `human_decision` or remove an existing decision ID during
    regeneration. `evolve_review.py` rejects patches that change
    `human_decision`, `lifecycle`, or `introduced_in_version`.
+6. **Examine added or changed diagrams visually (mandatory):** When a patch adds
+   or changes diagrams, open `<target>/build/air/index.html` and
+   `<target>/build/air/raaml/` (when available) in a browser. Make screenshots
+   in a temporary directory in `<target>/build/air/` and examine each image
+   directly. Make sure that each diagram shows a full SVG and stays in the page
+   column. Make sure that there is no overlap on text from borders, arrows, or
+   boxes. Make sure that all text is easy to read (see
+   [questionnaire-design.md](questionnaire-design.md) Section 5.1).
+
+   If a diagram has a defect, repair the source and regenerate
+   `<target>/build/air/`. Make new screenshots and examine them again before
+   handover. Remove temporary screenshots in `<target>/build/air/` after the
+   review. If the platform has no browser or image viewer, start
+   `tools/air/generate_app.py --strict-app` and examine
+   `<target>/build/air/raaml/` (when available). Also generate Mermaid SVG with
+   `assets/templates/app/mermaid-offline.js` (`renderSvgSync` in Node.js). Tell
+   the human clearly that visual screenshot review did not occur.
 
 ## 7. Versioning, Superseded Decisions, and Change Reports
 

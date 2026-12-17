@@ -20,6 +20,31 @@ Keep entries newest first without changes to their initial IDs or links.
 :columns: id; title; status; traces as "Traces to"; traces_back as "Traced by"
 ```
 
+### TSK_0028 — Add procedure for visual review of diagrams to AIR skill
+
+```{task} Add procedure for visual review of diagrams to AIR skill
+---
+id: TSK_0028
+status: done
+traces: >-
+  SYS_CORE_0001, SWR_CORE_0001, SYS_APP_0001
+---
+
+Completed 2026-12-17. Added a mandatory procedure for visual review of diagrams
+to `SKILL.md` (Phase 3 and Phase 5) and `references/questionnaire-design.md`
+(Section 5.1). Added the same steps to `references/workflows.md` (Phase 3 Step 7
+and Phase 5 Step 7) and `references/evolution-and-regeneration.md` (Section 6
+Step 6). Target agents must open `<target>/build/air/index.html` and
+`<target>/build/air/raaml/` (when available) in a browser, make temporary
+screenshots, and examine each image directly.
+
+Added a five-item visual checklist for SVG output, page fit, all text shown (no
+overlap on text), clear text, and layout and links. Added a repair-and-examine
+loop and a rule to tell the human clearly when a platform has no browser or
+image viewer. Updated `COMP_CORE_0002` and `VER_CORE_0005`, and added automated
+checks in `tests/core/test_skill_structure.py`.
+```
+
 ### TSK_0027 — Add controls to remove active-reviewer approvals and comments
 
 ```{task} Add controls to remove active-reviewer approvals and comments

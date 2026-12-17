@@ -236,6 +236,109 @@ class SkillStructureTests(unittest.TestCase):
         self.assertIn("project_integration", skill_md)
         self.assertIn("project_scaffolding", skill_md)
 
+    def test_skill_and_references_specify_visual_diagram_review(self) -> None:
+        def _extract_section(doc: str, heading: str, next_heading: str) -> str:
+            start = doc.index(heading)
+            end = doc.index(next_heading, start)
+            return doc[start:end]
+
+        skill_md = (ROOT / "SKILL.md").read_text(encoding="utf-8")
+        q_design = (ROOT / "references" / "questionnaire-design.md").read_text(
+            encoding="utf-8"
+        )
+        workflows = (ROOT / "references" / "workflows.md").read_text(
+            encoding="utf-8"
+        )
+        evolution = (
+            ROOT / "references" / "evolution-and-regeneration.md"
+        ).read_text(encoding="utf-8")
+
+        skill_p3 = _extract_section(
+            skill_md,
+            "6. **Visual diagram review",
+            "### Phase 4: Human Review",
+        )
+        skill_p5 = _extract_section(
+            skill_md,
+            "### Phase 5: Review Evolution Cycle",
+            "### Phase 6: Review Completion and Approval",
+        )
+        wf_p3 = _extract_section(
+            workflows,
+            "7. **Examine each generated diagram visually",
+            "### Sphinx (",
+        )
+        wf_p5 = _extract_section(
+            workflows,
+            "7. **Examine added or changed diagrams visually",
+            "8. Return",
+        )
+        q_s51 = _extract_section(
+            q_design,
+            "### 5.1 Mandatory Visual Inspection of Generated Diagrams",
+            "## 6. On-Demand Code Drill-Downs",
+        )
+        evo_s6 = _extract_section(
+            evolution,
+            "6. **Examine added or changed diagrams visually",
+            "## 7. Versioning, Superseded Decisions, and Change Reports",
+        )
+
+        # Phase 3 and Phase 5 in SKILL.md and workflows.md must both require
+        # visual diagram review at the exact visual-review step.
+        for label, sec in (
+            ("SKILL.md Phase 3 Step 6", skill_p3),
+            ("workflows.md Phase 3 Step 7", wf_p3),
+            ("evolution-and-regeneration.md Section 6 Step 6", evo_s6),
+            ("questionnaire-design.md Section 5.1", q_s51),
+        ):
+            norm = re.sub(r"\s+", " ", sec)
+            lower = norm.lower()
+            self.assertIn("screenshot", lower, label)
+            self.assertIn("build/air/index.html", norm, label)
+            self.assertIn("build/air/raaml/", norm, label)
+            self.assertIn("stays in the", lower, label)
+            self.assertIn("overlap on text", lower, label)
+            self.assertIn("no browser", lower, label)
+            self.assertIn("generate_app.py", norm, label)
+            self.assertIn("--strict-app", norm, label)
+            self.assertIn("mermaid-offline.js", norm, label)
+            self.assertIn("renderSvgSync", norm, label)
+
+        wf_p5_norm = re.sub(r"\s+", " ", wf_p5)
+        q_s51_norm = re.sub(r"\s+", " ", q_s51)
+        evo_s6_norm = re.sub(r"\s+", " ", evo_s6)
+        wf_p3_norm = re.sub(r"\s+", " ", wf_p3)
+        self.assertIn(
+            "visual review of diagrams", re.sub(r"\s+", " ", skill_p5).lower()
+        )
+        self.assertIn("build/air/", skill_p5)
+        self.assertIn("Section 5.1", wf_p5_norm)
+        self.assertIn("screenshot", wf_p5_norm.lower())
+        self.assertIn("build/air/raaml/", wf_p5_norm)
+        self.assertIn("no browser", wf_p5_norm.lower())
+
+        # All five checklist items and the repair-regenerate-examine loop must
+        # be present in Section 5.1.
+        for item in (
+            "Correct SVG output:",
+            "Page fit:",
+            "All text shown:",
+            "Clear text:",
+            "Correct layout and links:",
+            "Repair and examine again:",
+            "Platforms without a browser:",
+            "inline SVG",
+            "--strict-app",
+            ".visual-check/",
+        ):
+            self.assertIn(item, q_s51_norm)
+        self.assertIn("Do not commit screenshots", q_s51_norm)
+        self.assertIn("Remove temporary screenshots", q_s51_norm)
+        self.assertIn("Remove temporary screenshots", evo_s6_norm)
+        self.assertIn("Section 5.1", wf_p3_norm)
+        self.assertIn("Section 5.1", evo_s6_norm)
+
 
 if __name__ == "__main__":
     unittest.main()

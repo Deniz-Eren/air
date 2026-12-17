@@ -32,6 +32,7 @@ TN: domain              # category 19 — engineering subsystem scope
 TN: drill-down          # category 19 — on-demand detailed code examination
 TN: evidence            # category 19 — verified repository source record
 TN: expansion           # category 19 — formal AIR questionnaire addition
+TN: fallback            # category 19 — alternate display on failure
 TN: file                # category 19 — stored data unit (rule 1.6 override)
 TN: fingerprint         # category 19 — cryptographic content hash
 TN: flag                # category 19 — command-line option switch
@@ -71,6 +72,7 @@ TN: review              # category 19 — architectural examination record
 TN: roadmap             # category 19 — planned milestone register
 TN: scaffolding         # category 19 — project governance setup
 TN: schema              # category 19 — formal machine-readable data contract
+TN: screenshot          # category 19 — saved image of a browser view
 TN: script              # category 19 — executable automation file
 TN: shell               # category 19 — command-line interpreter
 TN: signature           # category 19 — cryptographic commit verification

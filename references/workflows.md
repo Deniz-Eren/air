@@ -120,6 +120,24 @@ For each significant design area discovered in Phase 1:
    `build/air/` on `127.0.0.1` and write validated YAML directly into
    `<target>/docs/70-validation/air/` without file selection. Offline `file://`
    operation stays available in `<target>/build/air/index.html`.
+7. **Examine each generated diagram visually (mandatory):** Open
+   `<target>/build/air/index.html` and `<target>/build/air/raaml/` HTML files
+   (when available) in a browser at a desktop width (`1280x900` or `1440x900`).
+   Make screenshots of each view with Mermaid or RAAML diagrams in a temporary
+   directory in `<target>/build/air/`. Open each image directly and examine all
+   five items in [questionnaire-design.md](questionnaire-design.md) Section 5.1.
+   Make sure that each diagram shows a full SVG with no fallback box and stays
+   in the page column. Make sure that there is no overlap on text from borders,
+   arrows, or boxes. Make sure that links and text are clear.
+
+   If a diagram has a defect, repair the source YAML and regenerate
+   `<target>/build/air/`. Make new screenshots and examine them again until all
+   diagrams have no defects. Remove temporary screenshots after the review. If
+   the platform has no browser or image viewer, do not record visual inspection
+   as completed. Examine RAAML HTML files in `<target>/build/air/raaml/` (when
+   available) and Mermaid SVG with `mermaid-offline.js` (`renderSvgSync` in
+   Node.js) plus `generate_app.py --strict-app`. Tell the human clearly to
+   examine the diagrams in a browser.
 
 ### Sphinx (`docs-traceability-setup`) and STE Integration
 
@@ -287,7 +305,16 @@ expansion, freeze, handover, and regeneration specification.
      --generate-app --repo "<target>"
    ```
 
-7. Return `<target>/build/air/index.html` for continued human review.
+7. **Examine added or changed diagrams visually (mandatory):** When regeneration
+   adds or changes diagrams, open `<target>/build/air/index.html` and
+   `<target>/build/air/raaml/` (when available) in a browser. Make temporary
+   screenshots in `<target>/build/air/` and examine each image directly. Examine
+   all five items in [questionnaire-design.md](questionnaire-design.md) Section
+   5.1. If a diagram has a defect, repair the source and regenerate
+   `<target>/build/air/`. Examine new screenshots again before handover, and
+   remove temporary screenshots after the review. If the platform has no browser
+   or image viewer, tell the human clearly.
+8. Return `<target>/build/air/index.html` for continued human review.
 
 ## Phase 6: Review Completion and Approval
 

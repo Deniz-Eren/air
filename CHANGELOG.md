@@ -21,6 +21,16 @@ Changelog](https://keepachangelog.com).
 
 ### Added
 
+- Added a mandatory procedure for visual review of diagrams to `SKILL.md`,
+  `references/questionnaire-design.md`, `references/workflows.md`, and
+  `references/evolution-and-regeneration.md` (`COMP_CORE_0002`,
+  `VER_CORE_0005`). Target agents must open `<target>/build/air/index.html` and
+  `<target>/build/air/raaml/` (when available) in a browser, make temporary
+  screenshots, and examine each image directly. Added a five-item checklist for
+  SVG output, page fit, all text shown, clear text, and layout and links, plus a
+  repair-and-examine loop. Added a rule to tell the human clearly when a
+  platform has no browser or image viewer, and added tests in
+  `tests/core/test_skill_structure.py`.
 - Added active-reviewer controls to remove approvals and comments in the offline
   HTML application for reviews (`COMP_APP_0001`, `VER_APP_0010`). Extended
   `assets/templates/app/state.js`, `assets/templates/app/app.js`,

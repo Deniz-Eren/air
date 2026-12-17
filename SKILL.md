@@ -187,6 +187,25 @@ assume the current stack or architecture must stay unchanged.
    and write validated YAML directly into `<target>/docs/70-validation/air/`
    without file selection.
 
+6. **Visual diagram review (mandatory before human handover):** Open
+   `<target>/build/air/index.html` and standalone HTML files in
+   `<target>/build/air/raaml/` (when available) in a browser at a desktop width.
+   Make screenshots of each view with Mermaid or RAAML diagrams in a temporary
+   directory in `<target>/build/air/`. Examine each image directly. Make sure
+   that each diagram shows a full SVG with no fallback box and stays in the page
+   column. Make sure that there is no overlap on text from borders, arrows, or
+   boxes. Make sure that all text is easy to read.
+
+   If a diagram has a defect, repair the source YAML and regenerate
+   `<target>/build/air/`. Make new screenshots and examine them again until all
+   diagrams have no defects. If the platform has no browser or image viewer,
+   examine HTML files in `<target>/build/air/raaml/` (when available). Also
+   examine Mermaid SVG with `mermaid-offline.js` (`renderSvgSync` in Node.js)
+   plus `tools/air/generate_app.py --strict-app`. Tell the human clearly that
+   visual screenshot review did not occur. See
+   [questionnaire-design.md](references/questionnaire-design.md) and
+   [workflows.md](references/workflows.md) for the full checklist.
+
 ### Phase 4: Human Review
 
 The human opens `<target>/build/air/index.html`, inspects descriptions and
@@ -219,7 +238,9 @@ The agent examines `<target>` again and builds an evolution patch. It runs
 `tools/air/evolve_review.py regenerate --generate-app` to increase
 `review.version` and write the 10-field `change_report`. This step preserves all
 previous IDs and answers, validates `--previous`, and updates
-`<target>/build/air/`.
+`<target>/build/air/`. When regeneration adds or changes Mermaid or RAAML
+diagrams, do the mandatory visual review of diagrams in `<target>/build/air/`
+again before human handover.
 
 ### Phase 6: Review Completion and Approval
 

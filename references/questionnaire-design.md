@@ -87,6 +87,53 @@ system. Supported diagram types are `system_architecture`, `component`,
 - Add comparative diagrams for major architectural recommendations that show the
   current topology next to the recommended topology.
 
+### 5.1 Mandatory Visual Inspection of Generated Diagrams
+
+Do not use only Mermaid source text or YAML validation. After you generate
+`<target>/build/air/` in Phase 3 or Phase 5, examine each new or changed diagram
+before human handover:
+
+1. **Start strict header checks:** Start `tools/air/generate_app.py
+   --strict-app` to stop on unsupported Mermaid headers before a fallback
+   preview box shows.
+2. **Make actual browser screenshots:** Open `<target>/build/air/index.html` and
+   standalone HTML files in `<target>/build/air/raaml/` (when available) in a
+   browser at a desktop width (`1280x900` or `1440x900`). Open each view that
+   has diagrams (Dashboard, Decisions, Code Walkthroughs, and RAAML Analyses).
+   Write temporary screenshots only in disposable `<target>/build/air/` (for
+   example, `<target>/build/air/.visual-check/`). Do not commit screenshots to
+   the repository.
+3. **Examine each screenshot image directly:** Open each image with the image
+   viewer of your platform and examine all five items:
+   - **Correct SVG output:** Make sure that Mermaid shows a full SVG diagram
+     with no fallback box or raw syntax. Make sure that RAAML diagrams show
+     clear symbols, gates, and legends.
+   - **Page fit:** Make sure that each diagram stays in the primary HTML column
+     with no overflow out of its card.
+   - **All text shown:** Make sure that you can see all text in each node, edge,
+     subgraph title, RAAML box, badge, and legend. Borders, arrows, and adjacent
+     boxes must not cause an overlap on text.
+   - **Clear text:** Make sure that line breaks (`<br/>`), text length, text
+     dimensions, and contrast keep all words easy to read.
+   - **Correct layout and links:** Make sure that arrow directions, node groups,
+     and RAAML element links agree with the system architecture.
+4. **Repair and examine again:** If a diagram has a defect, repair the source
+   YAML. Change between `TD` and `LR`, decrease text length, or add `<br/>`.
+   Divide large diagrams, or put nodes in a vertical sequence with `~~~`.
+   Validate the YAML and regenerate `<target>/build/air/`. Make new screenshots
+   and examine them again until all diagrams have no defects. Remove temporary
+   screenshots in `<target>/build/air/.visual-check/` after the review.
+5. **Platforms without a browser:** If the platform has no browser or image
+   viewer, do not record visual inspection as completed. Examine standalone HTML
+   files for RAAML (with inline SVG) in `<target>/build/air/raaml/` on disk
+   (when available). Mermaid diagrams stay as source text in
+   `<target>/build/air/review-data.js`. Start `tools/air/generate_app.py
+   --strict-app` and generate SVG with `assets/templates/app/mermaid-offline.js`
+   (`renderSvgSync` in Node.js) to examine `viewBox` dimensions.
+
+   Tell the human clearly that visual screenshot review did not occur. Tell them
+   to examine the diagrams in `<target>/build/air/index.html`.
+
 ## 6. On-Demand Code Drill-Downs
 
 Initial reviews stay at an architectural level so they do not give the human too
