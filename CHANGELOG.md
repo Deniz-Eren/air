@@ -21,6 +21,17 @@ Changelog](https://keepachangelog.com).
 
 ### Added
 
+- Added the RAAML Analyses section to the offline HTML application for reviews
+  and its generator (`COMP_APP_0001`, `VER_APP_0009`). Extended
+  `tools/air/generate_app.py` to validate and generate HTML for all
+  `raaml_analyses[]` entries through `tools/air/raaml_integration.py`, write
+  offline data into `build/air/review-data.js`, and write standalone HTML files
+  into `build/air/raaml/`. Added the `data-view="raaml"` navigation view with
+  FTA and FMEA filter tabs and summary cards. Showed top event, controls,
+  failure mode type, RPN history, YAML path, HTML link, and offline diagrams
+  with symbol legends. Added freeze-locked reviewer approvals and comments,
+  element link movement in the application, opposite links on decisions and
+  walkthroughs, and tests in `tests/app/test_raaml_analyses_app.py`.
 - Added on-demand `raaml_fta` and `raaml_fmea` expansion controls and input
   panels in `assets/templates/app/state.js`, `assets/templates/app/app.js`, and
   `assets/templates/app/styles.css` (`COMP_APP_0001`, `VER_APP_0008`). Initial

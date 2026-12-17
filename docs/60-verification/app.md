@@ -119,3 +119,28 @@ Freeze view. They also test that controls fill selected targets automatically,
 show all seven failure mode classes of RAAML, lock edits during freeze, and
 export valid `AIR-EXP-*` YAML for `docs/70-validation/air/`.
 ```
+
+```{ver} Verify RAAML Analyses view, generation, links, and freeze locks
+---
+id: VER_APP_0009
+status: active
+tags: integration
+verifies: SYS_APP_0001, SWR_APP_0002, SWR_APP_0004, SWR_APP_0005, SWR_APP_0006
+---
+
+`RaamlAppGeneratorTests`, `RaamlAnalysesStateTests`, and
+`RaamlAnalysesAppUiTests` in `tests/app/test_raaml_analyses_app.py` verify
+`tools/air/generate_app.py` and `assets/templates/app/` for
+{need}`SYS_APP_0001`, {need}`SWR_APP_0002`, {need}`SWR_APP_0004`,
+{need}`SWR_APP_0005`, and {need}`SWR_APP_0006`. They test RAAML validation and
+HTML generation into `build/air/` and `build/air/raaml/`. They also test error
+stops on YAML that is not valid or broken links and `--serve` standalone HTML
+access.
+
+They test `data-view="raaml"` navigation, FTA and FMEA filter tabs, and summary
+cards (top event, controls, failure mode type, RPN history, YAML path, and HTML
+link). They verify offline diagrams with symbol legends and freeze-locked
+approvals and comments. They also verify element link movement in the
+application to decisions, walkthroughs, RAAML analyses, and code drill-down
+steps, plus opposite links on decisions and walkthroughs.
+```

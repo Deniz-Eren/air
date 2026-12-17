@@ -20,6 +20,34 @@ Keep entries newest first without changes to their initial IDs or links.
 :columns: id; title; status; traces as "Traces to"; traces_back as "Traced by"
 ```
 
+### TSK_0024 — Add the RAAML Analyses section to the HTML application
+
+```{task} Add the RAAML Analyses section to the HTML application
+---
+id: TSK_0024
+status: done
+traces: >-
+  SYS_APP_0001, SWR_APP_0002, SWR_APP_0004, SWR_APP_0005
+---
+
+Completed 2026-12-17. Extended `tools/air/generate_app.py` to validate and
+generate HTML for all `raaml_analyses[]` entries through
+`tools/air/raaml_integration.py` (with `--raaml-bin` support). Wrote offline
+diagram data into `build/air/review-data.js` and standalone HTML files into
+`build/air/raaml/`, and kept initial reviews without RAAML free of
+`docs/70-validation/raaml/` output.
+
+Added the navigation view for RAAML Analyses (`data-view="raaml"` and count
+display) in `assets/templates/app/` with FTA and FMEA filter tabs and summary
+cards. Showed top event, controls, failure mode type, RPN history, YAML path,
+standalone HTML link, offline HTML and SVG diagrams, and symbol legends. Added
+freeze-locked reviewer approvals and comments. Connected element links to
+decisions, walkthroughs, connected RAAML analyses, and code drill-down steps,
+and showed opposite links on decisions and walkthroughs. Added `VER_APP_0009`,
+updated `COMP_APP_0001`, and added tests in
+`tests/app/test_raaml_analyses_app.py`.
+```
+
 ### TSK_0023 — Add RAAML expansion controls and inputs to the HTML application
 
 ```{task} Add RAAML expansion controls and inputs to the HTML application

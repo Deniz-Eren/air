@@ -8,7 +8,9 @@ HTML5 templates and generator CLI.
 id: COMP_APP_0001
 status: active
 refines: ARC_APP_0001, ICD_APP_0001
-satisfies: SWR_APP_0001, SWR_APP_0002, SWR_APP_0003, SWR_APP_0004, SWR_APP_0005
+satisfies: >-
+  SWR_APP_0001, SWR_APP_0002, SWR_APP_0003, SWR_APP_0004, SWR_APP_0005,
+  SWR_APP_0006
 traces: ADR_0005, ADR_0007, ADR_0008, ADR_0009, ADR_0010, ADR_0012
 ---
 
@@ -31,6 +33,18 @@ and `raaml_fmea` controls with input panels on decision cards, evidence items,
 and the Expansion and Freeze view. It fills the selected domain, decision ID,
 and code target automatically and exports valid YAML into
 `docs/70-validation/air/`.
+
+When `raaml_analyses[]` entries exist, `tools/air/generate_app.py` validates
+them and generates HTML through `tools/air/raaml_integration.py` (with optional
+`--raaml-bin`). It writes offline diagram data into `build/air/review-data.js`
+and standalone HTML files into `build/air/raaml/`. The client application shows
+a navigation view for RAAML Analyses (`data-view="raaml"` and count display)
+with FTA and FMEA filter tabs and summary cards. Each card shows top event,
+controls, failure mode type, RPN history, YAML path, standalone HTML link,
+offline HTML and SVG diagrams, and symbol legends. Reviewer approvals and
+comments stay locked during freeze. Element links move to decisions,
+walkthroughs, connected RAAML analyses, or code drill-down steps, and decisions
+and walkthroughs show opposite links to RAAML analyses.
 ```
 
 ```{comp} RAAML validation, HTML generation, and element link module

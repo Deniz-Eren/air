@@ -1288,6 +1288,43 @@ def render_raaml_analysis(
     )
 
 
+def write_raaml_standalone_html(
+    results: list[RaamlRenderResult],
+    out_dir: Path,
+) -> None:
+    """Write standalone RAAML HTML files safely into <out_dir>/raaml/."""
+    base_out = out_dir.resolve(strict=False)
+    raw_raaml_dir = base_out / RAAML_HTML_SUBDIR
+    if raw_raaml_dir.is_symlink():
+        raise RaamlValidationError(
+            f"Output directory '{RAAML_HTML_SUBDIR}/' must not be a symlink."
+        )
+    raaml_out_root = raw_raaml_dir.resolve(strict=False)
+    if not raaml_out_root.is_relative_to(base_out):
+        raise RaamlValidationError(
+            f"Output directory '{RAAML_HTML_SUBDIR}/' escapes output root."
+        )
+    for res in results:
+        files_to_write = {res.standalone_rel_path: res.standalone_html}
+        files_to_write.update(res.transfer_standalone_html)
+        for rel_html, content in files_to_write.items():
+            raw_dest = base_out / rel_html
+            if raw_dest.is_symlink():
+                raise RaamlValidationError(
+                    f"Output HTML path '{rel_html}' must not be a symlink."
+                )
+            dest = raw_dest.resolve(strict=False)
+            if not dest.is_relative_to(base_out) or not dest.is_relative_to(
+                raaml_out_root
+            ):
+                raise RaamlValidationError(
+                    f"Output HTML path '{rel_html}' escapes "
+                    f"'{RAAML_HTML_SUBDIR}/'."
+                )
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_text(content, encoding="utf-8")
+
+
 def render_review_raaml_analyses(
     review_data: dict[str, Any],
     repo_root: Path,
@@ -1336,26 +1373,7 @@ def render_review_raaml_analyses(
         results.append(res)
 
     if out_dir is not None:
-        base_out = out_dir.resolve(strict=False)
-        raaml_out_root = (base_out / RAAML_HTML_SUBDIR).resolve(strict=False)
-        if not raaml_out_root.is_relative_to(base_out):
-            raise RaamlValidationError(
-                f"Output directory '{RAAML_HTML_SUBDIR}/' escapes output root."
-            )
-        for res in results:
-            files_to_write = {res.standalone_rel_path: res.standalone_html}
-            files_to_write.update(res.transfer_standalone_html)
-            for rel_html, content in files_to_write.items():
-                dest = (base_out / rel_html).resolve(strict=False)
-                if not dest.is_relative_to(base_out) or not dest.is_relative_to(
-                    raaml_out_root
-                ):
-                    raise RaamlValidationError(
-                        f"Output HTML path '{rel_html}' escapes "
-                        f"'{RAAML_HTML_SUBDIR}/'."
-                    )
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                dest.write_text(content, encoding="utf-8")
+        write_raaml_standalone_html(results, out_dir)
 
     return results
 

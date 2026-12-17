@@ -436,6 +436,15 @@
     return found;
   }
 
+  function findRaamlAnalysis(model, raamlId) {
+    const list = (model && model.raaml_analyses) || [];
+    const found = list.find((ra) => ra.id === raamlId);
+    if (!found) {
+      throw new Error("Unknown RAAML analysis ID: " + raamlId);
+    }
+    return found;
+  }
+
   function leaveApprovedReview(model) {
     if (model.review && model.review.status === "approved") {
       model.review.status = "in_progress";
@@ -942,6 +951,218 @@
     leaveApprovedReview(model);
     model.review.updated_at = ts;
     return entry;
+  }
+
+  function approveRaamlAnalysis(model, raamlId, status, reviewer, nowIso) {
+    if (isFrozen(model)) {
+      throw new Error("Review is frozen; RAAML approval editing is disabled.");
+    }
+    const ra = findRaamlAnalysis(model, raamlId);
+    if (isSupersededLifecycle(ra.lifecycle)) {
+      throw new Error(
+        "Superseded RAAML analysis '" + ra.id + "' cannot be edited."
+      );
+    }
+    const actor = requireValidActor(reviewer);
+    const ts = isoNow(nowIso);
+    if (
+      status !== "approved" &&
+      status !== "rejected" &&
+      status !== "pending"
+    ) {
+      throw new Error("Invalid RAAML approval status: " + String(status));
+    }
+    const validStatus = status;
+    if (!Array.isArray(ra.approvals)) {
+      ra.approvals = [];
+    }
+    const approvedVer =
+      validStatus === "approved" ? model.review.version : null;
+
+    if (validStatus !== "approved") {
+      for (const app of ra.approvals) {
+        if (app.status === "approved") {
+          app.status = "pending";
+          app.approved_in_version = null;
+          delete app.item_sha256;
+        }
+      }
+    }
+
+    const existing = ra.approvals.find(
+      (a) =>
+        a.reviewer &&
+        a.reviewer.email.toLowerCase() === actor.email.toLowerCase()
+    );
+    if (existing) {
+      existing.reviewer = actor;
+      existing.status = validStatus;
+      existing.decided_at = ts;
+      existing.approved_in_version = approvedVer;
+      delete existing.item_sha256;
+    } else {
+      ra.approvals.push({
+        id: nextPrefixedId(ra.approvals, "APP-" + ra.id + "-"),
+        reviewer: actor,
+        status: validStatus,
+        decided_at: ts,
+        approved_in_version: approvedVer,
+      });
+    }
+
+    ra.lifecycle = {
+      review_status: validStatus === "pending" ? "unreviewed" : "reviewed",
+      approval_status: validStatus,
+      approved_in_version: approvedVer,
+    };
+    leaveApprovedReview(model);
+    model.review.updated_at = ts;
+    return ra;
+  }
+
+  function addRaamlComment(model, raamlId, text, author, nowIso) {
+    if (isFrozen(model)) {
+      throw new Error("Review is frozen; RAAML comments are disabled.");
+    }
+    const ra = findRaamlAnalysis(model, raamlId);
+    if (isSupersededLifecycle(ra.lifecycle)) {
+      throw new Error(
+        "Superseded RAAML analysis '" + ra.id + "' cannot be edited."
+      );
+    }
+    const actor = requireValidActor(author);
+    const body = String(text || "").trim();
+    if (!body) {
+      throw new Error("Comment text must not be blank.");
+    }
+    const ts = isoNow(nowIso);
+    if (!Array.isArray(ra.comments)) {
+      ra.comments = [];
+    }
+    const entry = {
+      id: nextPrefixedId(ra.comments, "CMT-" + ra.id + "-"),
+      author: actor,
+      created_at: ts,
+      text: body,
+    };
+    ra.comments.push(entry);
+    leaveApprovedReview(model);
+    model.review.updated_at = ts;
+    return entry;
+  }
+
+  function standaloneHtmlPathForRaamlYaml(yamlPath) {
+    const raw = String(yamlPath || "").trim();
+    const prefix = RAAML_YAML_DIR + "/";
+    if (!raw.startsWith(prefix)) {
+      return "";
+    }
+    const rel = raw.slice(prefix.length);
+    if (!/\.ya?ml$/i.test(rel)) {
+      return "";
+    }
+    return "raaml/" + rel.replace(/\.ya?ml$/i, ".html");
+  }
+
+  function summarizeLinkedRaaml(ra, viaElementIds) {
+    const lc = ra.lifecycle || {};
+    return {
+      id: ra.id,
+      title: ra.title || ra.id,
+      analysis_type: ra.analysis_type,
+      yaml_path: ra.yaml_path || "",
+      approval_status: lc.approval_status || "pending",
+      viaElementIds: viaElementIds,
+    };
+  }
+
+  function getLinkedRaamlForDecision(model, decisionId) {
+    if (!model || !decisionId) {
+      return [];
+    }
+    const expReqs =
+      (model.review_evolution && model.review_evolution.expansion_requests) ||
+      [];
+    const expForDecision = new Set(
+      expReqs
+        .filter((r) => r && r.target && r.target.question_id === decisionId)
+        .map((r) => r.id)
+    );
+    const out = [];
+    for (const ra of model.raaml_analyses || []) {
+      const viaElems = [];
+      for (const el of ra.element_links || []) {
+        if (
+          el &&
+          el.target_kind === "decision" &&
+          el.target_id === decisionId
+        ) {
+          if (el.element_id && !viaElems.includes(el.element_id)) {
+            viaElems.push(el.element_id);
+          }
+        }
+      }
+      const inRelated = Array.isArray(ra.related_decisions) &&
+        ra.related_decisions.includes(decisionId);
+      const fromExp = expForDecision.has(ra.expansion_request_id);
+      if (inRelated || viaElems.length > 0 || fromExp) {
+        out.push(summarizeLinkedRaaml(ra, viaElems));
+      }
+    }
+    return out;
+  }
+
+  function getLinkedRaamlForWalkthrough(model, walkthroughId) {
+    if (!model || !walkthroughId) {
+      return [];
+    }
+    const out = [];
+    for (const ra of model.raaml_analyses || []) {
+      const viaElems = [];
+      for (const el of ra.element_links || []) {
+        if (
+          el &&
+          el.target_kind === "walkthrough" &&
+          el.target_id === walkthroughId
+        ) {
+          if (el.element_id && !viaElems.includes(el.element_id)) {
+            viaElems.push(el.element_id);
+          }
+        }
+      }
+      if (viaElems.length > 0) {
+        out.push(summarizeLinkedRaaml(ra, viaElems));
+      }
+    }
+    return out;
+  }
+
+  function getLinkedRaamlForRaaml(model, raamlId) {
+    if (!model || !raamlId) {
+      return [];
+    }
+    const out = [];
+    for (const ra of model.raaml_analyses || []) {
+      if (ra.id === raamlId) {
+        continue;
+      }
+      const viaElems = [];
+      for (const el of ra.element_links || []) {
+        if (
+          el &&
+          el.target_kind === "raaml_analysis" &&
+          el.target_id === raamlId
+        ) {
+          if (el.element_id && !viaElems.includes(el.element_id)) {
+            viaElems.push(el.element_id);
+          }
+        }
+      }
+      if (viaElems.length > 0) {
+        out.push(summarizeLinkedRaaml(ra, viaElems));
+      }
+    }
+    return out;
   }
 
   function updateKnowledgeCheckResponse(
@@ -1479,6 +1700,7 @@
     const decisions = (model && model.decisions) || [];
     const domains = (model && model.domains) || [];
     const walkthroughs = (model && model.code_walkthroughs) || [];
+    const raamlAnalyses = (model && model.raaml_analyses) || [];
     const uncertainties = (model && model.uncertainty_register) || [];
     const expReqs =
       (model &&
@@ -1634,6 +1856,14 @@
       totalExpansionRequests: expReqs.length,
       openUncertainties: openUncertainties,
       walkthroughCount: walkthroughs.length,
+      raamlCount: raamlAnalyses.length,
+      raamlFtaCount: raamlAnalyses.filter((r) => r.analysis_type === "fta")
+        .length,
+      raamlFmeaCount: raamlAnalyses.filter((r) => r.analysis_type === "fmea")
+        .length,
+      raamlApprovedCount: raamlAnalyses.filter(
+        (r) => r.lifecycle && r.lifecycle.approval_status === "approved"
+      ).length,
       upstreamFeedbackCount: upstreamFeedbackCount,
       upstreamFeedbackApproved: upstreamFeedbackApproved,
       impactWarnings: impactWarnings,
@@ -1864,6 +2094,12 @@
     addWalkthroughComment: addWalkthroughComment,
     approveAnnotation: approveAnnotation,
     addAnnotationComment: addAnnotationComment,
+    approveRaamlAnalysis: approveRaamlAnalysis,
+    addRaamlComment: addRaamlComment,
+    standaloneHtmlPathForRaamlYaml: standaloneHtmlPathForRaamlYaml,
+    getLinkedRaamlForDecision: getLinkedRaamlForDecision,
+    getLinkedRaamlForWalkthrough: getLinkedRaamlForWalkthrough,
+    getLinkedRaamlForRaaml: getLinkedRaamlForRaaml,
     updateKnowledgeCheckResponse: updateKnowledgeCheckResponse,
     createExpansionRequest: createExpansionRequest,
     createDrillDownRequest: createDrillDownRequest,

@@ -30,6 +30,8 @@
     view: "dashboard",
     selectedDecisionId: null,
     selectedWalkthroughId: null,
+    selectedRaamlId: null,
+    raamlFilter: "all",
     categoryFilter: "all",
     searchQuery: "",
     dirty: false,
@@ -549,6 +551,9 @@
     const metrics = AirState.computeDashboardMetrics(ui.model);
     $("nav-progress-pill").textContent = metrics.progressPct + "%";
     $("nav-cw-pill").textContent = String(metrics.walkthroughCount);
+    if ($("nav-raaml-pill")) {
+      $("nav-raaml-pill").textContent = String(metrics.raamlCount);
+    }
     $("nav-exp-pill").textContent = String(metrics.openExpansionRequests);
     $("nav-unc-pill").textContent = String(metrics.openUncertainties);
     $("nav-ver-pill").textContent = String(
@@ -703,6 +708,103 @@
         renderAll();
       });
     });
+  }
+
+  function renderRaamlChipButtons(items) {
+    return (items || [])
+      .map(function (item) {
+        const typeTag = String(item.analysis_type || "").toUpperCase();
+        const via =
+          Array.isArray(item.viaElementIds) && item.viaElementIds.length > 0
+            ? " (via elements: " + item.viaElementIds.join(", ") + ")"
+            : "";
+        return (
+          '<button class="chip-btn" data-jump-raaml="' +
+          esc(item.id) +
+          '" title="' +
+          esc(item.yaml_path + via) +
+          '" type="button">' +
+          esc(item.id) +
+          " (" +
+          esc(typeTag) +
+          ") — " +
+          esc(item.title) +
+          "</button>"
+        );
+      })
+      .join(" ");
+  }
+
+  function syncRaamlEmbedStyles() {
+    const styleEl = $("air-raaml-styles");
+    if (!styleEl) {
+      return;
+    }
+    const rendered = (BOOT && BOOT.raamlAnalyses) || {};
+    const seen = new Set();
+    const chunks = [];
+    for (const key of Object.keys(rendered)) {
+      const entry = rendered[key];
+      const css =
+        entry && typeof entry.embedded_style === "string"
+          ? entry.embedded_style.trim()
+          : "";
+      if (css && !seen.has(css)) {
+        seen.add(css);
+        chunks.push(css);
+      }
+    }
+    styleEl.textContent = chunks.join("\n");
+  }
+
+  function focusRaamlCard(raamlId) {
+    const list = (ui.model && ui.model.raaml_analyses) || [];
+    const target = list.find((r) => r.id === raamlId);
+    if (!target) {
+      showToast("Unknown RAAML analysis: " + raamlId);
+      return false;
+    }
+    ui.view = "raaml";
+    ui.selectedRaamlId = target.id;
+    if (ui.raamlFilter !== "all" && ui.raamlFilter !== target.analysis_type) {
+      ui.raamlFilter = "all";
+    }
+    renderAll();
+    const card = $("raaml-card-" + target.id);
+    if (card && typeof card.scrollIntoView === "function") {
+      card.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+    return true;
+  }
+
+  function focusWalkthroughCard(walkthroughId) {
+    const list = (ui.model && ui.model.code_walkthroughs) || [];
+    const target = list.find((cw) => cw.id === walkthroughId);
+    if (!target) {
+      showToast("Unknown code walkthrough: " + walkthroughId);
+      return false;
+    }
+    ui.view = "walkthroughs";
+    ui.selectedWalkthroughId = target.id;
+    renderAll();
+    const card = $("walkthrough-card-" + target.id);
+    if (card && typeof card.scrollIntoView === "function") {
+      card.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+    return true;
+  }
+
+  function focusDecisionCard(decisionId) {
+    const list = (ui.model && ui.model.decisions) || [];
+    const target = list.find((d) => d.id === decisionId);
+    if (!target) {
+      showToast("Unknown decision: " + decisionId);
+      return false;
+    }
+    ui.view = "decision";
+    ui.selectedDecisionId = target.id;
+    renderAll();
+    return true;
   }
 
   function renderDiagramCard(diag) {
@@ -1434,6 +1536,15 @@
           "</span></div>"
       );
     }
+    const linkedRaaml = AirState.getLinkedRaamlForDecision(ui.model, dec.id);
+    if (linkedRaaml.length > 0) {
+      out.push(
+        '<div><strong>Related RAAML analyses:</strong> ' +
+          '<span class="inline-list">' +
+          renderRaamlChipButtons(linkedRaaml) +
+          "</span></div>"
+      );
+    }
     out.push("</div>");
 
     if (dom && (dom.knowledge_checks || []).length > 0) {
@@ -1523,7 +1634,16 @@
         review_status: "unreviewed",
         approval_status: "pending",
       };
-      out.push('<div class="card">');
+      const isFocused = ui.selectedWalkthroughId === cw.id;
+      out.push(
+        '<div class="card' +
+          (isFocused ? " card-focused" : "") +
+          '" id="walkthrough-card-' +
+          esc(cw.id) +
+          '" data-walkthrough-id="' +
+          esc(cw.id) +
+          '">'
+      );
       out.push(
         '<div class="card-header"><div><h3>' +
           esc(cw.id) +
@@ -1572,6 +1692,18 @@
           );
         }
         out.push("</div>");
+      }
+
+      const linkedRaaml = AirState.getLinkedRaamlForWalkthrough(
+        ui.model,
+        cw.id
+      );
+      if (linkedRaaml.length > 0) {
+        out.push(
+          '<div class="inline-list"><strong>Related RAAML analyses:</strong>' +
+            renderRaamlChipButtons(linkedRaaml) +
+            "</div>"
+        );
       }
 
       for (const diag of cw.diagrams || []) {
@@ -1746,6 +1878,509 @@
       }
 
       out.push("</div>");
+    }
+
+    return out.join("");
+  }
+
+  function renderRaamlMetaBox(label, bodyHtml) {
+    return (
+      '<div class="raaml-meta-item"><div class="raaml-meta-label">' +
+      esc(label) +
+      "</div><div>" +
+      bodyHtml +
+      "</div></div>"
+    );
+  }
+
+  function renderRaamlView() {
+    const allItems = ui.model.raaml_analyses || [];
+    const frozen = AirState.isFrozen(ui.model);
+    const renderedMap = (BOOT && BOOT.raamlAnalyses) || {};
+    const ftaCount = allItems.filter((r) => r.analysis_type === "fta").length;
+    const fmeaCount = allItems.filter((r) => r.analysis_type === "fmea").length;
+    const approvedCount = allItems.filter(
+      (r) => r.lifecycle && r.lifecycle.approval_status === "approved"
+    ).length;
+    const filter = ui.raamlFilter || "all";
+    const items =
+      filter === "all"
+        ? allItems
+        : allItems.filter((r) => r.analysis_type === filter);
+
+    const out = [];
+    out.push(
+      '<div class="card"><div class="card-header"><h2>RAAML Analyses ' +
+        "(FTA &amp; FMEA)</h2>" +
+        '<div class="inline-list">' +
+        '<button class="btn btn-secondary btn-small" id="btn-raaml-new-fta" ' +
+        'type="button"' +
+        (frozen ? " disabled" : "") +
+        ">Request RAAML FTA</button>" +
+        '<button class="btn btn-secondary btn-small" ' +
+        'id="btn-raaml-new-fmea" type="button"' +
+        (frozen ? " disabled" : "") +
+        ">Request RAAML FMEA</button></div></div>" +
+        '<p class="muted">On-demand Fault Tree Analysis (<code>fta-1.0</code>' +
+        ") and Failure Mode &amp; Effects Analysis (<code>fmea-1.0</code>, " +
+        "based on OMG RAAML 1.1). Canonical YAML files live in " +
+        "<code>docs/70-validation/raaml/</code>; standalone offline HTML " +
+        "diagrams live in <code>build/air/raaml/</code>.</p>" +
+        '<div class="raaml-filter-tabs" role="tablist" ' +
+        'aria-label="Filter RAAML analyses by type">' +
+        [
+          ["all", "All (" + allItems.length + ")"],
+          ["fta", "FTA (" + ftaCount + ")"],
+          ["fmea", "FMEA (" + fmeaCount + ")"],
+        ]
+          .map(function (pair) {
+            const val = pair[0];
+            const lbl = pair[1];
+            const active = filter === val;
+            return (
+              '<button class="raaml-tab' +
+              (active ? " active" : "") +
+              '" role="tab" aria-selected="' +
+              String(active) +
+              '" data-raaml-filter="' +
+              val +
+              '" type="button">' +
+              esc(lbl) +
+              "</button>"
+            );
+          })
+          .join("") +
+        "</div></div>"
+    );
+
+    if (allItems.length === 0) {
+      out.push(
+        '<div class="card"><p class="muted">No RAAML FTA or FMEA analyses ' +
+          "are linked in this review yet. Initial AIR reviews stay " +
+          "architectural by default. Use <strong>Request RAAML FTA</strong> " +
+          "or <strong>Request RAAML FMEA</strong> above, on decision cards, " +
+          "or on evidence items to record an on-demand " +
+          "<code>AIR-EXP-*</code> request.</p></div>"
+      );
+      return out.join("");
+    }
+
+    out.push('<div class="grid-metrics">');
+    const summaryCards = [
+      ["Total RAAML", String(allItems.length)],
+      ["FTA Analyses", String(ftaCount)],
+      ["FMEA Analyses", String(fmeaCount)],
+      ["Approved", approvedCount + " / " + allItems.length],
+    ];
+    for (const [lbl, val] of summaryCards) {
+      out.push(
+        '<div class="metric-card"><div class="metric-label">' +
+          esc(lbl) +
+          '</div><div class="metric-value">' +
+          esc(val) +
+          "</div></div>"
+      );
+    }
+    out.push("</div>");
+
+    if (items.length === 0) {
+      out.push(
+        '<div class="card"><p class="muted">No ' +
+          esc(filter.toUpperCase()) +
+          " analyses match the active filter.</p></div>"
+      );
+      return out.join("");
+    }
+
+    for (const ra of items) {
+      const lc = ra.lifecycle || {
+        review_status: "unreviewed",
+        approval_status: "pending",
+        approved_in_version: null,
+      };
+      const isSuperseded =
+        lc.review_status === "superseded" ||
+        lc.approval_status === "superseded";
+      const locked = frozen || isSuperseded;
+      const isFocused = ui.selectedRaamlId === ra.id;
+      const bundle = renderedMap[ra.id] || null;
+      const meta = (bundle && bundle.metadata) || {};
+      const htmlRel =
+        (bundle && bundle.standalone_rel_path) ||
+        AirState.standaloneHtmlPathForRaamlYaml(ra.yaml_path);
+      const typeLabel = ra.analysis_type === "fta" ? "FTA" : "FMEA";
+
+      out.push(
+        '<div class="card raaml-card' +
+          (isFocused ? " card-focused" : "") +
+          '" id="raaml-card-' +
+          esc(ra.id) +
+          '" data-raaml-id="' +
+          esc(ra.id) +
+          '" data-raaml-type="' +
+          esc(ra.analysis_type) +
+          '">'
+      );
+      out.push(
+        '<div class="card-header"><div><h3>' +
+          esc(ra.id) +
+          " — " +
+          esc(ra.title) +
+          "</h3>" +
+          '<span class="muted">Requested by <code>' +
+          esc(ra.expansion_request_id) +
+          "</code></span></div>" +
+          '<div class="inline-list">' +
+          '<span class="pill pill-info">' +
+          esc(typeLabel) +
+          "</span>" +
+          '<span class="pill ' +
+          statusPillClass(lc.review_status) +
+          '">review: ' +
+          esc(lc.review_status) +
+          "</span>" +
+          '<span class="pill ' +
+          statusPillClass(lc.approval_status) +
+          '">approval: ' +
+          esc(lc.approval_status) +
+          "</span></div></div>"
+      );
+
+      out.push("<p>" + esc(ra.summary) + "</p>");
+
+      out.push('<div class="raaml-summary-grid">');
+      if (ra.analysis_type === "fta") {
+        const topParts = [];
+        if (ra.unwanted_event) {
+          topParts.push("<strong>" + esc(ra.unwanted_event) + "</strong>");
+        }
+        if (meta.top_event) {
+          topParts.push("<code>" + esc(meta.top_event) + "</code>");
+        }
+        if (
+          meta.top_event_description &&
+          meta.top_event_description !== ra.unwanted_event
+        ) {
+          topParts.push(esc(meta.top_event_description));
+        }
+        out.push(
+          renderRaamlMetaBox(
+            "Top Event",
+            topParts.length > 0
+              ? topParts.join(" — ")
+              : '<span class="muted">Not specified</span>'
+          )
+        );
+
+        const ctrlParts = [];
+        const assessed = Array.isArray(ra.controls_assessed)
+          ? ra.controls_assessed
+          : [];
+        if (assessed.length > 0) {
+          ctrlParts.push(assessed.map((c) => esc(c)).join(", "));
+        }
+        const inh = Array.isArray(meta.inhibit_gates)
+          ? meta.inhibit_gates
+          : [];
+        if (inh.length > 0) {
+          ctrlParts.push(
+            "INHIBIT gates: " +
+              inh.map((g) => "<code>" + esc(g) + "</code>").join(", ")
+          );
+        }
+        out.push(
+          renderRaamlMetaBox(
+            "Controls",
+            ctrlParts.length > 0
+              ? ctrlParts.join("<br />")
+              : '<span class="muted">None recorded</span>'
+          )
+        );
+
+        if (ra.component_name) {
+          out.push(
+            renderRaamlMetaBox(
+              "Scope / Component",
+              "<code>" + esc(ra.component_name) + "</code>"
+            )
+          );
+        }
+      } else {
+        const compName = ra.component_name || meta.item_name || "";
+        out.push(
+          renderRaamlMetaBox(
+            "Component / Item",
+            compName
+              ? "<code>" +
+                  esc(compName) +
+                  "</code>" +
+                  (meta.item_id
+                    ? ' <span class="pill pill-muted">' +
+                      esc(meta.item_id) +
+                      "</span>"
+                    : "")
+              : '<span class="muted">Not specified</span>'
+          )
+        );
+
+        const fmKind = meta.failure_mode_kind || "";
+        const fmBody = fmKind
+          ? '<span class="pill pill-info">' +
+            esc(fmKind) +
+            "</span>" +
+            (meta.failure_mode_description
+              ? "<br />" + esc(meta.failure_mode_description)
+              : "") +
+            (meta.detectability !== undefined && meta.detectability !== null
+              ? '<br /><span class="muted">Detectability: ' +
+                esc(meta.detectability) +
+                "</span>"
+              : "")
+          : '<span class="muted">Not extracted</span>';
+        out.push(renderRaamlMetaBox("Failure Mode Type", fmBody));
+
+        const rpnParts = [];
+        if (meta.rpn !== undefined && meta.rpn !== null) {
+          rpnParts.push("<strong>Current RPN:</strong> " + esc(meta.rpn));
+        }
+        const prevRpn = Array.isArray(meta.previous_rpn_values)
+          ? meta.previous_rpn_values
+          : [];
+        if (prevRpn.length > 0) {
+          rpnParts.push(
+            "<strong>History:</strong> " +
+              prevRpn.map((v) => esc(v)).join(" &rarr; ") +
+              (meta.rpn !== undefined && meta.rpn !== null
+                ? " &rarr; " + esc(meta.rpn)
+                : "")
+          );
+        }
+        out.push(
+          renderRaamlMetaBox(
+            "RPN History",
+            rpnParts.length > 0
+              ? rpnParts.join("<br />")
+              : '<span class="muted">Not recorded</span>'
+          )
+        );
+
+        if (
+          Array.isArray(ra.controls_assessed) &&
+          ra.controls_assessed.length > 0
+        ) {
+          out.push(
+            renderRaamlMetaBox(
+              "Controls",
+              ra.controls_assessed.map((c) => esc(c)).join(", ")
+            )
+          );
+        }
+      }
+
+      const transferYamls = Array.isArray(ra.transfer_yaml_paths)
+        ? ra.transfer_yaml_paths
+        : Array.isArray(meta.transfer_in_paths)
+          ? meta.transfer_in_paths
+          : [];
+      const yamlBody =
+        "<code>" +
+        esc(ra.yaml_path) +
+        "</code>" +
+        (ra.yaml_sha256
+          ? ' <span class="pill pill-muted">sha256:' +
+            esc(ra.yaml_sha256.slice(0, 10)) +
+            "</span>"
+          : "") +
+        (transferYamls.length > 0
+          ? '<br /><span class="muted">Transfers:</span> ' +
+            transferYamls.map((tp) => "<code>" + esc(tp) + "</code>").join(", ")
+          : "");
+      out.push(renderRaamlMetaBox("Canonical YAML Path", yamlBody));
+
+      const transferMap = (bundle && bundle.transfer_standalone_paths) || {};
+      const transferLinks = Object.keys(transferMap).map(function (tYaml) {
+        const tHtml = transferMap[tYaml];
+        return (
+          '<br /><span class="muted">Subtree:</span> ' +
+          '<a class="air-raaml-standalone-link" href="' +
+          esc(tHtml) +
+          '" target="_blank" rel="noopener">' +
+          esc(tHtml) +
+          "</a>"
+        );
+      });
+      const htmlBody = htmlRel
+        ? '<a class="air-raaml-standalone-link" href="' +
+          esc(htmlRel) +
+          '" target="_blank" rel="noopener">Open standalone HTML (' +
+          esc(htmlRel) +
+          ")</a>" +
+          transferLinks.join("")
+        : '<span class="muted">Unavailable</span>';
+      out.push(renderRaamlMetaBox("Standalone HTML", htmlBody));
+      out.push("</div>");
+
+      const firstRelDec =
+        Array.isArray(ra.related_decisions) && ra.related_decisions.length > 0
+          ? (ui.model.decisions || []).find(
+              (d) => d.id === ra.related_decisions[0]
+            ) || null
+          : null;
+
+      if ((ra.targets || []).length > 0) {
+        out.push('<div class="inline-list"><strong>Targets:</strong>');
+        for (const t of ra.targets) {
+          const ddPayload = encodeURIComponent(
+            JSON.stringify({
+              path: t.path,
+              symbol: t.symbol || "",
+              component_kind: t.kind || "",
+              lines: t.lines || "",
+              domain: firstRelDec ? firstRelDec.domain : null,
+              section: firstRelDec ? firstRelDec.section : null,
+              question_id: firstRelDec ? firstRelDec.id : null,
+            })
+          );
+          out.push(
+            '<span class="pill"><code>' +
+              esc(t.path) +
+              (t.lines ? ":" + esc(t.lines) : "") +
+              "</code>" +
+              (t.symbol ? " (" + esc(t.symbol) + ")" : "") +
+              '</span><button class="btn btn-small btn-secondary" ' +
+              'data-drilldown-ev="' +
+              ddPayload +
+              '" type="button"' +
+              (frozen ? " disabled" : "") +
+              ">Drill Down</button>"
+          );
+        }
+        out.push("</div>");
+      }
+
+      if ((ra.related_decisions || []).length > 0) {
+        out.push(
+          '<div class="inline-list"><strong>Related decisions:</strong>'
+        );
+        for (const did of ra.related_decisions) {
+          out.push(
+            '<button class="chip-btn" data-jump-dec="' +
+              esc(did) +
+              '" type="button">' +
+              esc(did) +
+              "</button>"
+          );
+        }
+        out.push("</div>");
+      }
+
+      const backRaaml = AirState.getLinkedRaamlForRaaml(ui.model, ra.id);
+      if (backRaaml.length > 0) {
+        out.push(
+          '<div class="inline-list"><strong>Referenced by RAAML ' +
+            "analyses:</strong>" +
+            renderRaamlChipButtons(backRaaml) +
+            "</div>"
+        );
+      }
+
+      if (bundle && bundle.embedded_diagram_html) {
+        out.push(
+          '<div class="raaml-embed" data-raaml-embed="' +
+            esc(ra.id) +
+            '">' +
+            (bundle.embedded_info_html || "") +
+            bundle.embedded_diagram_html +
+            (bundle.embedded_legend_html || "") +
+            "</div>"
+        );
+      } else {
+        out.push(
+          '<div class="callout-path">Offline HTML and SVG diagram for ' +
+            "<code>" +
+            esc(ra.id) +
+            "</code> is not bundled in this page. Regenerate " +
+            "<code>build/air/</code> with <code>tools/air/generate_app.py" +
+            "</code> to render offline diagrams and legends.</div>"
+        );
+      }
+
+      out.push(
+        '<div class="inline-list" style="margin-top:10px">' +
+          '<button class="btn btn-small btn-success" data-raaml-approve="' +
+          esc(ra.id) +
+          '" type="button"' +
+          (locked ? " disabled" : "") +
+          ">Approve Analysis</button>" +
+          '<button class="btn btn-small btn-secondary" data-raaml-reject="' +
+          esc(ra.id) +
+          '" type="button"' +
+          (locked ? " disabled" : "") +
+          ">Reject Analysis</button></div>"
+      );
+
+      out.push('<div class="grid-two" style="margin-top:10px"><div>');
+      out.push(
+        "<h4>Per-Reviewer Approvals (" + (ra.approvals || []).length + ")</h4>"
+      );
+      if ((ra.approvals || []).length === 0) {
+        out.push('<p class="muted">No reviewer approvals recorded yet.</p>');
+      } else {
+        for (const app of ra.approvals) {
+          out.push(
+            '<div class="approval-item"><strong>' +
+              esc(app.reviewer.name) +
+              "</strong> &lt;" +
+              esc(app.reviewer.email) +
+              '&gt; <span class="pill ' +
+              statusPillClass(app.status) +
+              '">' +
+              esc(app.status) +
+              "</span><br />" +
+              esc(app.decided_at) +
+              (app.approved_in_version
+                ? " (v" + esc(app.approved_in_version) + ")"
+                : "") +
+              "</div>"
+          );
+        }
+      }
+      out.push("</div><div>");
+      out.push(
+        "<h4>Per-Reviewer Comments (" + (ra.comments || []).length + ")</h4>"
+      );
+      for (const cmt of ra.comments || []) {
+        out.push(
+          '<div class="comment-item"><strong>' +
+            esc(cmt.author.name) +
+            "</strong> &lt;" +
+            esc(cmt.author.email) +
+            '&gt; <span class="muted">' +
+            esc(cmt.created_at) +
+            "</span><div>" +
+            esc(cmt.text) +
+            "</div></div>"
+        );
+      }
+      out.push(
+        '<form class="raaml-comment-form" data-raaml-comment-form="' +
+          esc(ra.id) +
+          '"><div class="form-group">' +
+          '<label for="raaml-cmt-' +
+          esc(ra.id) +
+          '">Add comment as active reviewer</label>' +
+          '<textarea id="raaml-cmt-' +
+          esc(ra.id) +
+          '" data-raaml-comment-input="' +
+          esc(ra.id) +
+          '" placeholder="Review notes, control gaps, or RPN feedback..."' +
+          (locked ? " disabled" : "") +
+          "></textarea></div>" +
+          '<button class="btn btn-secondary btn-small" type="submit"' +
+          (locked ? " disabled" : "") +
+          ">Add Comment</button></form>"
+      );
+      out.push("</div></div></div>");
     }
 
     return out.join("");
@@ -2952,11 +3587,139 @@
 
     main.querySelectorAll("[data-jump-dec]").forEach(function (btn) {
       btn.addEventListener("click", function () {
-        ui.view = "decision";
-        ui.selectedDecisionId = btn.dataset.jumpDec;
+        focusDecisionCard(btn.dataset.jumpDec);
+      });
+    });
+
+    main.querySelectorAll("[data-jump-raaml]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        focusRaamlCard(btn.dataset.jumpRaaml);
+      });
+    });
+
+    main.querySelectorAll("[data-raaml-filter]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        ui.raamlFilter = btn.dataset.raamlFilter || "all";
         renderAll();
       });
     });
+
+    main.querySelectorAll("a[data-air-link-kind]").forEach(function (link) {
+      link.addEventListener("click", function (ev) {
+        const kind = link.dataset.airLinkKind;
+        if (kind === "raaml_transfer") {
+          return;
+        }
+        ev.preventDefault();
+        if (kind === "decision") {
+          focusDecisionCard(link.dataset.airTargetId || "");
+        } else if (kind === "walkthrough") {
+          focusWalkthroughCard(link.dataset.airTargetId || "");
+        } else if (kind === "raaml_analysis") {
+          focusRaamlCard(link.dataset.airTargetId || "");
+        } else if (kind === "component") {
+          let parentRaId = null;
+          let cur = link.parentElement;
+          while (cur) {
+            if (cur.dataset && cur.dataset.raamlEmbed) {
+              parentRaId = cur.dataset.raamlEmbed;
+              break;
+            }
+            cur = cur.parentElement;
+          }
+          const parentRa = parentRaId
+            ? (ui.model.raaml_analyses || []).find((r) => r.id === parentRaId)
+            : null;
+          const relDecId =
+            parentRa &&
+            Array.isArray(parentRa.related_decisions) &&
+            parentRa.related_decisions.length > 0
+              ? parentRa.related_decisions[0]
+              : null;
+          const relDec = relDecId
+            ? (ui.model.decisions || []).find((d) => d.id === relDecId)
+            : null;
+          openDrillDownModal({
+            path: link.dataset.airPath || "",
+            symbol: link.dataset.airSymbol || "",
+            lines: link.dataset.airLines || "",
+            component_kind: link.dataset.airComponentKind || "",
+            domain: relDec ? relDec.domain : null,
+            section: relDec ? relDec.section : null,
+            question_id: relDec ? relDec.id : null,
+          });
+        }
+      });
+    });
+
+    main.querySelectorAll("[data-raaml-approve]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        const raId = btn.dataset.raamlApprove;
+        try {
+          AirState.approveRaamlAnalysis(
+            ui.model,
+            raId,
+            "approved",
+            ui.reviewer
+          );
+          saveToLocalStorage();
+          showToast("Approved RAAML analysis " + raId);
+          renderAll();
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    });
+
+    main.querySelectorAll("[data-raaml-reject]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        const raId = btn.dataset.raamlReject;
+        try {
+          AirState.approveRaamlAnalysis(
+            ui.model,
+            raId,
+            "rejected",
+            ui.reviewer
+          );
+          saveToLocalStorage();
+          showToast("Rejected RAAML analysis " + raId);
+          renderAll();
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    });
+
+    main.querySelectorAll("[data-raaml-comment-form]").forEach(function (form) {
+      form.addEventListener("submit", function (ev) {
+        ev.preventDefault();
+        const raId = form.dataset.raamlCommentForm;
+        const inputEl = $("raaml-cmt-" + raId);
+        const text = inputEl ? inputEl.value : "";
+        try {
+          AirState.addRaamlComment(ui.model, raId, text, ui.reviewer);
+          saveToLocalStorage();
+          showToast("Added RAAML comment.");
+          renderAll();
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    });
+
+    const newRaamlFtaBtn = $("btn-raaml-new-fta");
+    if (newRaamlFtaBtn) {
+      newRaamlFtaBtn.addEventListener("click", function () {
+        openRaamlFtaModal({});
+      });
+    }
+
+    const newRaamlFmeaBtn = $("btn-raaml-new-fmea");
+    if (newRaamlFmeaBtn) {
+      newRaamlFmeaBtn.addEventListener("click", function () {
+        openRaamlFmeaModal({});
+      });
+    }
 
     main.querySelectorAll("[data-drilldown-ev]").forEach(function (btn) {
       btn.addEventListener("click", function () {
@@ -3434,6 +4197,8 @@
       main.innerHTML = renderDecisionView(ui.selectedDecisionId);
     } else if (ui.view === "walkthroughs") {
       main.innerHTML = renderWalkthroughsView();
+    } else if (ui.view === "raaml") {
+      main.innerHTML = renderRaamlView();
     } else if (ui.view === "evolution") {
       main.innerHTML = renderEvolutionView();
     } else if (ui.view === "uncertainties") {
@@ -3472,10 +4237,56 @@
     if (!hasCurrent) {
       ui.selectedDecisionId = decs.length > 0 ? decs[0].id : null;
     }
+    const cws = ui.model.code_walkthroughs || [];
+    if (!cws.some((cw) => cw.id === ui.selectedWalkthroughId)) {
+      ui.selectedWalkthroughId = null;
+    }
+    const raamls = ui.model.raaml_analyses || [];
+    if (!raamls.some((r) => r.id === ui.selectedRaamlId)) {
+      ui.selectedRaamlId = null;
+    }
     renderAll();
   }
 
+  function applyLocationHash() {
+    if (!ui.model || !window.location) {
+      return;
+    }
+    const raw =
+      typeof window.location.hash === "string" ? window.location.hash : "";
+    if (!raw || raw === "#") {
+      return;
+    }
+    const clean = raw.replace(/^#/, "");
+    if (clean === "raaml") {
+      ui.view = "raaml";
+      renderAll();
+      return;
+    }
+    const slash = clean.indexOf("/");
+    if (slash < 0) {
+      return;
+    }
+    const prefix = clean.slice(0, slash);
+    let rest = clean.slice(slash + 1);
+    try {
+      rest = decodeURIComponent(rest);
+    } catch (_err) {
+      // Keep raw string if malformed percent-encoding.
+    }
+    if (prefix === "decision" && rest) {
+      focusDecisionCard(rest);
+    } else if (prefix === "walkthrough" && rest) {
+      focusWalkthroughCard(rest);
+    } else if (prefix === "raaml" && rest) {
+      focusRaamlCard(rest);
+    } else if (prefix === "component" && rest) {
+      openDrillDownModal({ path: rest });
+    }
+  }
+
   function init() {
+    syncRaamlEmbedStyles();
     document.querySelectorAll(".nav-item").forEach(function (btn) {
       btn.addEventListener("click", function () {
         ui.view = btn.dataset.view;
@@ -3662,9 +4473,14 @@
       }
     });
 
+    window.addEventListener("hashchange", function () {
+      applyLocationHash();
+    });
+
     if (BOOT.reviewYaml) {
       try {
         loadYamlString(BOOT.reviewYaml, BOOT.sourceFilename);
+        applyLocationHash();
         checkAutosavedDraft();
         restoreHandleForCurrentModel();
       } catch (err) {

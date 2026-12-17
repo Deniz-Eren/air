@@ -291,6 +291,48 @@ def _load_validator():
     return validate_review
 
 
+def _load_raaml_integration():
+    air_dir = str(Path(__file__).resolve().parent)
+    if air_dir not in sys.path:
+        sys.path.insert(0, air_dir)
+    import raaml_integration
+
+    return raaml_integration
+
+
+def _sanitize_home_path(text: str) -> str:
+    home_expanded = os.path.expanduser("~")
+    if os.path.isabs(home_expanded):
+        home_raw = os.path.abspath(home_expanded)
+        home_resolved = str(Path(home_raw).resolve(strict=False))
+        for candidate in (home_resolved, home_raw):
+            if candidate and candidate != os.sep and candidate in text:
+                text = text.replace(candidate, "~")
+    return text
+
+
+def _serialize_raaml_render_results(
+    results: list[Any],
+) -> dict[str, dict[str, Any]]:
+    payload: dict[str, dict[str, Any]] = {}
+    for res in results:
+        payload[res.analysis_id] = {
+            "analysis_id": res.analysis_id,
+            "analysis_type": res.analysis_type,
+            "yaml_path": res.yaml_path,
+            "standalone_rel_path": res.standalone_rel_path,
+            "embedded_style": res.embedded_style,
+            "embedded_diagram_html": res.embedded_diagram_html,
+            "embedded_legend_html": res.embedded_legend_html,
+            "embedded_info_html": res.embedded_info_html,
+            "metadata": dict(res.metadata or {}),
+            "transfer_standalone_paths": dict(
+                res.transfer_standalone_paths or {}
+            ),
+        }
+    return payload
+
+
 def _git_config_value(repo: Path, key: str) -> str:
     env = {
         k: v
@@ -804,6 +846,8 @@ def generate_app(
     ensure_val_dir: bool = False,
     strict_app: bool = False,
     notices: list[str] | None = None,
+    raaml_bin: Path | str | None = None,
+    raaml_backend: Any | None = None,
 ) -> Path:
     """Generate offline HTML review app into `<target>/build/air/`."""
     yaml_path = review_yaml.resolve()
@@ -863,7 +907,32 @@ def generate_app(
         if output_dir is not None
         else (target_repo / "build" / "air")
     )
+
+    raaml_entries = list(yaml_data.get("raaml_analyses") or [])
+    raaml_render_results: list[Any] = []
+    raaml_mod = None
+    if raaml_entries:
+        raaml_mod = _load_raaml_integration()
+        raaml_render_results = raaml_mod.render_review_raaml_analyses(
+            yaml_data,
+            target_repo,
+            out_dir=None,
+            backend=raaml_backend,
+            raaml_bin=raaml_bin,
+            ensure_validation_dir=ensure_val_dir,
+        )
+
     out_dir.mkdir(parents=True, exist_ok=True)
+    raaml_out_dir = out_dir / "raaml"
+    if (
+        raaml_out_dir.exists()
+        and not raaml_out_dir.is_symlink()
+        and raaml_out_dir.is_dir()
+    ):
+        shutil.rmtree(raaml_out_dir)
+
+    if raaml_render_results and raaml_mod is not None:
+        raaml_mod.write_raaml_standalone_html(raaml_render_results, out_dir)
 
     if ensure_val_dir:
         ensure_validation_dir(target_repo)
@@ -911,6 +980,7 @@ def generate_app(
         "sourceFilename": yaml_path.name,
         "gitReviewer": git_reviewer,
         "reviewYaml": yaml_text,
+        "raamlAnalyses": _serialize_raaml_render_results(raaml_render_results),
     }
     _write_review_data_js(out_dir, bootstrap)
 
@@ -971,6 +1041,12 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     parser.add_argument(
+        "--raaml-bin",
+        type=Path,
+        default=None,
+        help="Optional path to the raaml executable for RAAML HTML generation.",
+    )
+    parser.add_argument(
         "--serve",
         action="store_true",
         help=(
@@ -996,9 +1072,10 @@ def main(argv: list[str] | None = None) -> int:
             skip_validate=args.skip_validate,
             ensure_val_dir=args.ensure_validation_dir or args.serve,
             strict_app=args.strict_app,
+            raaml_bin=args.raaml_bin,
         )
-    except (OSError, TypeError, ValueError) as exc:
-        print(f"error: {exc}", file=sys.stderr)
+    except (OSError, RuntimeError, TypeError, ValueError) as exc:
+        print(f"error: {_sanitize_home_path(str(exc))}", file=sys.stderr)
         return 1
 
     yaml_path = args.review_yaml.resolve()

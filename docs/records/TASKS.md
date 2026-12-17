@@ -21,31 +21,6 @@ normative model through `:traces:`.
 :columns: id; title; status; traces as "Traces to"; traces_back as "Traced by"
 ```
 
-### TSK_0024 — Add the RAAML Analyses section to the HTML application
-
-```{task} Add the RAAML Analyses section to the HTML application
----
-id: TSK_0024
-status: open
-traces: >-
-  SYS_APP_0001, SWR_APP_0002, SWR_APP_0004, SWR_APP_0005
----
-
-Extend `tools/air/generate_app.py` to validate and generate HTML for all
-`raaml_analyses[]` entries through `tools/air/raaml_integration.py`. Write
-offline data into `build/air/` and standalone HTML files into
-`build/air/raaml/`. Add a new RAAML Analyses view (`data-view="raaml"` and count
-display) to primary navigation in `assets/templates/app/`.
-
-Show FTA and FMEA filter tabs and summary cards. Show top event, controls,
-failure mode type, RPN history, YAML path, and HTML link on each card. Show
-included offline HTML and SVG diagrams with symbol legends, and keep reviewer
-approvals and comments locked during freeze. Connect element links to go in the
-application to AIR decisions, code walkthroughs, connected RAAML analyses, or
-code drill-down steps. Show opposite links to RAAML analyses on decisions and
-walkthroughs, and add automated tests in `tests/app/`.
-```
-
 ### TSK_0025 — Connect RAAML to fingerprints, Git hooks, and review reports
 
 ```{task} Connect RAAML to fingerprints, Git hooks, and review reports
