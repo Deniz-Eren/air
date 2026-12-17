@@ -37,27 +37,37 @@ project. The primary license is in [LICENSE.md](../LICENSE.md).
 
 ### conventionalcommits.org
 
-* **Component(s) Used:** [skills/git/references/COMMITS.md](skills/git/references/COMMITS.md)
-* **Source:** [conventionalcommits.org (v1.0.0)](https://github.com/conventional-commits/conventionalcommits.org/blob/master/content/v1.0.0/index.md)
-* **Source License:** MIT License (`MIT`, Copyright (c) 2018 Conventional Changelog). The full license text is in the conventionalcommits.org repository at the source link above.
+* **Component(s) Used:**
+  [skills/git/references/COMMITS.md](skills/git/references/COMMITS.md)
+* **Source:** [conventionalcommits.org][cc-repo] (v1.0.0,
+  `content/v1.0.0/index.md`)
+* **Source License:** MIT License (`MIT`, Copyright (c) 2018 Conventional
+  Changelog). The full license text is in the conventionalcommits.org repository
+  at the source link above.
 
 ### agentskills
 
-* **Component(s) Used:** [skills/create-skill/references/SKILLS.mdx](skills/create-skill/references/SKILLS.mdx)
-* **Source:** [github.com/agentskills/agentskills](https://github.com/agentskills/agentskills/blob/main/docs/specification.mdx)
-* **Source License:** Apache License 2.0 (`Apache-2.0`, Copyright 2025 Anthropic, PBC). The full license text is in the agentskills repository at the source link above.
+* **Component(s) Used:** [skills/create-skill/references/SKILLS.mdx][skills-mdx]
+* **Source:** [github.com/agentskills/agentskills][agentskills]
+* **Source License:** Apache License 2.0 (`Apache-2.0`, Copyright 2025
+  Anthropic, PBC). The full license text is in the agentskills repository at the
+  source link above.
 
 ### Semantic Versioning 2.0.0
 
-* **Component(s) Used:** [skills/git/references/semver.md](skills/git/references/semver.md)
+* **Component(s) Used:**
+  [skills/git/references/semver.md](skills/git/references/semver.md)
 * **Source:** [github.com/semver/semver.md](https://github.com/semver/semver.md)
-* **Source License:** Creative Commons Attribution 3.0 Unported (`CC-BY-3.0`). The full license text is at [creativecommons.org/licenses/by/3.0](https://creativecommons.org/licenses/by/3.0/legalcode).
+* **Source License:** Creative Commons Attribution 3.0 Unported (`CC-BY-3.0`).
+  The full license text is at [creativecommons.org/licenses/by/3.0][cc-by-3].
 
 ### keepachangelog.com
 
-* **Component(s) Used:** [skills/keepachangelog/SKILL.md](skills/keepachangelog/SKILL.md)
+* **Component(s) Used:**
+  [skills/keepachangelog/SKILL.md](skills/keepachangelog/SKILL.md)
 * **Source:** [keepachangelog.com](https://keepachangelog.com)
-* **Source License:** MIT License (`MIT`). The skill describes the Keep a Changelog format with its own words and copies no text from the source.
+* **Source License:** MIT License (`MIT`). The skill describes the Keep a
+  Changelog format with its own words and copies no text from the source.
 
 ## 2. Dependencies and Build Tools
 
@@ -65,7 +75,8 @@ project. The primary license is in [LICENSE.md](../LICENSE.md).
 
 * **Function:** Build configuration and test execution (`CTest`).
 * **Source:** [cmake.org](https://cmake.org)
-* **License:** BSD 3-Clause License (`BSD-3-Clause`, Kitware, Inc. and contributors).
+* **License:** BSD 3-Clause License (`BSD-3-Clause`, Kitware, Inc. and
+  contributors).
 
 ### Sphinx
 
@@ -106,23 +117,36 @@ project. The primary license is in [LICENSE.md](../LICENSE.md).
 ### jsonschema-rs
 
 * **Function:** JSON Schema Draft 2020-12 validator for AIR Review YAML files.
-* **Source:** [github.com/Stranger6667/jsonschema](https://github.com/Stranger6667/jsonschema)
+* **Source:** [github.com/Stranger6667/jsonschema][jsonschema-rs]
 * **License:** MIT License (`MIT`, Dmitry Dygalo and contributors).
 
 ### tree-sitter
 
-* **Function:** Python runtime to parse source code components into syntax trees.
-* **Source:** [github.com/tree-sitter/py-tree-sitter](https://github.com/tree-sitter/py-tree-sitter)
+* **Function:** Python runtime to parse source code components into syntax
+  trees.
+* **Source:** [github.com/tree-sitter/py-tree-sitter][py-tree-sitter]
 * **License:** MIT License (`MIT`, Max Brunsfeld, GitHub, and contributors).
 
 ### tree-sitter-c
 
 * **Function:** C language grammar for parsed component fingerprints.
-* **Source:** [github.com/tree-sitter/tree-sitter-c](https://github.com/tree-sitter/tree-sitter-c)
-* **License:** MIT License (`MIT`, Max Brunsfeld, Amaan Qureshi, and contributors).
+* **Source:** [github.com/tree-sitter/tree-sitter-c][tree-sitter-c]
+* **License:** MIT License (`MIT`, Max Brunsfeld, Amaan Qureshi, and
+  contributors).
 
 ### tree-sitter-cpp
 
 * **Function:** C++ language grammar for parsed component fingerprints.
-* **Source:** [github.com/tree-sitter/tree-sitter-cpp](https://github.com/tree-sitter/tree-sitter-cpp)
-* **License:** MIT License (`MIT`, Max Brunsfeld, Amaan Qureshi, and contributors).
+* **Source:** [github.com/tree-sitter/tree-sitter-cpp][tree-sitter-cpp]
+* **License:** MIT License (`MIT`, Max Brunsfeld, Amaan Qureshi, and
+  contributors).
+
+[cc-repo]: https://github.com/conventional-commits/conventionalcommits.org
+[skills-mdx]: skills/create-skill/references/SKILLS.mdx
+[agentskills]:
+  https://github.com/agentskills/agentskills/blob/main/docs/specification.mdx
+[cc-by-3]: https://creativecommons.org/licenses/by/3.0/legalcode
+[jsonschema-rs]: https://github.com/Stranger6667/jsonschema
+[py-tree-sitter]: https://github.com/tree-sitter/py-tree-sitter
+[tree-sitter-c]: https://github.com/tree-sitter/tree-sitter-c
+[tree-sitter-cpp]: https://github.com/tree-sitter/tree-sitter-cpp

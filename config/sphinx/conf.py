@@ -64,6 +64,7 @@ exclude_patterns = [
     "skills",
     "agents",
     "records/bootstrap",
+    "records/tasks",
     "_build",
     "Thumbs.db",
     ".DS_Store",

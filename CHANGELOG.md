@@ -242,6 +242,12 @@ Changelog](https://keepachangelog.com).
 
 ### Changed
 
+- Added the YAML frontmatter convention (`id`, `status`, `created`, and
+  `updated`) for task files in `docs/records/tasks/TSK_<NNNN>.md` to
+  `docs/skills/state-management/SKILL.md`. Configured `config/sphinx/conf.py` to
+  keep `docs/records/tasks` out of HTML and `needs.json` output. Removed the
+  `max_line_length = off` rule for `docs/THIRD-PARTY-NOTICES.md` from
+  `.editorconfig` and formatted that file to 80 columns.
 - Connected RAAML analyses to SHA-256 fingerprints, target Git hooks, and
   handover review reports (`COMP_EVOLUTION_0001`, `COMP_HANDOVER_0001`,
   `VER_EVOLUTION_0009`, `VER_HANDOVER_0004`). Extended

@@ -25,6 +25,11 @@ erase earlier entries or use IDs again. Write dates in ISO format
   `TASKS.md` or `ROADMAP.md` to the top of
   [docs/records/HISTORY.md](../../records/HISTORY.md). Set `:status: done` or
   `:status: cancelled` and record the completion date in its body.
+- **Task files:** You can keep a task file in `docs/records/tasks/TSK_<NNNN>.md`
+  with YAML frontmatter (`id`, `status`, `created`, and `updated`). `TASKS.md`
+  and `HISTORY.md` record the primary status. When the task status changes,
+  update `status` (`open`, `in_progress`, `done`, or `cancelled`) and `updated`
+  in the task file.
 - Normative items (`sys`, `swr`, `arc`, `icd`, `comp`, `ver`, decisions, and
   conventions) must not trace `TSK_` or `RDM_` IDs.
 

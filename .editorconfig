@@ -33,9 +33,6 @@ max_line_length = off
 [LICENSE.md]
 max_line_length = off
 
-[docs/THIRD-PARTY-NOTICES.md]
-max_line_length = off
-
 [docs/skills/*/references/**]
 max_line_length = off
 
