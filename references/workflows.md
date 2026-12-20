@@ -76,6 +76,12 @@ For each significant design area discovered in Phase 1:
      --repo "<target>"
    ```
 
+   Add `--check-symbols` with `--repo` to warn when a cited evidence `symbol`
+   does not occur in its `lines` range or an enclosing definition. With
+   `--repo`, each `relationships.related_components[]` path must exist in the
+   repository. Findings print with severity, exit `1` only for error findings,
+   and warnings do not fail validation.
+
 5. When `<target>` is a Git repository, examine installed Git hooks first in
    read-only mode (`--detect`):
 
@@ -115,9 +121,21 @@ For each significant design area discovered in Phase 1:
    `<target>/docs/70-validation/air/`. When `--repo` is set and
    `--skip-validate` is not set, it runs `--repo` evidence and line-limit checks
    automatically. It scans YAML tokens with `yaml.scan()` to reject `&`, `*`,
-   `<<`, `!`, and multi-document YAML files. It shows a notice for Mermaid
-   diagram headers not in `mermaid-offline.js` and stops with an error when
-   `--strict-app` is set.
+   `<<`, `!`, and multi-document YAML files. In non-strict mode it shows notices
+   for Mermaid diagram headers not in `mermaid-offline.js` and skips the content
+   linter. With `--strict-app`, it stops on header errors, runs
+   `tools/air/lint_diagrams.py` content checks through Node.js, fails on error
+   diagnostics, and prints warnings as notices. Node.js is required for strict
+   content checks. It also warns when an existing
+   `docs/70-validation/air/index.md` differs from the template.
+
+   The offline Mermaid subset includes flowcharts and graphs with `TD`, `TB`,
+   `LR`, `RL`, or `AUTO`; sequence diagrams with arrows `->`, `->>`, `-->`, and
+   `-->>`; `Note over A[,B]: text`; wrapped labels; stripped edge-label quotes;
+   and `stateDiagram` and `stateDiagram-v2`. There are no subgraphs or inner
+   direction. Unsupported sequence blocks and state notes are rejected in strict
+   mode and use the source-preview fallback in non-strict mode. Validate
+   diagrams with `tools/air/lint_diagrams.py` and `--strict-app`.
 
    When `raaml_analyses[]` is present, it validates each closed RAAML YAML file
    and `TransferIn` subtree through the `raaml` skill (based on OMG RAAML 1.1).
@@ -142,9 +160,10 @@ For each significant design area discovered in Phase 1:
    diagrams have no defects. Remove temporary screenshots after the review. If
    the platform has no browser or image viewer, do not record visual inspection
    as completed. Examine RAAML HTML files in `<target>/build/air/raaml/` (when
-   available) and Mermaid SVG with `mermaid-offline.js` (`renderSvgSync` in
-   Node.js) plus `generate_app.py --strict-app`. Tell the human clearly to
-   examine the diagrams in a browser.
+   available). Run `tools/air/lint_diagrams.py` (Node.js is required; it uses
+   `mermaid-offline.js`) and `generate_app.py --strict-app`, and examine the
+   lint report instead of relying only on `viewBox` dimensions. Tell the human
+   clearly to examine the diagrams in a browser.
 
 ### Sphinx (`docs-traceability-setup`) and STE Integration
 
@@ -176,6 +195,12 @@ model:
     - "docs/70-validation/air"
     - "docs/70-validation/raaml"
 ```
+
+`model.code_tag_exclude` is for tag scans, line-length, and prose-packing
+checks. It does not control Sphinx. A `conf.py` that spreads `CODE_TAG_EXCLUDE`
+into `exclude_patterns` also excludes those paths from Sphinx when the patterns
+are source-relative. To use the include-in-toctree option, remove that spread
+and keep Sphinx exclusions separate.
 
 Target projects that build docs with Sphinx (`-W`, default in
 `docs-traceability-setup`) fail with `toc.not_included` if
@@ -212,6 +237,11 @@ checks. Select one of these two setups:
    ```
    ````
 
+   Remove `CODE_TAG_EXCLUDE` from the `needs_model` import and remove
+   `*CODE_TAG_EXCLUDE` from `exclude_patterns` in
+   `<target>/config/sphinx/conf.py` (or `<target>/docs/conf.py`) so Sphinx does
+   not exclude the validation files.
+
    When you write generated reports (`report`, `preflight`, or `verify`) into
    `docs/70-validation/air/` and do not add each report to `toctree`, pass
    `--orphan` to `tools/air/handover_review.py`. That flag prepends MyST YAML
@@ -241,6 +271,13 @@ checks. Select one of these two setups:
      ```yaml
      exclude_paths: [docs/70-validation/air, docs/70-validation/raaml]
      ```
+
+     The agent-scaffolding pre-commit hook reads `exclude_paths` and filters
+     staged files before it invokes `ste_check.py` and `check_text.py`.
+     `exclude_paths` does not affect direct `ste_check.py` or `check_text.py`
+     invocations. To exclude AIR and RAAML documents from direct checks, omit
+     them from the input list or edit the checker path list. This repository has
+     no `tools/check_ste.py`.
 
    - **Optional `.editorconfig` exclusion:** If the target skips line-length
      checks on generated AIR and RAAML files, add:
@@ -346,7 +383,10 @@ expansion, freeze, handover, and regeneration specification.
    5.1. If a diagram has a defect, repair the source and regenerate
    `<target>/build/air/`. Examine new screenshots again before handover, and
    remove temporary screenshots after the review. If the platform has no browser
-   or image viewer, tell the human clearly.
+   or image viewer, run `tools/air/lint_diagrams.py` (Node.js is required; it
+   uses `mermaid-offline.js`) and `generate_app.py --strict-app`, and examine
+   the lint report. Tell the human clearly that visual screenshot review did not
+   occur.
 8. Return `<target>/build/air/index.html` for continued human review.
 
 ## Phase 6: Review Completion and Approval

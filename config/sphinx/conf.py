@@ -21,7 +21,6 @@ if str(CONF_DIR) not in sys.path:
 
 from needs_model import (
     ALL_STATUSES,
-    CODE_TAG_EXCLUDE,
     CONFIG,
     ENABLED_DECISION_TYPES,
     INACTIVE_STATUSES,
@@ -58,6 +57,8 @@ def setup(app: object) -> None:
 
 myst_enable_extensions = ["colon_fence"]
 
+# Sphinx exclude_patterns and model.code_tag_exclude are separate lists.
+# code_tag_exclude is for tag scans, line-length, and prose-packing checks.
 exclude_patterns = [
     "README.md",
     "THIRD-PARTY-NOTICES.md",
@@ -68,7 +69,6 @@ exclude_patterns = [
     "_build",
     "Thumbs.db",
     ".DS_Store",
-    *CODE_TAG_EXCLUDE,
 ]
 
 html_theme = "alabaster"

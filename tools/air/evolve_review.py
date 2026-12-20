@@ -199,10 +199,11 @@ def freeze_review_document(
 ) -> dict[str, Any]:
     """Freeze a validated AIR review and seal its content_sha256 digest."""
     pre_findings = validate_review_data(data, schema_path)
-    if pre_findings:
+    pre_errors = [f for f in pre_findings if f.severity == "error"]
+    if pre_errors:
         raise ValueError(
             f"Review YAML failed validation before freeze: "
-            f"{_format_findings(pre_findings)}"
+            f"{_format_findings(pre_errors)}"
         )
 
     frozen = copy.deepcopy(data)
@@ -237,10 +238,10 @@ def freeze_review_document(
     integrity["content_sha256"] = compute_content_sha256(frozen)
 
     post_findings = validate_review_data(frozen, schema_path)
-    if post_findings:
+    post_errors = [f for f in post_findings if f.severity == "error"]
+    if post_errors:
         raise ValueError(
-            f"Frozen review failed validation: "
-            f"{_format_findings(post_findings)}"
+            f"Frozen review failed validation: {_format_findings(post_errors)}"
         )
     return frozen
 
@@ -254,9 +255,10 @@ def build_handover_manifest(
 ) -> dict[str, Any]:
     """Build a self-contained regeneration handover manifest for frozen YAML."""
     findings = validate_review_data(data, schema_path)
-    if findings:
+    errors = [f for f in findings if f.severity == "error"]
+    if errors:
         raise ValueError(
-            f"Frozen review failed validation: {_format_findings(findings)}"
+            f"Frozen review failed validation: {_format_findings(errors)}"
         )
     if (
         data["review"]["status"] != "frozen"
@@ -1018,10 +1020,11 @@ def regenerate_review_document(
         )
 
     prev_findings = validate_review_data(previous, schema_path)
-    if prev_findings:
+    prev_errors = [f for f in prev_findings if f.severity == "error"]
+    if prev_errors:
         raise ValueError(
             f"Previous review YAML failed validation: "
-            f"{_format_findings(prev_findings)}"
+            f"{_format_findings(prev_errors)}"
         )
 
     prev_ver = previous["review"]["version"]
@@ -1525,10 +1528,10 @@ def regenerate_review_document(
     findings = validate_review_data(
         reg, schema_path, previous_data=previous, repo=repo
     )
-    if findings:
+    errors = [f for f in findings if f.severity == "error"]
+    if errors:
         raise ValueError(
-            f"Regenerated review failed validation: "
-            f"{_format_findings(findings)}"
+            f"Regenerated review failed validation: {_format_findings(errors)}"
         )
 
     if repo is not None and reg.get("raaml_analyses"):

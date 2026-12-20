@@ -683,8 +683,9 @@ def merge_review_documents(
 
     for idx, doc in enumerate(docs):
         findings = validate_review_data(doc, schema_path)
-        if findings:
-            details = "; ".join(f"[{f.code}] {f.message}" for f in findings)
+        errors = [f for f in findings if f.severity == "error"]
+        if errors:
+            details = "; ".join(f"[{f.code}] {f.message}" for f in errors)
             raise ValueError(
                 f"Input document #{idx + 1} failed validation: {details}"
             )
@@ -831,8 +832,9 @@ def merge_review_documents(
         integrity["content_sha256"] = None
 
     post_findings = validate_review_data(merged, schema_path)
-    if post_findings:
-        details = "; ".join(f"[{f.code}] {f.message}" for f in post_findings)
+    post_errors = [f for f in post_findings if f.severity == "error"]
+    if post_errors:
+        details = "; ".join(f"[{f.code}] {f.message}" for f in post_errors)
         raise ValueError(f"Merged document failed validation: {details}")
 
     return merged, conflicts

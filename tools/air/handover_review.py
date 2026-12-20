@@ -817,8 +817,19 @@ def check_handover_readiness(
         data, schema_path, strict_completion=strict_completion
     )
     finding_dicts = [
-        {"location": f.location, "code": f.code, "message": f.message}
+        {
+            "location": f.location,
+            "code": f.code,
+            "message": f.message,
+            "severity": f.severity,
+        }
         for f in findings
+    ]
+    error_dicts = [
+        d for d in finding_dicts if d.get("severity", "error") == "error"
+    ]
+    warning_dicts = [
+        d for d in finding_dicts if d.get("severity", "error") != "error"
     ]
     if findings and any(f.code == "schema_error" for f in findings):
         raw_rev = _as_dict(data.get("review"))
@@ -863,9 +874,12 @@ def check_handover_readiness(
             "validation_findings": finding_dicts,
             "blockers": [
                 f"Schema validation failed: {f['location']}: {f['message']}"
-                for f in finding_dicts
+                for f in error_dicts
             ],
-            "warnings": [],
+            "warnings": [
+                f"Validation [{f['code']}] at {f['location']}: {f['message']}"
+                for f in warning_dicts
+            ],
         }
 
     cat_map = _domain_category_map(data)
@@ -1148,9 +1162,11 @@ def check_handover_readiness(
     warnings: list[str] = []
 
     for f in finding_dicts:
-        blockers.append(
-            f"Validation [{f['code']}] at {f['location']}: {f['message']}"
-        )
+        msg = f"Validation [{f['code']}] at {f['location']}: {f['message']}"
+        if f.get("severity", "error") == "error":
+            blockers.append(msg)
+        else:
+            warnings.append(msg)
     if open_expansions:
         blockers.append(
             f"Open expansion requests remain: {', '.join(open_expansions)}."
@@ -1295,9 +1311,10 @@ def approve_review_document(
 ) -> dict[str, Any]:
     """Finalize and seal an approved AIR review for refactoring handover."""
     pre_findings = validate_review_data(data, schema_path)
-    if pre_findings:
+    pre_errors = [f for f in pre_findings if f.severity == "error"]
+    if pre_errors:
         joined = "; ".join(
-            f"{f.location} [{f.code}]: {f.message}" for f in pre_findings
+            f"{f.location} [{f.code}]: {f.message}" for f in pre_errors
         )
         raise ValueError(
             f"Review YAML failed validation before approval: {joined}"
@@ -1439,9 +1456,10 @@ def approve_review_document(
     post_findings = validate_review_data(
         approved, schema_path, strict_completion=not allow_unresolved
     )
-    if post_findings:
+    post_errors = [f for f in post_findings if f.severity == "error"]
+    if post_errors:
         joined = "; ".join(
-            f"{f.location} [{f.code}]: {f.message}" for f in post_findings
+            f"{f.location} [{f.code}]: {f.message}" for f in post_errors
         )
         raise ValueError(f"Approved review failed validation: {joined}")
     return approved
@@ -2203,7 +2221,7 @@ def run_handover_preflight(
             "human_plan_approval_required": True,
             "ready_for_implementation": False,
             "blockers": list(dict.fromkeys(blockers)),
-            "warnings": [],
+            "warnings": list(readiness.get("warnings", [])),
             "dependency_conflicts": [],
             "impact_warnings": [],
             "actionable_decisions": [],
@@ -2638,14 +2656,15 @@ def verify_implementation_conformance(
     baseline_valid = True
     if baseline_data is not None:
         base_findings = validate_review_data(baseline_data, schema_path)
+        base_errors = [f for f in base_findings if f.severity == "error"]
         baseline_schema_ok = not any(
             f.code == "schema_error" for f in base_findings
         )
-        if base_findings:
+        if base_errors:
             baseline_valid = False
             errors.append(
                 "Baseline approved review failed validation: "
-                + "; ".join(f"{f.location}: {f.message}" for f in base_findings)
+                + "; ".join(f"{f.location}: {f.message}" for f in base_errors)
             )
         if baseline_schema_ok:
             baseline_ref = baseline_data
@@ -2930,10 +2949,11 @@ def verify_implementation_conformance(
         integrity["content_sha256"] = compute_content_sha256(updated)
 
     post_findings = validate_review_data(updated, schema_path)
+    post_errors = [f for f in post_findings if f.severity == "error"]
     schema_valid = not any(f.code == "schema_error" for f in post_findings)
-    validation_passed = len(post_findings) == 0
-    if post_findings:
-        for f in post_findings:
+    validation_passed = len(post_errors) == 0
+    if post_errors:
+        for f in post_errors:
             msg = (
                 f"Post-verification validation [{f.code}] at {f.location}: "
                 f"{f.message}"

@@ -21,6 +21,14 @@ Changelog](https://keepachangelog.com).
 
 ### Added
 
+- Added the deterministic offline Mermaid linter and diagnostics (`lintDiagram`,
+  `tools/air/lint_diagrams.py`, and Node.js CLI mode) for `TSK_0029`. Connected
+  strict content checks to `--strict-app`, added the stale validation index
+  notice, vendored Mermaid hydration for all diagram cards, intrinsic SVG
+  `width` and `height` attributes with horizontal scrolling, and validation
+  severity, related-component, and opt-in `--check-symbols` checks. Updated
+  `SKILL.md`, `references/`, `config/sphinx/conf.py`, `AGENTS.md`, traceability
+  records, and `ADR_0013`.
 - Added on-demand RAAML workflow documentation and the end-to-end RAAML
   lifecycle sample (`COMP_CORE_0002`, `VER_CORE_0005`, `VER_HANDOVER_0005`).
   Updated `SKILL.md`, `README.md`, `references/workflows.md`,

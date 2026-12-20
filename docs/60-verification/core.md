@@ -57,10 +57,13 @@ reference layout satisfy {need}`SYS_CORE_0001` and {need}`SWR_CORE_0001`.
 `SKILL.md` frontmatter, reference links, `docs/70-validation/air/` rules, and
 `questionnaire-starter.yaml` category segregation. It validates the 1:1
 `system_skill` rule, the `project_local` skill rule, and the visual review of
-diagrams across `SKILL.md` and `references/`. It also validates on-demand
-`raaml_fta` and `raaml_fmea` documentation, `docs/70-validation/raaml/` rules,
-and target tool settings in `SKILL.md`, `references/`, and `README.md`. It
-examines OMG RAAML 1.1 wording for {need}`SYS_CORE_0001`, {need}`SWR_CORE_0001`,
+diagrams across `SKILL.md` and `references/`, including `lint_diagrams.py` and
+Node.js fallback. It checks the offline Mermaid subset tokens (`subgraph`,
+`-->>`, `Note over`), Sphinx list separation, the `exclude_paths` direct-checker
+limitation, and `--check-symbols`. It also validates on-demand `raaml_fta` and
+`raaml_fmea` documentation, `docs/70-validation/raaml/` rules, and target tool
+settings in `SKILL.md`, `references/`, and `README.md`. It examines OMG RAAML
+1.1 wording for {need}`SYS_CORE_0001`, {need}`SWR_CORE_0001`,
 {need}`SWR_CORE_0004`, and {need}`SWR_SCHEMA_0003`.
 ```
 

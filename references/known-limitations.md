@@ -22,16 +22,24 @@ item.
 ## 2. Offline Mermaid SVG Output Subset
 
 - **Limitation:** The zero-dependency offline engine
-  (`assets/templates/app/mermaid-offline.js`) outputs native SVG for
-  `flowchart`, `graph`, `sequenceDiagram`, `stateDiagram`, and
-  `stateDiagram-v2`. Other Mermaid diagram types (such as `classDiagram` or
-  `erDiagram`) output a readable source-preview SVG fallback.
-- **Mitigation:** Author review diagrams with `flowchart`, `sequenceDiagram`, or
-  `stateDiagram-v2` for native offline SVG output. `tools/air/generate_app.py`
-  shows a notice for Mermaid headers not in this set and stops with an error
-  when `--strict-app` is set. If another Mermaid diagram type is necessary, load
-  a vendored `mermaid` script onto `globalThis.mermaid`. `mermaid-offline.js`
-  then delegates SVG output to it automatically.
+  (`assets/templates/app/mermaid-offline.js`) outputs native SVG for `flowchart`
+  and `graph` diagrams with `TD`, `TB`, `LR`, `RL`, or `AUTO`, and for
+  `sequenceDiagram`, `stateDiagram`, and `stateDiagram-v2`. Sequence arrows are
+  `->`, `->>`, `-->`, and `-->>`; `Note over A[,B]: text` is supported. Labels
+  wrap, edge-label quotes strip, and wide diagrams scroll horizontally at
+  intrinsic SVG size. The renderer does not support subgraphs or inner
+  direction. Unsupported sequence blocks and state notes are rejected in strict
+  mode and use the source-preview fallback in non-strict mode. Other Mermaid
+  diagram types (such as `classDiagram` or `erDiagram`) also output a readable
+  source-preview SVG fallback.
+- **Mitigation:** Author review diagrams within this offline subset. Validate
+  diagrams with `tools/air/lint_diagrams.py` and `tools/air/generate_app.py
+  --strict-app`. Node.js is required for strict content checks and for the
+  deterministic diagram linter. When no browser or image viewer exists, run the
+  linter and examine its report instead of relying only on `viewBox` dimensions.
+  If another Mermaid diagram type is necessary, load a vendored `mermaid` script
+  onto `globalThis.mermaid`. `mermaid-offline.js` then delegates SVG output to
+  it automatically through the vendored hydration path.
 
 ## 3. Browser YAML Codec Subset and Canonical YAML Layout
 
@@ -106,7 +114,11 @@ item.
   present, validation stops with an error and does not skip checks.
 - **Mitigation:** Install `requirements.txt` in `$SKILL/.venv` (or set
   `AIR_PYTHON`) and start AIR validation, evolution, and handover commands with
-  `scripts/air-python`.
+  `scripts/air-python`. Validation findings print with severity and exit `1`
+  only for error findings; warnings do not fail validation. With `--repo`,
+  `relationships.related_components[]` paths must exist. Add `--check-symbols`
+  with `--repo` to warn when a cited evidence `symbol` does not occur in its
+  `lines` range or an enclosing definition.
 
 ## 9. Human Accountability for Architectural Judgment
 
@@ -132,14 +144,24 @@ item.
   `docs/70-validation/air/**.{yaml,yml}` and
   `docs/70-validation/raaml/**.{yaml,yml}` in `.editorconfig`. Add
   `docs/70-validation/air` and `docs/70-validation/raaml` to
-  `model.code_tag_exclude` in `.docs-traceability-setup.yml`. Add
-  `docs/70-validation/air/index.md` and `docs/70-validation/raaml/index.md` to
-  the target `toctree`. Pass `--orphan` to `tools/air/handover_review.py`
-  (`report`, `preflight`, and `verify`) for MyST `orphan: true` frontmatter and
-  80-column line length. Alternatively, keep `70-validation/air` and
-  `70-validation/raaml` out of Sphinx (`exclude_patterns` in `conf.py`) and out
-  of STE and source-text checks (`.agent-scaffolding.yml` `exclude_paths`,
-  `.editorconfig`, or `ste_check.py` scan paths).
+  `model.code_tag_exclude` in `.docs-traceability-setup.yml`.
+  `model.code_tag_exclude` is for tag scans, line-length, and prose-packing
+  checks. A `conf.py` that spreads `CODE_TAG_EXCLUDE` into `exclude_patterns`
+  also excludes those paths from Sphinx when the patterns are source-relative.
+  To use the include-in-toctree option, remove that spread and keep Sphinx
+  exclusions separate. Add `docs/70-validation/air/index.md` and
+  `docs/70-validation/raaml/index.md` to the target `toctree`. Pass `--orphan`
+  to `tools/air/handover_review.py` (`report`, `preflight`, and `verify`) for
+  MyST `orphan: true` frontmatter and 80-column line length. Alternatively, keep
+  `70-validation/air` and `70-validation/raaml` out of Sphinx
+  (`exclude_patterns` in `conf.py`) and out of STE and source-text checks
+  (`.agent-scaffolding.yml` `exclude_paths`, `.editorconfig`, or `ste_check.py`
+  and `check_text.py` scan paths). The agent-scaffolding pre-commit hook reads
+  `exclude_paths` and filters staged files before it invokes `ste_check.py` and
+  `check_text.py`. `exclude_paths` does not affect direct `ste_check.py` or
+  `check_text.py` invocations. To exclude AIR and RAAML documents from direct
+  checks, omit them from the input list or edit the checker path list. This
+  repository has no `tools/check_ste.py`.
 
 ## 11. On-Demand `raaml` Skill Runtime Dependency
 

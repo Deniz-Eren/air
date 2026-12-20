@@ -39,6 +39,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tools" / "air"))
 
 import generate_app as generate_app_mod
+import lint_diagrams
 from generate_app import (
     check_browser_yaml_compatibility,
     create_review_server,
@@ -52,6 +53,7 @@ from validate_review import compute_content_sha256, validate_review_data
 APP_TPL_DIR = ROOT / "assets" / "templates" / "app"
 SAMPLE_YAML = ROOT / "assets" / "examples" / "sample-review.yaml"
 STARTER_YAML = ROOT / "assets" / "templates" / "questionnaire-starter.yaml"
+NODE_AVAILABLE = shutil.which("node") is not None
 
 
 def _run_node(script: str, payload: dict | None = None) -> dict:
@@ -1056,6 +1058,7 @@ class HtmlAppGeneratorTests(unittest.TestCase):
                 server.server_close()
                 thread.join(timeout=5)
 
+    @unittest.skipUnless(NODE_AVAILABLE, "Node.js not available")
     def test_serve_cli_flag_and_invalid_port_handling(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp) / "cli-serve"
@@ -1274,6 +1277,7 @@ class HtmlAppGeneratorTests(unittest.TestCase):
                 self.assertEqual(rc, 1)
                 self.assertIn(expected_msg, err_buf.getvalue())
 
+    @unittest.skipUnless(NODE_AVAILABLE, "Node.js not available")
     def test_generator_mermaid_header_notices_and_strict_app(self) -> None:
         base_data = yaml.safe_load(SAMPLE_YAML.read_text(encoding="utf-8"))
         # Sample review uses only supported headers -> zero notices
@@ -1328,7 +1332,8 @@ class HtmlAppGeneratorTests(unittest.TestCase):
                     [str(ok_yaml), "--output", str(ok_out), "--strict-app"]
                 )
             self.assertEqual(rc_ok, 0)
-            self.assertEqual(err_buf.getvalue(), "")
+            self.assertIn("notice:", err_buf.getvalue())
+            self.assertIn("flowchart_direction", err_buf.getvalue())
             self.assertTrue((ok_out / "index.html").is_file())
 
             # Inject unsupported headers at all 4 diagram locations
@@ -1457,6 +1462,202 @@ class HtmlAppGeneratorTests(unittest.TestCase):
             self.assertIn("--strict-app", stderr_strict.getvalue())
             self.assertFalse((strict_out / "index.html").exists())
 
+    @unittest.skipUnless(NODE_AVAILABLE, "Node.js not available")
+    def test_generator_strict_content_error_and_warning_only(self) -> None:
+        base = yaml.safe_load(SAMPLE_YAML.read_text(encoding="utf-8"))
+        bad = copy.deepcopy(base)
+        bad["project"]["diagrams"][0]["mermaid"] = (
+            'flowchart TD\n  subgraph grp["G"]\n    A --> B\n  end'
+        )
+        warn = copy.deepcopy(base)
+        warn["project"]["diagrams"] = [
+            {
+                "id": "WARN-1",
+                "title": "Warn",
+                "type": "system_architecture",
+                "mermaid": "flowchart LR\n  A --> B",
+            }
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            bad_yaml = Path(tmp) / "bad-content.yaml"
+            bad_yaml.write_text(
+                yaml.safe_dump(bad, sort_keys=False), encoding="utf-8"
+            )
+            out_bad = Path(tmp) / "bad-out"
+            with self.assertRaises(ValueError) as ctx:
+                generate_app(bad_yaml, output_dir=out_bad, strict_app=True)
+            self.assertIn(
+                "Mermaid diagram lint failed (--strict-app)", str(ctx.exception)
+            )
+            self.assertIn("unsupported_subgraph", str(ctx.exception))
+            self.assertFalse((out_bad / "index.html").exists())
+
+            stderr = io.StringIO()
+            with contextlib.redirect_stderr(stderr):
+                rc = generate_app_main(
+                    [str(bad_yaml), "--output", str(out_bad), "--strict-app"]
+                )
+            self.assertEqual(rc, 1)
+            self.assertIn("Mermaid diagram lint failed", stderr.getvalue())
+            self.assertFalse((out_bad / "index.html").exists())
+
+            warn_yaml = Path(tmp) / "warn.yaml"
+            warn_yaml.write_text(
+                yaml.safe_dump(warn, sort_keys=False), encoding="utf-8"
+            )
+            out_warn = Path(tmp) / "warn-out"
+            notices: list[str] = []
+            stderr2 = io.StringIO()
+            with contextlib.redirect_stderr(stderr2):
+                generate_app(
+                    warn_yaml,
+                    output_dir=out_warn,
+                    strict_app=True,
+                    notices=notices,
+                )
+            self.assertTrue((out_warn / "index.html").is_file())
+            self.assertTrue(
+                any("Mermaid diagram lint warning" in n for n in notices)
+            )
+            self.assertIn("notice:", stderr2.getvalue())
+            self.assertIn("flowchart_direction", stderr2.getvalue())
+
+    def test_missing_node_strict_app_and_serve_errors(self) -> None:
+        base = yaml.safe_load(SAMPLE_YAML.read_text(encoding="utf-8"))
+        with tempfile.TemporaryDirectory() as tmp:
+            yaml_path = Path(tmp) / "review.yaml"
+            yaml_path.write_text(
+                yaml.safe_dump(base, sort_keys=False), encoding="utf-8"
+            )
+            out = Path(tmp) / "out"
+            with (
+                mock.patch.object(
+                    lint_diagrams.shutil, "which", return_value=None
+                ),
+                self.assertRaises(RuntimeError) as ctx,
+            ):
+                generate_app(yaml_path, output_dir=out, strict_app=True)
+            self.assertEqual(
+                str(ctx.exception),
+                "Node.js is required for Mermaid diagram linting "
+                "(--strict-app). Install Node.js and retry.",
+            )
+            self.assertFalse((out / "index.html").exists())
+
+            with mock.patch.object(
+                lint_diagrams.shutil, "which", return_value=None
+            ):
+                stderr = io.StringIO()
+                with contextlib.redirect_stderr(stderr):
+                    rc = generate_app_main(
+                        [str(yaml_path), "--output", str(out), "--strict-app"]
+                    )
+            self.assertEqual(rc, 1)
+            self.assertIn(
+                "Node.js is required for Mermaid diagram linting",
+                stderr.getvalue(),
+            )
+
+            repo = Path(tmp) / "repo"
+            val_dir = repo / "docs" / "70-validation" / "air"
+            val_dir.mkdir(parents=True)
+            app_dir = generate_app(
+                yaml_path, output_dir=Path(tmp) / "app"
+            ).parent
+            server, token = create_review_server(
+                app_dir, val_dir, port=0, repo=None, strict_app=True
+            )
+            port = server.server_address[1]
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                with mock.patch.object(
+                    lint_diagrams.shutil, "which", return_value=None
+                ):
+                    req = urllib.request.Request(
+                        f"http://127.0.0.1:{port}/api/save",
+                        data=json.dumps(
+                            {
+                                "filename": "review.yaml",
+                                "yaml": yaml.safe_dump(base, sort_keys=False),
+                            }
+                        ).encode("utf-8"),
+                        headers={
+                            "Content-Type": "application/json",
+                            "X-AIR-Token": token,
+                        },
+                        method="POST",
+                    )
+                    with self.assertRaises(urllib.error.HTTPError) as http:
+                        urllib.request.urlopen(req)
+                self.assertEqual(http.exception.code, 400)
+                body = json.loads(http.exception.read().decode("utf-8"))
+                self.assertEqual(
+                    body["error"],
+                    "Node.js is required for Mermaid diagram linting "
+                    "(--strict-app). Install Node.js and retry.",
+                )
+            finally:
+                server.shutdown()
+                server.server_close()
+                thread.join(timeout=5)
+
+    def test_stale_validation_index_notice_once_and_no_overwrite(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            val_dir = repo / "docs" / "70-validation" / "air"
+            val_dir.mkdir(parents=True)
+            idx = val_dir / "index.md"
+            idx.write_text("stale content\n", encoding="utf-8")
+            yaml_path = val_dir / "review.yaml"
+            shutil.copyfile(SAMPLE_YAML, yaml_path)
+            notices: list[str] = []
+            stderr = io.StringIO()
+            with contextlib.redirect_stderr(stderr):
+                generate_app(
+                    yaml_path,
+                    repo=repo,
+                    output_dir=Path(tmp) / "out",
+                    ensure_val_dir=True,
+                    notices=notices,
+                    skip_validate=True,
+                )
+            stale = (
+                "Stale validation index: docs/70-validation/air/index.md "
+                "differs from assets/templates/validation-air-index.md; "
+                "review and sync it manually."
+            )
+            self.assertEqual(notices.count(stale), 1)
+            self.assertEqual(stderr.getvalue().count(stale), 1)
+            self.assertEqual(idx.read_text(encoding="utf-8"), "stale content\n")
+
+    def test_app_template_uses_vendored_mermaid_box_and_scroll_css(
+        self,
+    ) -> None:
+        app_js = (APP_TPL_DIR / "app.js").read_text(encoding="utf-8")
+        self.assertIn("function renderMermaidBox(source, id)", app_js)
+        self.assertIn("renderMermaidBox(diag.mermaid, diag.id)", app_js)
+        self.assertIn(
+            'renderMermaidBox(prof.diagram_mermaid, "comparison-" + key)',
+            app_js,
+        )
+        self.assertNotIn(
+            "const svg = AirMermaid.renderSvgSync(diag.mermaid)", app_js
+        )
+        self.assertNotIn(
+            "AirMermaid.renderSvgSync(prof.diagram_mermaid)", app_js
+        )
+        css = (APP_TPL_DIR / "styles.css").read_text(encoding="utf-8")
+        self.assertIn("max-width: none;", css)
+        self.assertIn("overflow-x: auto;", css)
+        self.assertRegex(
+            css,
+            r"\.air-mermaid-svg\s*\{[^}]*max-width:\s*none;[^}]*\}",
+        )
+
+    @unittest.skipUnless(NODE_AVAILABLE, "Node.js not available")
     def test_serve_post_rejects_incompatible_yaml_and_strict_mermaid(
         self,
     ) -> None:
@@ -2870,6 +3071,12 @@ class ClientJsRuntimeTests(unittest.TestCase):
             })();
             """
         )
+        for key in ("flow", "seq", "st", "fallback"):
+            svg_text = res[key]
+            vb = re.search(r'viewBox="0 0 (\d+) (\d+)"', svg_text)
+            self.assertIsNotNone(vb, key)
+            self.assertIn(f'width="{vb.group(1)}"', svg_text, key)
+            self.assertIn(f'height="{vb.group(2)}"', svg_text, key)
         for key, expected_text in (
             ("flow", "UDP Reader"),
             ("dashed", "Fallback"),
@@ -2889,10 +3096,10 @@ class ClientJsRuntimeTests(unittest.TestCase):
         self.assertIn('stroke-dasharray="5,4"', res["dashed"])
         self.assertIn("retry", res["dashed"])
         self.assertEqual(res["quotedDash"].count("marker-end="), 1)
+        self.assertIn("Mermaid source preview", res["stackInvis"])
         self.assertEqual(res["stackInvis"].count("marker-end="), 0)
-        self.assertNotIn("direction", res["stackInvis"])
-        self.assertNotIn("linkStyle", res["stackInvis"])
         self.assertIn("Top", res["stackInvis"])
+        self.assertIn("Bottom", res["stackInvis"])
         self.assertEqual(
             res["dirs"],
             {

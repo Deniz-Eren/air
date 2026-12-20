@@ -25,9 +25,13 @@ Schema strictness, unique IDs, and referential integrity for
 `artifact_scope` checks for {need}`SWR_CORE_0004`. It verifies standard
 component identity (`symbol`, `component_kind`, and `code_target.kind`) and
 single-range `lines` checks (`1 <= start <= end`) across all evidence, code
-target, and annotation records. It also verifies `--repo <target>` repository
-containment, file presence, and line-limit checks across `evidence[]`,
-`code_targets[]`, `annotations[]`, and conformance records. It also verifies
+target, and annotation records. It verifies finding `severity`, plain and JSON
+output, warning-only exit `0`, error exit `1`, and input error exit `2`. It also
+verifies `--repo <target>` repository containment, file presence, line-limit
+checks, and `relationships.related_components[]` path checks across
+`evidence[]`, `code_targets[]`, `annotations[]`, related components, and
+conformance records. It verifies opt-in `--check-symbols` warnings, including
+enclosing definition ranges and the missing `--repo` error. It also verifies
 multi-reviewer approval traceability, freeze seals, and answer preservation for
 {need}`SWR_SCHEMA_0002` and {need}`SWR_SCHEMA_0004`.
 ```

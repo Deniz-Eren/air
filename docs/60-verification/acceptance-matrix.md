@@ -151,10 +151,12 @@ sample lifecycle records. For technical boundaries and mitigations, see
   them offline as SVG in the HTML application.
 - **Needs:** {need}`SYS_APP_0001`, {need}`SWR_APP_0004`, {need}`VER_APP_0006`.
 - **Artifacts:** `assets/templates/app/mermaid-offline.js`,
-  `assets/templates/app/app.js`, `assets/schemas/air-review.schema.json`.
+  `assets/templates/app/app.js`, `assets/schemas/air-review.schema.json`,
+  `tools/air/lint_diagrams.py`.
 - **Tests:** `tests/app/test_html_app.py`
   (`test_offline_mermaid_renderer_outputs_svg`),
-  `tests/handover/test_sample_lifecycle.py` (`SampleLifecycleTests`).
+  `tests/app/test_mermaid_lint.py`, `tests/handover/test_sample_lifecycle.py`
+  (`SampleLifecycleTests`).
 - **Sample:** `assets/examples/lifecycle/v1.1-regenerated.yaml` (`DIAG-SYS-001`,
   `DIAG-ARCH-001`, `DIAG-CONC-001`, `DIAG-CW-001`).
 

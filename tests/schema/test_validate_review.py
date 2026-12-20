@@ -4633,6 +4633,261 @@ class ValidateReviewTests(unittest.TestCase):
         )
         self.assertEqual(validate_review_data(sup_ok, previous_data=base), [])
 
+    def _make_repo_fixture(self, root: Path) -> Path:
+        repo = root / "target"
+        repo.mkdir()
+        cited_files = {
+            "CMakeLists.txt": 50,
+            "src/runtime/event_loop.cpp": 200,
+            "src/runtime/metrics.hpp": 100,
+            "src/parser/json_frame.cpp": 120,
+            "src/storage/sqlite_store.cpp": 140,
+            "docs/architecture.md": 60,
+            "docs/storage.md": 60,
+            "src/app.py": 10,
+        }
+        for rel, count in cited_files.items():
+            fp = repo / rel
+            fp.parent.mkdir(parents=True, exist_ok=True)
+            fp.write_text(
+                "\n".join(f"// line {i}" for i in range(1, count + 1)) + "\n",
+                encoding="utf-8",
+            )
+        return repo
+
+    def test_related_components_paths_are_validated_with_repo(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo = self._make_repo_fixture(root)
+            outside = root / "outside.txt"
+            outside.write_text("secret\n", encoding="utf-8")
+            (repo / "src" / "escape.py").symlink_to(outside)
+            (repo / "src" / "loop_a.py").symlink_to("loop_b.py")
+            (repo / "src" / "loop_b.py").symlink_to("loop_a.py")
+
+            def check(comp: str) -> list[Any]:
+                data = _load_sample()
+                data["decisions"][0]["relationships"]["related_components"] = [
+                    comp
+                ]
+                data["review"]["integrity"]["content_sha256"] = (
+                    compute_content_sha256(data)
+                )
+                return validate_review_data(data, repo=repo)
+
+            self.assertEqual(check("src/app.py"), [])
+            self.assertEqual(check("src"), [])
+
+            cases = [
+                ("   ", "blank_related_component_path"),
+                (str(outside), "path_outside_repo"),
+                ("../outside.txt", "path_outside_repo"),
+                ("src/escape.py", "path_outside_repo"),
+                ("src/missing.py", "missing_related_component_path"),
+                ("src/bad\x00.py", "invalid_repo_path"),
+                ("src/loop_a.py", "invalid_repo_path"),
+            ]
+            loc = "decisions[0].relationships.related_components[0]"
+            for comp, expected in cases:
+                findings = check(comp)
+                self.assertTrue(
+                    any(
+                        f.code == expected and f.location == loc
+                        for f in findings
+                    ),
+                    f"expected {expected} for {comp!r}, got {findings}",
+                )
+
+    def test_evidence_symbols_warning_only_and_scope_rules(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo = self._make_repo_fixture(root)
+            mod = repo / "pkg" / "mod.py"
+            mod.parent.mkdir(parents=True)
+            mod.write_text(
+                "def alpha():\n"
+                "    return beta()\n"
+                "\n"
+                "def beta():\n"
+                "    return 1\n"
+                "\n"
+                "value = alpha()\n",
+                encoding="utf-8",
+            )
+            main_c = repo / "src" / "main.c"
+            main_c.write_text(
+                "int helper(int x) {\n"
+                "    return x + 1;\n"
+                "}\n"
+                "\n"
+                "int main(void) {\n"
+                "    return helper(2);\n"
+                "}\n",
+                encoding="utf-8",
+            )
+
+            def with_evidence(
+                path: str, symbol: str, lines: str
+            ) -> dict[str, Any]:
+                data = _load_sample()
+
+                def clear_symbols(obj: Any) -> None:
+                    if isinstance(obj, dict):
+                        if "symbol" in obj:
+                            obj["symbol"] = None
+                        for value in obj.values():
+                            clear_symbols(value)
+                    elif isinstance(obj, list):
+                        for value in obj:
+                            clear_symbols(value)
+
+                clear_symbols(data)
+                data["decisions"][0]["evidence"][0].update(
+                    {
+                        "path": path,
+                        "symbol": symbol,
+                        "lines": lines,
+                        "kind": "source",
+                    }
+                )
+                data["review"]["integrity"]["content_sha256"] = (
+                    compute_content_sha256(data)
+                )
+                return data
+
+            ok = with_evidence("pkg/mod.py", "pkg.mod.alpha", "1-2")
+            self.assertEqual(
+                validate_review_data(ok, repo=repo, check_symbols=True), []
+            )
+
+            enclosing = with_evidence("pkg/mod.py", "pkg.mod.alpha", "2")
+            self.assertEqual(
+                validate_review_data(enclosing, repo=repo, check_symbols=True),
+                [],
+            )
+
+            missing = with_evidence("pkg/mod.py", "pkg.mod.missing_fn", "1-2")
+            findings = validate_review_data(
+                missing, repo=repo, check_symbols=True
+            )
+            self.assertEqual(len(findings), 1)
+            finding = findings[0]
+            self.assertEqual(finding.code, "symbol_not_in_evidence")
+            self.assertEqual(finding.severity, "warning")
+            self.assertEqual(
+                finding.location, "decisions[0].evidence[0].symbol"
+            )
+            self.assertEqual(
+                finding.message,
+                "Symbol 'pkg.mod.missing_fn' was not found in lines 1-2 or "
+                "an enclosing definition of 'pkg/mod.py'.",
+            )
+
+            not_enclosing = with_evidence("pkg/mod.py", "pkg.mod.beta", "3")
+            self.assertEqual(
+                [
+                    f.code
+                    for f in validate_review_data(
+                        not_enclosing, repo=repo, check_symbols=True
+                    )
+                ],
+                ["symbol_not_in_evidence"],
+            )
+
+            c_ok = with_evidence("src/main.c", "helper", "2")
+            self.assertEqual(
+                validate_review_data(c_ok, repo=repo, check_symbols=True), []
+            )
+            c_bad = with_evidence("src/main.c", "helper", "7")
+            self.assertEqual(
+                [
+                    f.code
+                    for f in validate_review_data(
+                        c_bad, repo=repo, check_symbols=True
+                    )
+                ],
+                ["symbol_not_in_evidence"],
+            )
+
+            # CLI: warning-only succeeds, JSON valid true, plain format shows
+            # severity. --check-symbols without --repo is an input error.
+            warn_yaml = root / "warn-symbol.yaml"
+            warn_yaml.write_text(
+                yaml.safe_dump(missing, sort_keys=False), encoding="utf-8"
+            )
+            out = io.StringIO()
+            with redirect_stdout(out):
+                rc = main(
+                    [
+                        str(warn_yaml),
+                        "--repo",
+                        str(repo),
+                        "--check-symbols",
+                        "--json",
+                    ]
+                )
+            self.assertEqual(rc, 0)
+            payload = json.loads(out.getvalue())
+            self.assertTrue(payload["valid"])
+            self.assertEqual(payload["findings"][0]["severity"], "warning")
+
+            plain = io.StringIO()
+            with redirect_stdout(plain):
+                rc_plain = main(
+                    [
+                        str(warn_yaml),
+                        "--repo",
+                        str(repo),
+                        "--check-symbols",
+                    ]
+                )
+            self.assertEqual(rc_plain, 0)
+            self.assertIn(
+                "decisions[0].evidence[0].symbol: "
+                "[symbol_not_in_evidence] (warning)",
+                plain.getvalue(),
+            )
+            self.assertNotIn("VALID:", plain.getvalue())
+
+            err = io.StringIO()
+            with redirect_stderr(err):
+                rc_bad = main([str(SAMPLE_PATH), "--check-symbols"])
+            self.assertEqual(rc_bad, 2)
+            self.assertIn(
+                "error: --check-symbols requires --repo <target>.",
+                err.getvalue(),
+            )
+            with self.assertRaises(ValueError) as ctx:
+                validate_review_data(_load_sample(), check_symbols=True)
+            self.assertEqual(
+                str(ctx.exception),
+                "--check-symbols requires --repo <target>.",
+            )
+
+    def test_validation_finding_severity_plain_and_json_output(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            bad = Path(tmp) / "bad.yaml"
+            data = _load_sample()
+            data["decisions"][0]["domain"] = "missing"
+            bad.write_text(yaml.safe_dump(data), encoding="utf-8")
+            out = io.StringIO()
+            with redirect_stdout(out):
+                rc = main([str(bad)])
+            self.assertEqual(rc, 1)
+            self.assertRegex(
+                out.getvalue(),
+                r"decisions\[0\]\.domain: \[unknown_domain\] "
+                r"\(error\) ",
+            )
+
+            jout = io.StringIO()
+            with redirect_stdout(jout):
+                rc_j = main([str(bad), "--json"])
+            self.assertEqual(rc_j, 1)
+            payload = json.loads(jout.getvalue())
+            self.assertFalse(payload["valid"])
+            self.assertEqual(payload["findings"][0]["severity"], "error")
+
     def test_validation_raaml_index_template_rules(self) -> None:
         tpl = ROOT / "assets" / "templates" / "validation-raaml-index.md"
         self.assertTrue(tpl.is_file(), f"Missing {tpl}")

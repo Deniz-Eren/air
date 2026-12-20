@@ -1409,8 +1409,9 @@ def _cmd_pre_commit(
             continue
         if rel in changed_files:
             findings = validate_review_data(curr_doc, schema_path)
-            if findings:
-                for f in findings:
+            error_findings = [f for f in findings if f.severity == "error"]
+            if error_findings:
+                for f in error_findings:
                     val_errors.append(
                         f"{rel}: [{f.code}] {f.location}: {f.message}"
                     )
@@ -1420,7 +1421,7 @@ def _cmd_pre_commit(
                         "integrity_hash_mismatch",
                         "missing_integrity_hash",
                     }
-                    for f in findings
+                    for f in error_findings
                 ):
                     continue
         stale_all.extend(
@@ -1548,7 +1549,8 @@ def _cmd_fix(
         non_seal_findings = [
             f
             for f in findings
-            if f.code
+            if f.severity == "error"
+            and f.code
             not in {"integrity_hash_mismatch", "missing_integrity_hash"}
         ]
         if non_seal_findings:

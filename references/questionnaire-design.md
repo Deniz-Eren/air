@@ -75,15 +75,24 @@ system. Supported diagram types are `system_architecture`, `component`,
 - Build diagrams from actual discovered components and flows, never generic
   placeholder boxes.
 - Select flowchart direction to keep horizontal boxes to a minimum in the HTML
-  column. Use `flowchart TD` (with `direction TB`) for narrow or deep diagrams
-  (at most 3 parallel nodes in one rank, or width <= depth). Use `flowchart LR`
-  for shallow, wide diagrams (4 or more parallel nodes in one rank and depth <=
-  3).
+  column. Use `flowchart TD` for narrow or deep diagrams (at most 3 parallel
+  nodes in one rank, or width <= depth). Use `flowchart LR` for shallow, wide
+  diagrams (4 or more parallel nodes in one rank and depth <= 3).
 - Divide long node text with `<br/>`. Put parallel nodes that are not connected
-  into a vertical sequence in `TD` subgraphs with `~~~`. Do not put temporary
-  test or item counts in diagrams.
+  into a vertical sequence with `~~~` and no subgraph. Do not put temporary test
+  or item counts in diagrams.
 - Quote node labels that contain parentheses, colons, or brackets (for example
-  `A["EventLoop::step (UDP)"]`) so Mermaid renders cleanly offline.
+  `A["EventLoop::step (UDP)"]`) so Mermaid renders cleanly offline. Edge labels
+  `-->|label|` and `-->|"label"|` are equivalent; the renderer strips one outer
+  pair of quotes.
+- Use only the offline subset: flowcharts and graphs with `TD`, `TB`, `LR`,
+  `RL`, or `AUTO`; sequence diagrams with arrows `->`, `->>`, `-->`, and `-->>`;
+  `Note over A[,B]: text`; `stateDiagram` and `stateDiagram-v2`. Do not use
+  subgraphs or inner direction. Unsupported sequence blocks and state notes are
+  rejected in strict mode and use the source-preview fallback in non-strict
+  mode. Labels wrap automatically. Validate diagrams with
+  `tools/air/lint_diagrams.py` and `tools/air/generate_app.py --strict-app`
+  (Node.js is required for strict content checks).
 - Add comparative diagrams for major architectural recommendations that show the
   current topology next to the recommended topology.
 
@@ -93,9 +102,11 @@ Do not use only Mermaid source text or YAML validation. After you generate
 `<target>/build/air/` in Phase 3 or Phase 5, examine each new or changed diagram
 before human handover:
 
-1. **Start strict header checks:** Start `tools/air/generate_app.py
-   --strict-app` to stop on unsupported Mermaid headers before a fallback
-   preview box shows.
+1. **Start strict header and content checks:** Start `tools/air/generate_app.py
+   --strict-app` and `tools/air/lint_diagrams.py` on the review YAML to stop on
+   unsupported Mermaid headers or content errors before a fallback preview box
+   shows. Node.js is required for strict content checks; `lint_diagrams.py` runs
+   `mermaid-offline.js` in Node.js.
 2. **Make actual browser screenshots:** Open `<target>/build/air/index.html` and
    standalone HTML files in `<target>/build/air/raaml/` (when available) in a
    browser at a desktop width (`1280x900` or `1440x900`). Open each view that
@@ -127,9 +138,10 @@ before human handover:
    viewer, do not record visual inspection as completed. Examine standalone HTML
    files for RAAML (with inline SVG) in `<target>/build/air/raaml/` on disk
    (when available). Mermaid diagrams stay as source text in
-   `<target>/build/air/review-data.js`. Start `tools/air/generate_app.py
-   --strict-app` and generate SVG with `assets/templates/app/mermaid-offline.js`
-   (`renderSvgSync` in Node.js) to examine `viewBox` dimensions.
+   `<target>/build/air/review-data.js`. Run `tools/air/lint_diagrams.py` and
+   `tools/air/generate_app.py --strict-app`, and examine the lint report instead
+   of relying only on `viewBox` dimensions. Node.js is required; the linter runs
+   `assets/templates/app/mermaid-offline.js` in Node.js.
 
    Tell the human clearly that visual screenshot review did not occur. Tell them
    to examine the diagrams in `<target>/build/air/index.html`.

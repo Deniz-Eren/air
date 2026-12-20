@@ -305,7 +305,8 @@ class SkillStructureTests(unittest.TestCase):
             self.assertIn("generate_app.py", norm, label)
             self.assertIn("--strict-app", norm, label)
             self.assertIn("mermaid-offline.js", norm, label)
-            self.assertIn("renderSvgSync", norm, label)
+            self.assertIn("lint_diagrams.py", norm, label)
+            self.assertIn("Node.js", norm, label)
 
         wf_p5_norm = re.sub(r"\s+", " ", wf_p5)
         q_s51_norm = re.sub(r"\s+", " ", q_s51)
@@ -340,6 +341,63 @@ class SkillStructureTests(unittest.TestCase):
         self.assertIn("Remove temporary screenshots", evo_s6_norm)
         self.assertIn("Section 5.1", wf_p3_norm)
         self.assertIn("Section 5.1", evo_s6_norm)
+
+    def test_skill_references_document_offline_mermaid_and_validator_rules(
+        self,
+    ) -> None:
+        docs = {
+            "SKILL.md": (ROOT / "SKILL.md").read_text(encoding="utf-8"),
+            "references/questionnaire-design.md": (
+                ROOT / "references" / "questionnaire-design.md"
+            ).read_text(encoding="utf-8"),
+            "references/workflows.md": (
+                ROOT / "references" / "workflows.md"
+            ).read_text(encoding="utf-8"),
+            "references/known-limitations.md": (
+                ROOT / "references" / "known-limitations.md"
+            ).read_text(encoding="utf-8"),
+            "references/evolution-and-regeneration.md": (
+                ROOT / "references" / "evolution-and-regeneration.md"
+            ).read_text(encoding="utf-8"),
+        }
+        for name in (
+            "SKILL.md",
+            "references/questionnaire-design.md",
+            "references/workflows.md",
+            "references/known-limitations.md",
+            "references/evolution-and-regeneration.md",
+        ):
+            text = docs[name]
+            self.assertIn("subgraph", text, name)
+            self.assertIn("-->>", text, name)
+            self.assertIn("Note over", text, name)
+            self.assertIn("lint_diagrams.py", text, name)
+            self.assertIn("Node.js", text, name)
+
+        for name in (
+            "SKILL.md",
+            "references/workflows.md",
+            "references/known-limitations.md",
+        ):
+            text = docs[name]
+            self.assertIn("CODE_TAG_EXCLUDE", text, name)
+            self.assertIn("exclude_patterns", text, name)
+            self.assertIn("exclude_paths", text, name)
+            self.assertIn(
+                "does not affect direct",
+                re.sub(r"\s+", " ", text),
+                name,
+            )
+            self.assertIn("ste_check.py", text, name)
+            self.assertIn("check_text.py", text, name)
+            self.assertIn("--check-symbols", text, name)
+
+        conf = (ROOT / "config" / "sphinx" / "conf.py").read_text(
+            encoding="utf-8"
+        )
+        self.assertNotIn("CODE_TAG_EXCLUDE", conf)
+        self.assertIn("separate lists", conf)
+        self.assertNotIn("*CODE_TAG_EXCLUDE", conf)
 
     def test_skill_references_and_readme_document_raaml_workflow_and_configs(
         self,

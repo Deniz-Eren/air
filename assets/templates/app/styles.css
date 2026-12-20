@@ -571,7 +571,7 @@ pre {
 }
 
 .air-mermaid-svg {
-  max-width: 100%;
+  max-width: none;
   height: auto;
   display: block;
 }

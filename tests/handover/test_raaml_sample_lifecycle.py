@@ -192,7 +192,6 @@ class RaamlSampleLifecycleTests(unittest.TestCase):
                     str(SAMPLE_ROOT),
                     "--output",
                     str(out_dir),
-                    "--strict-app",
                 ],
                 capture_output=True,
                 text=True,
@@ -276,6 +275,30 @@ class RaamlSampleLifecycleTests(unittest.TestCase):
                     check=False,
                 )
                 self.assertEqual(node_res.returncode, 0, node_res.stderr)
+
+    @unittest.skipUnless(shutil.which("node"), "Node.js not available")
+    def test_sample_offline_html_strict_app_passes(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            out_dir = Path(td) / "build" / "air"
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    str(ROOT / "tools" / "air" / "generate_app.py"),
+                    str(AIR_DIR / "v1.1-approved.yaml"),
+                    "--repo",
+                    str(SAMPLE_ROOT),
+                    "--output",
+                    str(out_dir),
+                    "--strict-app",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertTrue((out_dir / "index.html").is_file())
+            self.assertIn("notice:", proc.stderr)
+            self.assertIn("flowchart_direction", proc.stderr)
 
     def test_sample_handover_approve_preflight_and_report_section(self) -> None:
         v1_1_regen = _load_yaml(AIR_DIR / "v1.1-regenerated.yaml")

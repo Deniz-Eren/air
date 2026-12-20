@@ -20,6 +20,29 @@ Keep entries newest first without changes to their initial IDs or links.
 :columns: id; title; status; traces as "Traces to"; traces_back as "Traced by"
 ```
 
+### TSK_0029 — Repair offline Mermaid diagrams, checks, and skill rules
+
+```{task} Repair offline Mermaid diagrams, checks, and skill rules
+---
+id: TSK_0029
+status: done
+traces: >-
+  SYS_APP_0001, SWR_APP_0001, SYS_SCHEMA_0001, SWR_SCHEMA_0001, SYS_CORE_0001,
+  SWR_CORE_0001
+---
+
+Completed 2026-12-21. Repaired `assets/templates/app/mermaid-offline.js` with
+wrapped labels, stripped edge-label quotes, collision-aware label placement,
+obstacle detours, sequence notes, hyphenated actor arrows, and sorted
+diagnostics. Added `tools/air/lint_diagrams.py`, strict `--strict-app` content
+checks with Node.js, the stale validation index notice, vendored Mermaid
+hydration, intrinsic SVG width and horizontal scrolling, and the validation
+severity, related-component, and opt-in symbol checks. Aligned `SKILL.md`,
+`references/`, `config/sphinx/conf.py`, `AGENTS.md`, and the traceability
+records, and added `ADR_0013`, `tests/app/test_mermaid_lint.py`, and updated
+tests.
+```
+
 ### TSK_0030 — Link and colour-code decision references in HTML pages
 
 ```{task} Link and colour-code decision references in HTML pages

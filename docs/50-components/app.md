@@ -11,27 +11,33 @@ refines: ARC_APP_0001, ICD_APP_0001
 satisfies: >-
   SWR_APP_0001, SWR_APP_0002, SWR_APP_0003, SWR_APP_0004, SWR_APP_0005,
   SWR_APP_0006
-traces: ADR_0005, ADR_0007, ADR_0008, ADR_0009, ADR_0010, ADR_0012
+traces: ADR_0005, ADR_0007, ADR_0008, ADR_0009, ADR_0010, ADR_0012, ADR_0013
 ---
 
 `tools/air/generate_app.py` and `assets/templates/app/` satisfy
 {need}`ARC_APP_0001`. The generator checks canonical YAML (with `--repo`
 evidence checks when `--repo` is set and `--skip-validate` is not set) and scans
 tokens with `yaml.scan()` to reject `&`, `*`, `<<`, `!`, and multi-document
-files. It shows notices for Mermaid headers not in `mermaid-offline.js` (and
-stops on `--strict-app`), reads Git reviewer `{ name, email }`, and writes
-disposable browser assets into `build/air/`. Its CLI writes output paths
-relative to `<target>` (or `~`) and does not write absolute paths below `$HOME`.
+files. In non-strict mode it shows notices for Mermaid headers not in
+`mermaid-offline.js` and skips the content linter. With `--strict-app`, it stops
+on header errors, runs `tools/air/lint_diagrams.py` through Node.js, fails on
+error diagnostics, and prints warnings as notices. It warns when an existing
+`docs/70-validation/air/index.md` differs from the template, reads Git reviewer
+`{ name, email }`, and writes disposable browser assets into `build/air/`. Its
+CLI writes output paths relative to `<target>` (or `~`) and does not write
+absolute paths below `$HOME`.
 
-The client application draws Mermaid diagrams offline, preselects the current
-implementation separately from recommendations, and segregates
-`project_content`, `project_integration`, and `project_scaffolding`. It shows
-feedback notices for read-only system skills and supports multi-reviewer
-approvals, comments, and freeze edit locks. Each reviewer can remove their
-approval, remove their comments, or set an item back to initial empty values. A
-report action removes all approvals and comments for the active reviewer, and
-can set items with no active approval to initial empty values. It keeps entries
-from other reviewers unchanged.
+The client application draws Mermaid diagrams offline with `width` and `height`
+SVG attributes, horizontal scrolling in `.diagram-box`, and vendored Mermaid
+hydration through `renderMermaidBox` and `AirMermaid.renderDiagram` for every
+diagram card. It preselects the current implementation separately from
+recommendations, and segregates `project_content`, `project_integration`, and
+`project_scaffolding`. It shows feedback notices for read-only system skills and
+supports multi-reviewer approvals, comments, and freeze edit locks. Each
+reviewer can remove their approval, remove their comments, or set an item back
+to initial empty values. A report action removes all approvals and comments for
+the active reviewer, and can set items with no active approval to initial empty
+values. It keeps entries from other reviewers unchanged.
 
 Impact warnings and the Relationships & Traceability section link decision IDs
 to their decision views and show approved decision references in

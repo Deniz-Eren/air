@@ -5,34 +5,35 @@ and Implementation Review (AIR) YAML files for this project.
 
 ## What These YAML Files Contain
 
-Each YAML file in this folder is a standardized, versioned AIR specification
-that records:
+Each YAML file in this folder obeys the standardized AIR Review YAML schema and
+records:
 
-- Discovered architecture, current implementation choices, and repository
-  evidence with confidence ratings.
-- Independent agent recommendations, alternatives, trade-offs, and Mermaid
-  diagrams.
-- Explicit per-reviewer approvals and comments (`approvals[]` and `comments[]`
-  with `{ name, email }`, `decided_at`, `approved_in_version`), review-level
-  `review.approvals[]`, source fingerprints, and canonical `content_sha256`
-  seals.
-- Uncertainty registers, formal expansion requests for reviews
-  (`review_evolution`), version history, refactoring handover status, and
-  conformance records.
+- Discovered system architecture, current implementation choices, and repository
+  evidence with confidence levels (`verified`, `documented`, `inferred`, or
+  `unknown`).
+- Independent agent alternatives, recommendations, trade-offs, and diagrams.
+- Explicit per-reviewer approval and comment records (`approvals[]` and
+  `comments[]` with `{ name, email }`, `decided_at`, `approved_in_version`),
+  review-level `review.approvals[]`, target `commit_ref`, source and item
+  `content_sha256` fingerprints, and canonical integrity digests.
+- Uncertainty registers, formal expansion requests (`review_evolution`), version
+  history, refactoring handover readiness, and conformance records.
 
 ## Necessary Skill for These Files
 
-Use the **`air`** agent skill (Architectural and Implementation Review) to read,
-validate, evolve, and act on these YAML files:
+Use the **`air`** agent skill (Architectural and Implementation Review) to
+understand, validate, evolve, and execute refactoring from these YAML files:
 
-- **Validate schema and approval integrity:** Run `scripts/validate_review.py`
-  from the `air` skill against `assets/schemas/air-review.schema.json`.
-- **Interactive review:** Use the `air` skill to generate the disposable,
-  offline HTML application for reviews into `build/air/`. Save or export updated
-  YAML outputs from that HTML application back into `docs/70-validation/air/`.
-- **Multi-reviewer YAML and hooks:** Combine per-reviewer YAML files with
-  `tools/air/merge_reviews.py`, and install `tools/air/install_target_hooks.py`
-  in target repositories for signed approval commits and stale checks.
-- **Evolution and refactoring handover:** Give frozen YAML files from this
-  folder to the `air` skill for safe regeneration. Hand approved YAML files to a
-  refactoring agent under the AIR handover contract.
+- **Schema validation:** Validate files in this directory with the `air` skill
+  validator (`scripts/validate_review.py`) and JSON Schema
+  (`assets/schemas/air-review.schema.json`).
+- **Interactive HTML review:** Generate the disposable HTML pages for reviews
+  into `build/air/` with the `air` skill, and save exported YAML outputs back
+  into `docs/70-validation/air/`.
+- **Multi-reviewer YAML and hooks:** Multiple reviewers can keep separate YAML
+  files in this folder and combine them with `tools/air/merge_reviews.py`.
+  Install `tools/air/install_target_hooks.py` to enforce signed approval commits
+  and stale-approval invalidation.
+- **Evolution and handover:** Give frozen YAML files from this folder to the
+  `air` skill to regenerate the questionnaire without answer loss. Hand approved
+  YAML files to a refactoring agent under the AIR handover contract.

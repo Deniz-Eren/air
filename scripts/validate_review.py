@@ -53,11 +53,12 @@ RAAML_EXPANSION_TYPE_MAP = {"fta": "raaml_fta", "fmea": "raaml_fmea"}
 
 @dataclass(frozen=True)
 class ValidationFinding:
-    """Single validation finding with location, code, and message."""
+    """Single validation finding with location, code, message, and severity."""
 
     location: str
     code: str
     message: str
+    severity: str = "error"
 
 
 def _parse_version_tuple(version: str) -> tuple[int, int, int]:
@@ -387,6 +388,375 @@ def _check_repo_evidence(
                     line_cache,
                     findings,
                 )
+
+
+def _check_related_components(
+    data: dict[str, Any],
+    repo_root: Path,
+    findings: list[ValidationFinding],
+) -> None:
+    for didx, dec in enumerate(data.get("decisions", [])):
+        if not isinstance(dec, dict):
+            continue
+        rel = dec.get("relationships")
+        if not isinstance(rel, dict):
+            continue
+        comps = rel.get("related_components", [])
+        if not isinstance(comps, list):
+            continue
+        for jidx, raw_path in enumerate(comps):
+            loc = f"decisions[{didx}].relationships.related_components[{jidx}]"
+            if not isinstance(raw_path, str) or not raw_path.strip():
+                findings.append(
+                    ValidationFinding(
+                        loc,
+                        "blank_related_component_path",
+                        "Related component path must not be blank.",
+                    )
+                )
+                continue
+            rel_path = Path(raw_path)
+            if rel_path.is_absolute():
+                findings.append(
+                    ValidationFinding(
+                        loc,
+                        "path_outside_repo",
+                        (
+                            f"Related component path '{raw_path}' must be "
+                            "relative to the target repository."
+                        ),
+                    )
+                )
+                continue
+            try:
+                resolved_soft = (repo_root / rel_path).resolve(strict=False)
+            except (OSError, ValueError, RuntimeError) as exc:
+                findings.append(
+                    ValidationFinding(
+                        loc,
+                        "invalid_repo_path",
+                        (
+                            f"Related component path '{raw_path}' cannot be "
+                            f"resolved in repository: {exc}."
+                        ),
+                    )
+                )
+                continue
+            if not resolved_soft.is_relative_to(repo_root):
+                findings.append(
+                    ValidationFinding(
+                        loc,
+                        "path_outside_repo",
+                        (
+                            f"Related component path '{raw_path}' escapes "
+                            "target repository root."
+                        ),
+                    )
+                )
+                continue
+            try:
+                resolved = (repo_root / rel_path).resolve(strict=True)
+            except FileNotFoundError:
+                findings.append(
+                    ValidationFinding(
+                        loc,
+                        "missing_related_component_path",
+                        (
+                            f"Related component path '{raw_path}' does not "
+                            "exist in target repository."
+                        ),
+                    )
+                )
+                continue
+            except (OSError, ValueError, RuntimeError) as exc:
+                findings.append(
+                    ValidationFinding(
+                        loc,
+                        "invalid_repo_path",
+                        (
+                            f"Related component path '{raw_path}' cannot be "
+                            f"resolved in repository: {exc}."
+                        ),
+                    )
+                )
+                continue
+            if not resolved.is_relative_to(repo_root):
+                findings.append(
+                    ValidationFinding(
+                        loc,
+                        "path_outside_repo",
+                        (
+                            f"Related component path '{raw_path}' resolves "
+                            "outside target repository root."
+                        ),
+                    )
+                )
+
+
+def _iter_repo_evidence_entries(
+    data: dict[str, Any],
+) -> list[tuple[dict[str, Any], str]]:
+    entries: list[tuple[dict[str, Any], str]] = []
+
+    for didx, dom in enumerate(data.get("domains", [])):
+        if not isinstance(dom, dict):
+            continue
+        for kidx, kc in enumerate(dom.get("knowledge_checks", [])):
+            if not isinstance(kc, dict):
+                continue
+            for eidx, ev in enumerate(kc.get("evidence", [])):
+                if isinstance(ev, dict):
+                    entries.append(
+                        (
+                            ev,
+                            (
+                                f"domains[{didx}].knowledge_checks[{kidx}]"
+                                f".evidence[{eidx}]"
+                            ),
+                        )
+                    )
+
+    for didx, dec in enumerate(data.get("decisions", [])):
+        if not isinstance(dec, dict):
+            continue
+        for eidx, ev in enumerate(dec.get("evidence", [])):
+            if isinstance(ev, dict):
+                entries.append((ev, f"decisions[{didx}].evidence[{eidx}]"))
+
+    for uidx, unc in enumerate(data.get("uncertainty_register", [])):
+        if not isinstance(unc, dict):
+            continue
+        for eidx, ev in enumerate(unc.get("evidence_examined", [])):
+            if isinstance(ev, dict):
+                entries.append(
+                    (
+                        ev,
+                        (
+                            f"uncertainty_register[{uidx}]"
+                            f".evidence_examined[{eidx}]"
+                        ),
+                    )
+                )
+
+    evo = data.get("review_evolution")
+    if isinstance(evo, dict):
+        for ridx, req in enumerate(evo.get("expansion_requests", [])):
+            if not isinstance(req, dict):
+                continue
+            target = req.get("target")
+            if isinstance(target, dict):
+                for cidx, ctarget in enumerate(target.get("code_targets", [])):
+                    if isinstance(ctarget, dict):
+                        entries.append(
+                            (
+                                ctarget,
+                                (
+                                    f"review_evolution.expansion_requests"
+                                    f"[{ridx}].target.code_targets[{cidx}]"
+                                ),
+                            )
+                        )
+
+    for widx, cw in enumerate(data.get("code_walkthroughs", [])):
+        if not isinstance(cw, dict):
+            continue
+        for tidx, ctarget in enumerate(cw.get("targets", [])):
+            if isinstance(ctarget, dict):
+                entries.append(
+                    (
+                        ctarget,
+                        f"code_walkthroughs[{widx}].targets[{tidx}]",
+                    )
+                )
+        for aidx, ann in enumerate(cw.get("annotations", [])):
+            if isinstance(ann, dict):
+                entries.append(
+                    (
+                        ann,
+                        f"code_walkthroughs[{widx}].annotations[{aidx}]",
+                    )
+                )
+
+    for ridx, ra in enumerate(data.get("raaml_analyses", [])):
+        if not isinstance(ra, dict):
+            continue
+        for tidx, ctarget in enumerate(ra.get("targets", [])):
+            if isinstance(ctarget, dict):
+                entries.append(
+                    (ctarget, f"raaml_analyses[{ridx}].targets[{tidx}]")
+                )
+        for lidx, elink in enumerate(ra.get("element_links", [])):
+            if (
+                isinstance(elink, dict)
+                and elink.get("target_kind") == "component"
+                and isinstance(elink.get("code_target"), dict)
+            ):
+                entries.append(
+                    (
+                        elink["code_target"],
+                        (
+                            f"raaml_analyses[{ridx}].element_links[{lidx}]"
+                            ".code_target"
+                        ),
+                    )
+                )
+
+    imp = data.get("implementation_verification")
+    if isinstance(imp, dict):
+        for ridx, rec in enumerate(imp.get("conformance_records", [])):
+            if not isinstance(rec, dict):
+                continue
+            for eidx, ev in enumerate(rec.get("evidence", [])):
+                if isinstance(ev, dict):
+                    entries.append(
+                        (
+                            ev,
+                            (
+                                "implementation_verification."
+                                f"conformance_records[{ridx}]"
+                                f".evidence[{eidx}]"
+                            ),
+                        )
+                    )
+
+    return entries
+
+
+def _definition_like_line(line: str, symbol: str, final_id: str) -> bool:
+    ids = [value for value in (symbol, final_id) if value]
+    if not any(value in line for value in ids):
+        return False
+    if re.search(
+        r"\b(?:def|class|struct|enum|union|namespace|template|typedef|"
+        r"using|interface|function|fn|func|type)\b",
+        line,
+    ):
+        return True
+    for value in ids:
+        escaped = re.escape(value)
+        if re.search(rf"\b{escaped}\s*\(", line):
+            return True
+        if re.search(rf"\b{escaped}\s*=", line):
+            return True
+    return False
+
+
+def _python_block_range(lines: list[str], idx: int) -> tuple[int, int]:
+    def_line = lines[idx]
+    base_indent = len(def_line) - len(def_line.lstrip())
+    end = idx
+    j = idx + 1
+    while j < len(lines):
+        line = lines[j]
+        if not line.strip():
+            end = j
+            j += 1
+            continue
+        indent = len(line) - len(line.lstrip())
+        if indent > base_indent:
+            end = j
+            j += 1
+        else:
+            break
+    return idx + 1, end + 1
+
+
+def _brace_block_range(lines: list[str], idx: int) -> tuple[int, int]:
+    brace_idx: int | None = None
+    limit = min(len(lines), idx + 20)
+    for j in range(idx, limit):
+        if "{" in lines[j]:
+            brace_idx = j
+            break
+    if brace_idx is None:
+        return idx + 1, idx + 1
+    balance = 0
+    end = brace_idx
+    for j in range(brace_idx, len(lines)):
+        line = lines[j]
+        balance += line.count("{") - line.count("}")
+        end = j
+        if balance <= 0:
+            break
+    return idx + 1, end + 1
+
+
+def _symbol_in_enclosing_definition(
+    lines: list[str],
+    symbol: str,
+    final_id: str,
+    start: int,
+    end: int,
+) -> bool:
+    for idx, line in enumerate(lines):
+        if not _definition_like_line(line, symbol, final_id):
+            continue
+        if re.search(r"\b(?:def|class)\b", line):
+            b_start, b_end = _python_block_range(lines, idx)
+        else:
+            b_start, b_end = _brace_block_range(lines, idx)
+        if start >= b_start and end <= b_end:
+            return True
+    return False
+
+
+def _check_evidence_symbols(
+    data: dict[str, Any],
+    repo_root: Path,
+    findings: list[ValidationFinding],
+) -> None:
+    file_cache: dict[Path, list[str]] = {}
+    for entry, eloc in _iter_repo_evidence_entries(data):
+        symbol = entry.get("symbol")
+        if not isinstance(symbol, str) or not symbol.strip():
+            continue
+        lines_val = entry.get("lines")
+        parsed = _parse_valid_line_range(lines_val)
+        if parsed is None:
+            continue
+        raw_path = entry.get("path")
+        if not isinstance(raw_path, str) or not raw_path.strip():
+            continue
+        rel_path = Path(raw_path)
+        if rel_path.is_absolute():
+            continue
+        try:
+            resolved = (repo_root / rel_path).resolve(strict=True)
+        except (OSError, ValueError, RuntimeError):
+            continue
+        if not resolved.is_relative_to(repo_root) or not resolved.is_file():
+            continue
+        if resolved not in file_cache:
+            try:
+                file_cache[resolved] = resolved.read_text(
+                    encoding="utf-8", errors="replace"
+                ).splitlines()
+            except OSError:
+                continue
+        file_lines = file_cache[resolved]
+        parts = [
+            part.strip() for part in re.split(r"::|\.", symbol) if part.strip()
+        ]
+        final_id = parts[-1] if parts else symbol
+        start, end = parsed
+        cited = file_lines[start - 1 : end] if start >= 1 else []
+        if any(symbol in line or final_id in line for line in cited):
+            continue
+        if _symbol_in_enclosing_definition(
+            file_lines, symbol, final_id, start, end
+        ):
+            continue
+        findings.append(
+            ValidationFinding(
+                f"{eloc}.symbol",
+                "symbol_not_in_evidence",
+                (
+                    f"Symbol '{symbol}' was not found in lines {lines_val} "
+                    f"or an enclosing definition of '{raw_path}'."
+                ),
+                severity="warning",
+            )
+        )
 
 
 def _check_raaml_yaml_path(
@@ -3311,6 +3681,7 @@ def validate_review_data(
     previous_data: Any = None,
     strict_completion: bool = False,
     repo: Path | None = None,
+    check_symbols: bool = False,
 ) -> list[ValidationFinding]:
     """Run JSON Schema, semantic, repo evidence, and transition checks."""
     repo_root: Path | None = None
@@ -3318,6 +3689,8 @@ def validate_review_data(
         repo_root = Path(repo).resolve()
         if not repo_root.is_dir():
             raise FileNotFoundError(f"Repository directory not found: {repo}")
+    if check_symbols and repo_root is None:
+        raise ValueError("--check-symbols requires --repo <target>.")
 
     findings = _validate_json_schema(data, schema_path)
     if findings or not isinstance(data, dict):
@@ -3340,6 +3713,9 @@ def validate_review_data(
     _check_integrity_and_history(data, findings)
     if repo_root is not None:
         _check_repo_evidence(data, repo_root, findings)
+        _check_related_components(data, repo_root, findings)
+        if check_symbols:
+            _check_evidence_symbols(data, repo_root, findings)
 
     if strict_completion:
         for did, dec in decisions_by_id.items():
@@ -3432,6 +3808,14 @@ def main(argv: list[str] | None = None) -> int:
         help="Fail if any decision is pending or requires_investigation.",
     )
     parser.add_argument(
+        "--check-symbols",
+        action="store_true",
+        help=(
+            "Warn when a cited evidence symbol is absent from its line range "
+            "and enclosing definition (requires --repo)."
+        ),
+    )
+    parser.add_argument(
         "--json",
         action="store_true",
         dest="as_json",
@@ -3443,6 +3827,11 @@ def main(argv: list[str] | None = None) -> int:
         help="Print canonical content_sha256 digest and exit.",
     )
     args = parser.parse_args(argv)
+    if args.check_symbols and args.repo is None:
+        print(
+            "error: --check-symbols requires --repo <target>.", file=sys.stderr
+        )
+        return 2
 
     try:
         data = _load_yaml(args.review_yaml)
@@ -3458,6 +3847,7 @@ def main(argv: list[str] | None = None) -> int:
             previous_data=prev_data,
             strict_completion=args.strict_completion,
             repo=args.repo,
+            check_symbols=args.check_symbols,
         )
     except (
         OSError,
@@ -3469,20 +3859,21 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 
+    error_findings = [f for f in findings if f.severity == "error"]
     if args.as_json:
         payload = {
-            "valid": len(findings) == 0,
+            "valid": len(error_findings) == 0,
             "file": str(args.review_yaml),
             "findings": [asdict(f) for f in findings],
         }
         print(json.dumps(payload, indent=2))
     else:
         for f in findings:
-            print(f"{f.location}: [{f.code}] {f.message}")
+            print(f"{f.location}: [{f.code}] ({f.severity}) {f.message}")
         if not findings:
             print(f"VALID: {args.review_yaml}")
 
-    return 1 if findings else 0
+    return 1 if error_findings else 0
 
 
 if __name__ == "__main__":

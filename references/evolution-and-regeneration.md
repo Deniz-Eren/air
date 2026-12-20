@@ -224,9 +224,18 @@ replacement. Obey these rules on every cycle:
    handover. Remove temporary screenshots in `<target>/build/air/` after the
    review. If the platform has no browser or image viewer, start
    `tools/air/generate_app.py --strict-app` and examine
-   `<target>/build/air/raaml/` (when available). Also generate Mermaid SVG with
-   `assets/templates/app/mermaid-offline.js` (`renderSvgSync` in Node.js). Tell
-   the human clearly that visual screenshot review did not occur.
+   `<target>/build/air/raaml/` (when available). Run
+   `tools/air/lint_diagrams.py` (Node.js is required; it uses
+   `assets/templates/app/mermaid-offline.js`) and examine the lint report
+   instead of relying only on `viewBox` dimensions. Tell the human clearly that
+   visual screenshot review did not occur.
+
+   Use only the offline Mermaid subset: flowcharts and graphs with `TD`, `TB`,
+   `LR`, `RL`, or `AUTO`; sequence diagrams with arrows `->`, `->>`, `-->`, and
+   `-->>`; `Note over A[,B]: text`; `stateDiagram` and `stateDiagram-v2`. Do not
+   use subgraphs or inner direction. Unsupported sequence blocks and state notes
+   are rejected in strict mode and use the source-preview fallback in non-strict
+   mode. Validate diagrams with `tools/air/lint_diagrams.py` and `--strict-app`.
 
 ## 7. Versioning, Superseded Decisions, and Change Reports
 

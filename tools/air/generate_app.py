@@ -208,77 +208,26 @@ def _check_mermaid_source(
     )
 
 
+def _load_lint_diagrams():
+    air_dir = str(Path(__file__).resolve().parent)
+    if air_dir not in sys.path:
+        sys.path.insert(0, air_dir)
+    import lint_diagrams
+
+    return lint_diagrams
+
+
 def find_unsupported_mermaid_diagrams(yaml_data: dict[str, Any]) -> list[str]:
     """Return notices for Mermaid headers outside mermaid-offline.js support."""
     notices: list[str] = []
-
-    project = yaml_data.get("project")
-    if isinstance(project, dict):
-        diagrams = project.get("diagrams")
-        if isinstance(diagrams, list):
-            for idx, diag in enumerate(diagrams):
-                if isinstance(diag, dict):
-                    _check_mermaid_source(
-                        diag.get("mermaid"),
-                        f"project.diagrams[{idx}].mermaid",
-                        diag.get("id")
-                        if isinstance(diag.get("id"), str)
-                        else None,
-                        notices,
-                    )
-
-    decisions = yaml_data.get("decisions")
-    if isinstance(decisions, list):
-        for didx, dec in enumerate(decisions):
-            if not isinstance(dec, dict):
-                continue
-            diagrams = dec.get("diagrams")
-            if isinstance(diagrams, list):
-                for gidx, diag in enumerate(diagrams):
-                    if isinstance(diag, dict):
-                        _check_mermaid_source(
-                            diag.get("mermaid"),
-                            f"decisions[{didx}].diagrams[{gidx}].mermaid",
-                            diag.get("id")
-                            if isinstance(diag.get("id"), str)
-                            else None,
-                            notices,
-                        )
-            comp = dec.get("architecture_comparison")
-            if isinstance(comp, dict):
-                for key in ("existing", "recommended", "alternative"):
-                    profile = comp.get(key)
-                    if (
-                        isinstance(profile, dict)
-                        and profile.get("diagram_mermaid") is not None
-                    ):
-                        _check_mermaid_source(
-                            profile.get("diagram_mermaid"),
-                            f"decisions[{didx}].architecture_comparison."
-                            f"{key}.diagram_mermaid",
-                            None,
-                            notices,
-                        )
-
-    walkthroughs = yaml_data.get("code_walkthroughs")
-    if isinstance(walkthroughs, list):
-        for widx, cw in enumerate(walkthroughs):
-            if not isinstance(cw, dict):
-                continue
-            diagrams = cw.get("diagrams")
-            if isinstance(diagrams, list):
-                for gidx, diag in enumerate(diagrams):
-                    if isinstance(diag, dict):
-                        _check_mermaid_source(
-                            diag.get("mermaid"),
-                            f"code_walkthroughs[{widx}].diagrams[{gidx}]"
-                            ".mermaid",
-                            diag.get("id")
-                            if isinstance(diag.get("id"), str)
-                            else None,
-                            notices,
-                        )
-
+    lint_mod = _load_lint_diagrams()
+    for ref in lint_mod.iter_review_diagrams(yaml_data):
+        _check_mermaid_source(
+            ref.source,
+            ref.location,
+            ref.diagram_id,
+            notices,
+        )
     return notices
 
 
@@ -450,6 +399,20 @@ def ensure_validation_dir(repo: Path) -> Path:
     if not idx_file.exists() and VALIDATION_INDEX_TEMPLATE.is_file():
         shutil.copyfile(VALIDATION_INDEX_TEMPLATE, idx_file)
     return val_dir
+
+
+def check_validation_index_stale(repo: Path) -> str | None:
+    """Return a stale-index notice when the existing index differs."""
+    idx_file = repo / "docs" / "70-validation" / "air" / "index.md"
+    if not idx_file.is_file() or not VALIDATION_INDEX_TEMPLATE.is_file():
+        return None
+    if idx_file.read_bytes() == VALIDATION_INDEX_TEMPLATE.read_bytes():
+        return None
+    return (
+        "Stale validation index: docs/70-validation/air/index.md differs "
+        "from assets/templates/validation-air-index.md; review and sync it "
+        "manually."
+    )
 
 
 def _safe_js_json(payload: Any) -> str:
@@ -743,6 +706,7 @@ def create_review_server(
                 )
                 return
 
+            save_warnings: list[str] = []
             if not skip_validate:
                 if repo is not None and not Path(repo).resolve().is_dir():
                     display_repo = format_display_path(repo)
@@ -763,10 +727,22 @@ def create_review_server(
                 except OSError as exc:
                     self._send_json(400, {"ok": False, "error": str(exc)})
                     return
-                if findings:
+                validation_errors = [
+                    f for f in findings if f.severity == "error"
+                ]
+                for finding in findings:
+                    if finding.severity == "error":
+                        continue
+                    warning = (
+                        f"{finding.location}: [{finding.code}] "
+                        f"{finding.message}"
+                    )
+                    save_warnings.append(warning)
+                    print(f"notice: {warning}", file=sys.stderr)
+                if validation_errors:
                     details = "; ".join(
                         f"{f.location} [{f.code}]: {f.message}"
-                        for f in findings
+                        for f in validation_errors
                     )
                     err_msg = f"Review YAML validation failed: {details}"
                     self._send_json(400, {"ok": False, "error": err_msg})
@@ -786,19 +762,53 @@ def create_review_server(
                         },
                     )
                     return
+                lint_mod = _load_lint_diagrams()
+                try:
+                    lint_findings = lint_mod.lint_review_diagrams(parsed)
+                except RuntimeError as exc:
+                    self._send_json(400, {"ok": False, "error": str(exc)})
+                    return
+                lint_errors = [
+                    f for f in lint_findings if f.severity == "error"
+                ]
+                if lint_errors:
+                    details = "; ".join(
+                        f"{f.location}: [{f.code}] {f.message}"
+                        for f in lint_errors
+                    )
+                    self._send_json(
+                        400,
+                        {
+                            "ok": False,
+                            "error": (
+                                "Mermaid diagram lint failed (--strict-app): "
+                                + details
+                            ),
+                        },
+                    )
+                    return
+                for finding in lint_findings:
+                    if finding.severity == "error":
+                        continue
+                    warning = (
+                        f"{finding.location}: [{finding.code}] "
+                        f"{finding.message}"
+                    )
+                    save_warnings.append(warning)
+                    print(f"notice: {warning}", file=sys.stderr)
 
             with write_lock:
                 _atomic_write_text(target, yaml_text)
                 _sync_bundled_review_data(app_root, target.name, yaml_text)
 
-            self._send_json(
-                200,
-                {
-                    "ok": True,
-                    "filename": target.name,
-                    "path": f"{TARGET_YAML_DIR}/{target.name}",
-                },
-            )
+            response_payload: dict[str, Any] = {
+                "ok": True,
+                "filename": target.name,
+                "path": f"{TARGET_YAML_DIR}/{target.name}",
+            }
+            if save_warnings:
+                response_payload["warnings"] = save_warnings
+            self._send_json(200, response_payload)
 
     server = ThreadingHTTPServer((SERVE_HOST, port), _AirReviewHandler)
     return server, session_token
@@ -884,9 +894,21 @@ def generate_app(
             )
         validator = _load_validator()
         findings = validator.validate_review_data(yaml_data, repo=repo)
-        if findings:
+        for finding in findings:
+            if finding.severity == "error":
+                continue
+            note = (
+                "Review YAML validation warning: "
+                f"{finding.location}: [{finding.code}] {finding.message}"
+            )
+            if notices is not None:
+                notices.append(note)
+            print(f"notice: {note}", file=sys.stderr)
+        validation_errors = [f for f in findings if f.severity == "error"]
+        if validation_errors:
             details = "; ".join(
-                f"{f.location} [{f.code}]: {f.message}" for f in findings
+                f"{f.location} [{f.code}]: {f.message}"
+                for f in validation_errors
             )
             raise ValueError(f"Review YAML validation failed: {details}")
 
@@ -900,6 +922,28 @@ def generate_app(
         if notices is not None:
             notices.extend(mermaid_notices)
         for note in mermaid_notices:
+            print(f"notice: {note}", file=sys.stderr)
+
+    if strict_app:
+        lint_mod = _load_lint_diagrams()
+        lint_findings = lint_mod.lint_review_diagrams(yaml_data)
+        lint_errors = [f for f in lint_findings if f.severity == "error"]
+        if lint_errors:
+            details = "; ".join(
+                f"{f.location}: [{f.code}] {f.message}" for f in lint_errors
+            )
+            raise ValueError(
+                "Mermaid diagram lint failed (--strict-app): " + details
+            )
+        for finding in lint_findings:
+            if finding.severity == "error":
+                continue
+            note = (
+                "Mermaid diagram lint warning: "
+                f"{finding.location}: [{finding.code}] {finding.message}"
+            )
+            if notices is not None:
+                notices.append(note)
             print(f"notice: {note}", file=sys.stderr)
 
     out_dir = (
@@ -936,6 +980,11 @@ def generate_app(
 
     if ensure_val_dir:
         ensure_validation_dir(target_repo)
+        stale_notice = check_validation_index_stale(target_repo)
+        if stale_notice:
+            if notices is not None:
+                notices.append(stale_notice)
+            print(f"notice: {stale_notice}", file=sys.stderr)
 
     git_reviewer = resolve_git_reviewer(
         target_repo,
@@ -1036,8 +1085,8 @@ def main(argv: list[str] | None = None) -> int:
         "--strict-app",
         action="store_true",
         help=(
-            "Stop with an error when Mermaid diagram headers are not in the "
-            "included mermaid-offline.js set."
+            "Stop on unsupported Mermaid diagram headers and Mermaid "
+            "content lint errors; content checks require Node.js."
         ),
     )
     parser.add_argument(

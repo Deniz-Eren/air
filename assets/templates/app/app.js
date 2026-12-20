@@ -911,8 +911,22 @@
     return true;
   }
 
+  function renderMermaidBox(source, id) {
+    const src = source || "";
+    const boxId = id || "diag";
+    const svg = AirMermaid.renderSvgSync(src);
+    return (
+      '<div class="mermaid-render" data-mermaid-id="' +
+      esc(boxId) +
+      '" data-mermaid-src="' +
+      esc(encodeURIComponent(src)) +
+      '">' +
+      svg +
+      "</div>"
+    );
+  }
+
   function renderDiagramCard(diag) {
-    const svg = AirMermaid.renderSvgSync(diag.mermaid);
     return (
       '<div class="diagram-box">' +
       '<div class="card-header"><strong>' +
@@ -923,13 +937,7 @@
       (diag.description
         ? '<p class="muted">' + esc(diag.description) + "</p>"
         : "") +
-      '<div class="mermaid-render" data-mermaid-id="' +
-      esc(diag.id || "diag") +
-      '" data-mermaid-src="' +
-      esc(encodeURIComponent(diag.mermaid || "")) +
-      '">' +
-      svg +
-      "</div>" +
+      renderMermaidBox(diag.mermaid, diag.id) +
       "<details><summary>View Mermaid source</summary><pre>" +
       esc(diag.mermaid) +
       "</pre></details>" +
@@ -1172,10 +1180,10 @@
       return "";
     }
     const cols = [
-      ["Existing Architecture", comp.existing],
-      ["Recommended Architecture", comp.recommended],
-      ["Alternative Architecture", comp.alternative],
-    ].filter((pair) => Boolean(pair[1]));
+      ["existing", "Existing Architecture", comp.existing],
+      ["recommended", "Recommended Architecture", comp.recommended],
+      ["alternative", "Alternative Architecture", comp.alternative],
+    ].filter((entry) => Boolean(entry[2]));
 
     if (cols.length === 0) {
       return "";
@@ -1184,13 +1192,13 @@
       '<div class="card"><h3>Architecture Comparison Mode</h3>' +
         '<div class="grid-three">',
     ];
-    for (const [title, prof] of cols) {
+    for (const [key, title, prof] of cols) {
       html.push('<div class="option-card"><h4>' + esc(title) + "</h4>");
       html.push("<p>" + esc(prof.summary) + "</p>");
       if (prof.diagram_mermaid) {
         html.push(
           '<div class="diagram-box">' +
-            AirMermaid.renderSvgSync(prof.diagram_mermaid) +
+            renderMermaidBox(prof.diagram_mermaid, "comparison-" + key) +
             "</div>"
         );
       }
@@ -3888,20 +3896,19 @@
   function wireMainEvents() {
     const main = $("main-content");
 
-    if (
-      window.mermaid &&
-      typeof window.mermaid.render === "function"
-    ) {
-      main.querySelectorAll(".mermaid-render[data-mermaid-src]").forEach(
-        function (box, idx) {
-          const src = decodeURIComponent(box.dataset.mermaidSrc || "");
-          const rid = (box.dataset.mermaidId || "diag") + "-" + idx;
-          AirMermaid.renderDiagram(src, rid).then(function (svg) {
-            box.innerHTML = svg;
-          });
-        }
-      );
-    }
+    main.querySelectorAll(".mermaid-render[data-mermaid-src]").forEach(
+      function (box, idx) {
+        const src = decodeURIComponent(box.dataset.mermaidSrc || "");
+        const rid = (box.dataset.mermaidId || "diag") + "-" + idx;
+        AirMermaid.renderDiagram(src, rid)
+          .then(function (svg) {
+            if (svg) {
+              box.innerHTML = svg;
+            }
+          })
+          .catch(function () {});
+      }
+    );
 
     main.querySelectorAll("[data-jump-dec]").forEach(function (btn) {
       btn.addEventListener("click", function () {
