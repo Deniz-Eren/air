@@ -642,6 +642,9 @@ class HtmlAppGeneratorTests(unittest.TestCase):
             "Change Report",
         ):
             self.assertIn(token, app_js)
+        self.assertRegex(app_js, r'["\s]decision-ref["\s]')
+        self.assertIn("decision-ref-approved", app_js)
+        self.assertIn("data-air-target-id", app_js)
 
         index_html = (APP_TPL_DIR / "index.html").read_text(encoding="utf-8")
         for tab in (
@@ -670,6 +673,11 @@ class HtmlAppGeneratorTests(unittest.TestCase):
             used_pills - defined_pills,
             set(),
             f"Undefined pill classes in app.js: {used_pills - defined_pills}",
+        )
+        self.assertRegex(styles_css, r"(?m)^\.decision-ref \{$")
+        self.assertRegex(
+            styles_css,
+            r"(?m)^\.decision-ref\.decision-ref-approved \{$",
         )
 
     def test_hidden_banner_css_cascade_and_compact_freeze_banner(self) -> None:
@@ -4884,6 +4892,334 @@ class ClientJsRuntimeTests(unittest.TestCase):
         self.assertEqual(res["modals"][0]["selected"], "struct")
         self.assertEqual(res["modals"][1]["selected"], "function")
         self.assertEqual(res["modals"][2]["selected"], "file")
+
+    def test_app_js_decision_reference_links_and_colours(self) -> None:
+        model = yaml.safe_load(SAMPLE_YAML.read_text(encoding="utf-8"))
+        by_id = {d["id"]: d for d in model["decisions"]}
+        base = copy.deepcopy(by_id["ERR-001"])
+        for new_id in ("PROJ-001", "SEC-002", "PEND-001", "APROJ-0012"):
+            clone = copy.deepcopy(base)
+            clone["id"] = new_id
+            clone["title"] = "Decision " + new_id
+            model["decisions"].append(clone)
+        by_id = {d["id"]: d for d in model["decisions"]}
+        proj = by_id["PROJ-001"]
+        proj["human_decision"]["disposition"] = "change_to_option"
+        proj["relationships"]["impacts"] = ["SEC-002", "APROJ-0012"]
+        proj["lifecycle"]["approval_status"] = "pending"
+        by_id["SEC-002"]["lifecycle"]["approval_status"] = "approved"
+        pend = by_id["PEND-001"]
+        pend["lifecycle"]["approval_status"] = "pending"
+        pend["human_decision"]["disposition"] = "pending"
+        pend["relationships"]["reconsideration_required"] = True
+        by_id["APROJ-0012"]["lifecycle"]["approval_status"] = "pending"
+        arch = by_id["ARCH-001"]
+        arch["human_decision"]["disposition"] = "change_to_option"
+        arch["relationships"]["depends_on"] = ["PEND-001"]
+        arch["relationships"]["impacts"] = ["SEC-002"]
+        arch["relationships"]["related_decisions"] = [
+            "SEC-002",
+            "PEND-001",
+            "MISSING-999",
+        ]
+        arch["relationships"]["related_requirements"] = ["SYS_APP_0001"]
+        arch["relationships"]["related_components"] = ["CMakeLists.txt"]
+        review_yaml = yaml.safe_dump(model, sort_keys=False)
+
+        res = _run_node(
+            """
+            const fs = require("fs");
+            const vm = require("vm");
+            const AirYaml = require("./assets/templates/app/yaml-codec.js");
+            const AirMermaid = require(
+              "./assets/templates/app/mermaid-offline.js"
+            );
+            const AirState = require("./assets/templates/app/state.js");
+            const indexHtml = fs.readFileSync(
+              "./assets/templates/app/index.html",
+              "utf8"
+            );
+            const appJs = fs.readFileSync(
+              "./assets/templates/app/app.js",
+              "utf8"
+            );
+            const input = JSON.parse(fs.readFileSync(0, "utf8"));
+
+            function parseTags(html) {
+              const out = [];
+              const re = /<([a-zA-Z][a-zA-Z0-9-]*)([^>]*)>/g;
+              let m;
+              while ((m = re.exec(html)) !== null) {
+                const tag = m[1].toLowerCase();
+                const rawAttrs = m[2];
+                const attrs = {};
+                const attrRe = /([a-zA-Z0-9_-]+)(?:="([^"]*)")?/g;
+                let am;
+                while ((am = attrRe.exec(rawAttrs)) !== null) {
+                  attrs[am[1]] = am[2] !== undefined ? am[2] : "";
+                }
+                out.push({ tag, attrs });
+              }
+              return out;
+            }
+
+            function makeEl(tag, attrs) {
+              const listeners = {};
+              const dataset = {};
+              for (const [k, v] of Object.entries(attrs || {})) {
+                if (k.startsWith("data-")) {
+                  const camel = k
+                    .slice(5)
+                    .replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+                  dataset[camel] = v;
+                }
+              }
+              let innerHtmlVal = "";
+              let parsedChildren = [];
+              const el = {
+                tagName: tag.toUpperCase(),
+                id: (attrs && attrs.id) || "",
+                hidden: Boolean(attrs && Object.hasOwn(attrs, "hidden")),
+                textContent: "",
+                value: (attrs && attrs.value) || "",
+                dataset,
+                attrs: Object.assign({}, attrs),
+                className: (attrs && attrs.class) || "",
+                classList: {
+                  toggle() {},
+                  contains() { return false; },
+                },
+                get innerHTML() {
+                  return innerHtmlVal;
+                },
+                set innerHTML(v) {
+                  innerHtmlVal = String(v || "");
+                  parsedChildren = parseTags(innerHtmlVal).map((t) => {
+                    const child = makeEl(t.tag, t.attrs);
+                    if (child.id) {
+                      elements[child.id] = child;
+                    }
+                    return child;
+                  });
+                },
+                setAttribute(k, v) {
+                  el.attrs[k] = String(v);
+                },
+                addEventListener(type, fn) {
+                  if (!listeners[type]) listeners[type] = [];
+                  listeners[type].push(fn);
+                },
+                click() {
+                  for (const fn of listeners.click || []) {
+                    fn({ target: el, preventDefault() {} });
+                  }
+                },
+                querySelectorAll(sel) {
+                  const m =
+                    /^([a-z0-9]+)?\\[data-([a-z0-9-]+)\\]$/.exec(sel);
+                  if (!m) return [];
+                  const tag = m[1] || null;
+                  const key = "data-" + m[2];
+                  return parsedChildren.filter(
+                    (c) =>
+                      Object.hasOwn(c.attrs, key) &&
+                      (!tag || c.tagName.toLowerCase() === tag)
+                  );
+                },
+                querySelector() {
+                  return null;
+                },
+                insertAdjacentHTML() {},
+              };
+              return el;
+            }
+
+            const elements = {};
+            for (const t of parseTags(indexHtml)) {
+              if (t.attrs.id) {
+                elements[t.attrs.id] = makeEl(t.tag, t.attrs);
+              }
+            }
+            const docListeners = {};
+            const doc = {
+              title: "",
+              getElementById(id) {
+                return elements[id] || null;
+              },
+              querySelectorAll() { return []; },
+              addEventListener(type, fn) {
+                if (!docListeners[type]) docListeners[type] = [];
+                docListeners[type].push(fn);
+              },
+              createElement(tag) { return makeEl(tag, {}); },
+            };
+            const store = new Map();
+            const ctx = {
+              window: null,
+              document: doc,
+              addEventListener() {},
+              scrollTo() {},
+              localStorage: {
+                getItem(k) { return store.has(k) ? store.get(k) : null; },
+                setItem(k, v) { store.set(k, String(v)); },
+                removeItem(k) { store.delete(k); },
+              },
+              location: { protocol: "file:", href: "file:///build/air/" },
+              AirYaml,
+              AirMermaid,
+              AirState,
+              AIR_BOOTSTRAP: {
+                reviewYaml: input.reviewYaml,
+                sourceFilename: "review.yaml",
+                defaultReviewer: {
+                  name: "Alice",
+                  email: "alice@example.com",
+                },
+              },
+              console,
+              setTimeout() { return 1; },
+              clearTimeout() {},
+              encodeURIComponent,
+              decodeURIComponent,
+              JSON,
+              Date,
+              Array,
+              Object,
+              Map,
+              Set,
+              String,
+              Number,
+              Boolean,
+              Math,
+              RegExp,
+              Error,
+              Promise,
+            };
+            ctx.window = ctx;
+            ctx.globalThis = ctx;
+            vm.runInNewContext(appJs, ctx);
+            for (const fn of docListeners.DOMContentLoaded || []) fn();
+
+            const dashboardHtml = elements["main-content"].innerHTML;
+            const main = elements["main-content"];
+            const inspect = main
+              .querySelectorAll("a[data-air-link-kind]")
+              .find(
+                (a) =>
+                  a.dataset.airTargetId === "SEC-002" &&
+                  String(a.attrs.class || "").includes("chip-btn")
+              );
+            inspect.click();
+            const clickedHtml = elements["main-content"].innerHTML;
+            const decBtns = elements["domain-tree"].querySelectorAll(
+              "[data-decision-id]"
+            );
+            const archBtn = decBtns.find(
+              (b) => b.dataset.decisionId === "ARCH-001"
+            );
+            archBtn.click();
+            const archHtml = elements["main-content"].innerHTML;
+            console.log(JSON.stringify({
+              dashboardHtml,
+              clickedHtml,
+              archHtml,
+            }));
+            """,
+            {"reviewYaml": review_yaml},
+        )
+
+        def anchors(html: str) -> list[dict[str, str]]:
+            out = []
+            for m in re.finditer(r"<a\b([^>]*)>([\s\S]*?)</a>", html):
+                attrs: dict[str, str] = {}
+                for am in re.finditer(
+                    r'([a-zA-Z0-9_-]+)="([^"]*)"', m.group(1)
+                ):
+                    attrs[am.group(1)] = am.group(2)
+                attrs["_text"] = m.group(2)
+                out.append(attrs)
+            return out
+
+        def by_target(html: str, target: str) -> list[dict[str, str]]:
+            return [
+                a
+                for a in anchors(html)
+                if a.get("data-air-target-id") == target
+            ]
+
+        def group_html(html: str, label: str) -> str:
+            m = re.search(
+                r"<strong>"
+                + re.escape(label)
+                + r":</strong> <span class=\"inline-list\">"
+                + r"([\s\S]*?)</span></div>",
+                html,
+            )
+            return m.group(1) if m else ""
+
+        dash = res["dashboardHtml"]
+        dash_anchors = anchors(dash)
+        proj_anchors = by_target(dash, "PROJ-001")
+        self.assertTrue(proj_anchors)
+        for anchor in proj_anchors:
+            self.assertEqual(anchor["data-air-link-kind"], "decision")
+            self.assertEqual(anchor["href"], "#decision/PROJ-001")
+            self.assertNotIn("decision-ref-approved", anchor["class"])
+        sec_anchors = by_target(dash, "SEC-002")
+        self.assertTrue(sec_anchors)
+        for anchor in sec_anchors:
+            self.assertIn("decision-ref-approved", anchor["class"])
+        inspect_anchors = [a for a in sec_anchors if "chip-btn" in a["class"]]
+        self.assertTrue(inspect_anchors)
+        self.assertEqual(inspect_anchors[0]["_text"], "Inspect SEC-002")
+        self.assertEqual(inspect_anchors[0]["href"], "#decision/SEC-002")
+        self.assertIn("decision-ref-approved", inspect_anchors[0]["class"])
+        apro_anchors = by_target(dash, "APROJ-0012")
+        self.assertTrue(apro_anchors)
+        self.assertTrue(any(a["_text"] == "APROJ-0012" for a in apro_anchors))
+        self.assertTrue(all("<a" not in a["_text"] for a in dash_anchors))
+        stripped = re.sub(r"<a\b[^>]*>[\s\S]*?</a>", "", dash)
+        self.assertNotIn("PROJ-001", stripped)
+        self.assertNotIn("SEC-002", stripped)
+        self.assertIn(
+            "Marked as requiring reconsideration due to related changes.",
+            stripped,
+        )
+        pend_anchors = by_target(dash, "PEND-001")
+        self.assertTrue(pend_anchors)
+        self.assertTrue(
+            any(
+                "chip-btn" in a["class"] and a["_text"] == "Inspect PEND-001"
+                for a in pend_anchors
+            )
+        )
+
+        arch = res["archHtml"]
+        self.assertIn('href="#decision/ARCH-001"', arch)
+        self.assertIn('href="#decision/SEC-002"', arch)
+        depends = group_html(arch, "Depends on")
+        self.assertTrue(by_target(depends, "PEND-001"))
+        self.assertNotIn("decision-ref-approved", depends)
+        impacts = group_html(arch, "Impacts")
+        impact_sec = by_target(impacts, "SEC-002")
+        self.assertTrue(impact_sec)
+        self.assertIn("decision-ref-approved", impact_sec[0]["class"])
+        related = group_html(arch, "Related decisions")
+        rel_sec = by_target(related, "SEC-002")
+        rel_pend = by_target(related, "PEND-001")
+        self.assertTrue(rel_sec)
+        self.assertTrue(rel_pend)
+        self.assertIn("decision-ref-approved", rel_sec[0]["class"])
+        self.assertNotIn("decision-ref-approved", rel_pend[0]["class"])
+        self.assertIn('<span class="pill">MISSING-999</span>', related)
+        self.assertNotIn('data-air-target-id="MISSING-999"', arch)
+        reqs = group_html(arch, "Related requirements")
+        self.assertIn("SYS_APP_0001", reqs)
+        self.assertNotIn("data-air-link-kind", reqs)
+        comps = group_html(arch, "Related components")
+        self.assertIn("CMakeLists.txt", comps)
+        self.assertNotIn("data-air-link-kind", comps)
+        self.assertIn("SEC-002 — Decision SEC-002", res["clickedHtml"])
 
 
 if __name__ == "__main__":

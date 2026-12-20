@@ -78,10 +78,12 @@ for {need}`SYS_APP_0001`, {need}`SWR_APP_0001`, {need}`SWR_APP_0002`, and
 round-trip validity, SHA-256 parity, preselection rules, category segregation,
 and multi-reviewer records. It tests `drill_down_code` requests,
 `code_walkthroughs` approvals, freeze edit locks, and offline SVG output. It
-tests kept `FileSystemFileHandle` output (`Save`, `Ctrl+S`,
-`showSaveFilePicker`, `showOpenFilePicker`, `IndexedDB`, and HTTP output) and
-banner display for {need}`SWR_APP_0001`, {need}`SWR_APP_0003`,
-{need}`SWR_APP_0004`, and {need}`SWR_APP_0005`.
+verifies decision reference links and approved `var(--success)` colouring in
+impact warnings and Relationships & Traceability. It tests kept
+`FileSystemFileHandle` output (`Save`, `Ctrl+S`, `showSaveFilePicker`,
+`showOpenFilePicker`, `IndexedDB`, and HTTP output) and banner display for
+{need}`SWR_APP_0001`, {need}`SWR_APP_0003`, {need}`SWR_APP_0004`, and
+{need}`SWR_APP_0005`.
 ```
 
 ```{ver} Verify RAAML validation, offline HTML generation, and element links

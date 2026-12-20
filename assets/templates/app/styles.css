@@ -809,10 +809,37 @@ pre {
   padding: 2px 9px;
   font-size: 12px;
   cursor: pointer;
+  text-decoration: none;
 }
 
 .chip-btn:hover {
   background: #dbeafe;
+}
+
+.decision-ref {
+  color: var(--primary);
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+.decision-ref:hover {
+  color: var(--primary-hover);
+}
+
+.decision-ref.decision-ref-approved {
+  color: var(--success);
+}
+
+.decision-ref.decision-ref-approved:hover {
+  color: var(--success);
+}
+
+.chip-btn.decision-ref-approved {
+  color: var(--success);
+}
+
+.chip-btn.decision-ref-approved:hover {
+  background: var(--success-bg);
 }
 
 details {

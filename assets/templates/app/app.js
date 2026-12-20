@@ -431,6 +431,94 @@
     return "pill-muted";
   }
 
+  function decisionMap(model) {
+    const out = {};
+    const list =
+      model && Array.isArray(model.decisions) ? model.decisions : [];
+    for (const dec of list) {
+      if (dec && typeof dec.id === "string") {
+        out[dec.id] = dec;
+      }
+    }
+    return out;
+  }
+
+  function isApprovedDecision(decision) {
+    return Boolean(
+      decision &&
+        decision.lifecycle &&
+        decision.lifecycle.approval_status === "approved"
+    );
+  }
+
+  function decisionHref(id) {
+    return "#decision/" + encodeURIComponent(id);
+  }
+
+  function escapeRegExp(text) {
+    return String(text).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  }
+
+  function renderDecisionRef(id, variant, decisions) {
+    const key = String(id);
+    const decision = decisions ? decisions[key] : null;
+    if (!decision) {
+      if (variant === "chip") {
+        return '<span class="pill">' + esc(key) + "</span>";
+      }
+      return esc(key);
+    }
+    const classes = variant === "chip" ? ["chip-btn"] : ["decision-ref"];
+    if (isApprovedDecision(decision)) {
+      classes.push("decision-ref-approved");
+    }
+    return (
+      '<a class="' +
+      classes.join(" ") +
+      '" href="' +
+      esc(decisionHref(key)) +
+      '" data-air-link-kind="decision" data-air-target-id="' +
+      esc(key) +
+      '">' +
+      esc(key) +
+      "</a>"
+    );
+  }
+
+  function renderDecisionText(text, decisions) {
+    const raw = String(text == null ? "" : text);
+    const ids = decisions ? Object.keys(decisions) : [];
+    if (ids.length === 0) {
+      return esc(raw);
+    }
+    ids.sort(function (a, b) {
+      return b.length - a.length || a.localeCompare(b);
+    });
+    const re = new RegExp(ids.map(escapeRegExp).join("|"), "g");
+    const out = [];
+    const boundary = /^[A-Za-z0-9_-]$/;
+    let cursor = 0;
+    let match;
+    while ((match = re.exec(raw)) !== null) {
+      const start = match.index;
+      const end = start + match[0].length;
+      const before = start > 0 ? raw.charAt(start - 1) : "";
+      const after = end < raw.length ? raw.charAt(end) : "";
+      const valid =
+        (before === "" || !boundary.test(before)) &&
+        (after === "" || !boundary.test(after));
+      out.push(esc(raw.slice(cursor, start)));
+      if (valid) {
+        out.push(renderDecisionRef(match[0], "inline", decisions));
+      } else {
+        out.push(esc(match[0]));
+      }
+      cursor = end;
+    }
+    out.push(esc(raw.slice(cursor)));
+    return out.join("");
+  }
+
   function saveToLocalStorage() {
     if (!ui.model) {
       return;
@@ -902,6 +990,7 @@
   function renderDashboard() {
     const m = AirState.computeDashboardMetrics(ui.model);
     const proj = ui.model.project || {};
+    const decisions = decisionMap(ui.model);
     const out = [];
 
     out.push(
@@ -940,18 +1029,32 @@
         '<div class="card"><h3>Decision Impact &amp; Conflict Warnings</h3>'
       );
       for (const w of m.impactWarnings) {
+        const targetDecision = decisions[w.targetId];
+        const inspectClasses = ["chip-btn"];
+        if (isApprovedDecision(targetDecision)) {
+          inspectClasses.push("decision-ref-approved");
+        }
+        const inspectHtml = targetDecision
+          ? '<a class="' +
+            inspectClasses.join(" ") +
+            '" href="' +
+            esc(decisionHref(w.targetId)) +
+            '" data-air-link-kind="decision" data-air-target-id="' +
+            esc(w.targetId) +
+            '">Inspect ' +
+            esc(w.targetId) +
+            "</a>"
+          : '<span class="pill">Inspect ' + esc(w.targetId) + "</span>";
         out.push(
           '<div class="warning-box"><strong>' +
-            esc(w.sourceId) +
+            renderDecisionRef(w.sourceId, "inline", decisions) +
             " &rarr; " +
-            esc(w.targetId) +
+            renderDecisionRef(w.targetId, "inline", decisions) +
             ":</strong> " +
-            esc(w.reason) +
-            ' <button class="chip-btn" data-jump-dec="' +
-            esc(w.targetId) +
-            '" type="button">Inspect ' +
-            esc(w.targetId) +
-            "</button></div>"
+            renderDecisionText(w.reason, decisions) +
+            " " +
+            inspectHtml +
+            "</div>"
         );
       }
       out.push("</div>");
@@ -1154,6 +1257,7 @@
         '<div class="card"><p>Select a decision from the sidebar.</p></div>'
       );
     }
+    const decisions = decisionMap(ui.model);
     const frozen = AirState.isFrozen(ui.model);
     const eff = AirState.getEffectiveSelection(dec);
     const hd = dec.human_decision;
@@ -1276,7 +1380,11 @@
     }
 
     for (const w of warnings) {
-      out.push('<div class="warning-box">' + esc(w.reason) + "</div>");
+      out.push(
+        '<div class="warning-box">' +
+          renderDecisionText(w.reason, decisions) +
+          "</div>"
+      );
     }
 
     out.push(
@@ -1564,11 +1672,7 @@
           list
             .map((id) =>
               jumpable
-                ? '<button class="chip-btn" data-jump-dec="' +
-                  esc(id) +
-                  '" type="button">' +
-                  esc(id) +
-                  "</button>"
+                ? renderDecisionRef(id, "chip", decisions)
                 : '<span class="pill">' + esc(id) + "</span>"
             )
             .join(" ") +

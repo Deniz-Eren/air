@@ -242,6 +242,8 @@ Changelog](https://keepachangelog.com).
 
 ### Changed
 
+- Linked decision references in the HTML application and coloured approved
+  decision references with `var(--success)` (`COMP_APP_0001`, `VER_APP_0006`).
 - Added the YAML frontmatter convention (`id`, `status`, `created`, and
   `updated`) for task files in `docs/records/tasks/TSK_<NNNN>.md` to
   `docs/skills/state-management/SKILL.md`. Configured `config/sphinx/conf.py` to

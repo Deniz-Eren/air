@@ -20,6 +20,23 @@ Keep entries newest first without changes to their initial IDs or links.
 :columns: id; title; status; traces as "Traces to"; traces_back as "Traced by"
 ```
 
+### TSK_0030 — Link and colour-code decision references in HTML pages
+
+```{task} Link and colour-code decision references in HTML pages
+---
+id: TSK_0030
+status: done
+traces: >-
+  SYS_APP_0001, SWR_APP_0001
+---
+
+Completed 2026-12-19. Linked decision references in impact warnings and the
+Relationships & Traceability section, and coloured approved decision references
+with `var(--success)`. Updated `assets/templates/app/app.js`,
+`assets/templates/app/styles.css`, `tests/app/test_html_app.py`,
+`COMP_APP_0001`, and `VER_APP_0006`.
+```
+
 ### TSK_0026 — Write RAAML workflow documentation and a lifecycle sample
 
 ```{task} Write RAAML workflow documentation and a lifecycle sample

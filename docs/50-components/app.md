@@ -33,6 +33,10 @@ report action removes all approvals and comments for the active reviewer, and
 can set items with no active approval to initial empty values. It keeps entries
 from other reviewers unchanged.
 
+Impact warnings and the Relationships & Traceability section link decision IDs
+to their decision views and show approved decision references in
+`var(--success)`.
+
 The client application supports `AIR-EXP-*` drill-down requests and offline
 `code_walkthroughs`. It also gives on-demand `raaml_fta` and `raaml_fmea`
 controls with input panels on decision cards, evidence items, and the Expansion
