@@ -31,6 +31,8 @@ traces: >-
   SYS_APP_0001, SWR_APP_0001
 ---
 
+Use the implementation plan in `docs/records/tasks/TSK_0030.md`.
+
 Improve the target project HTML application templates in `assets/templates/app/`
 for decision references.
 
