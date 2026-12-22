@@ -681,6 +681,14 @@ class HtmlAppGeneratorTests(unittest.TestCase):
             styles_css,
             r"(?m)^\.decision-ref\.decision-ref-approved \{$",
         )
+        self.assertRegex(styles_css, r"(?m)^\.warning-box-approved \{$")
+        warning_rule = re.search(
+            r"(?ms)^\.warning-box-approved \{\n(.*?)^\}", styles_css
+        )
+        self.assertIsNotNone(warning_rule)
+        self.assertIn("background: var(--success-bg);", warning_rule.group(1))
+        self.assertIn("border-color: var(--success);", warning_rule.group(1))
+        self.assertIn("color: var(--success);", warning_rule.group(1))
 
     def test_hidden_banner_css_cascade_and_compact_freeze_banner(self) -> None:
         html_text = (APP_TPL_DIR / "index.html").read_text(encoding="utf-8")
@@ -5326,10 +5334,16 @@ class ClientJsRuntimeTests(unittest.TestCase):
             );
             archBtn.click();
             const archHtml = elements["main-content"].innerHTML;
+            const pendBtn = decBtns.find(
+              (b) => b.dataset.decisionId === "PEND-001"
+            );
+            pendBtn.click();
+            const pendHtml = elements["main-content"].innerHTML;
             console.log(JSON.stringify({
               dashboardHtml,
               clickedHtml,
               archHtml,
+              pendHtml,
             }));
             """,
             {"reviewYaml": review_yaml},
@@ -5363,6 +5377,12 @@ class ClientJsRuntimeTests(unittest.TestCase):
                 html,
             )
             return m.group(1) if m else ""
+
+        def warning_boxes(html: str) -> list[tuple[str, str]]:
+            return re.findall(
+                r'<div class="(warning-box[^"]*)">([\s\S]*?)</div>',
+                html,
+            )
 
         dash = res["dashboardHtml"]
         dash_anchors = anchors(dash)
@@ -5401,6 +5421,28 @@ class ClientJsRuntimeTests(unittest.TestCase):
             )
         )
 
+        dash_boxes = warning_boxes(dash)
+        sec_boxes = [
+            cls
+            for cls, body in dash_boxes
+            if 'data-air-target-id="PROJ-001"' in body
+            and 'data-air-target-id="SEC-002"' in body
+        ]
+        self.assertTrue(sec_boxes)
+        self.assertEqual(sec_boxes[0], "warning-box warning-box-approved")
+        apro_boxes = [
+            cls
+            for cls, body in dash_boxes
+            if 'data-air-target-id="APROJ-0012"' in body
+        ]
+        self.assertTrue(apro_boxes)
+        self.assertEqual(apro_boxes[0], "warning-box")
+        pend_boxes = [
+            cls for cls, body in dash_boxes if "Inspect PEND-001" in body
+        ]
+        self.assertTrue(pend_boxes)
+        self.assertEqual(pend_boxes[0], "warning-box")
+
         arch = res["archHtml"]
         self.assertIn('href="#decision/ARCH-001"', arch)
         self.assertIn('href="#decision/SEC-002"', arch)
@@ -5427,6 +5469,17 @@ class ClientJsRuntimeTests(unittest.TestCase):
         self.assertIn("CMakeLists.txt", comps)
         self.assertNotIn("data-air-link-kind", comps)
         self.assertIn("SEC-002 — Decision SEC-002", res["clickedHtml"])
+        arch_boxes = warning_boxes(arch)
+        arch_sec_boxes = [
+            cls
+            for cls, body in arch_boxes
+            if 'data-air-target-id="ARCH-001"' in body
+            and 'data-air-target-id="SEC-002"' in body
+        ]
+        self.assertTrue(arch_sec_boxes)
+        self.assertEqual(arch_sec_boxes[0], "warning-box warning-box-approved")
+        self.assertIn('<div class="warning-box">', res["pendHtml"])
+        self.assertNotIn("warning-box-approved", res["pendHtml"])
 
 
 if __name__ == "__main__":

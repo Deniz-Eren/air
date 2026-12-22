@@ -41,7 +41,9 @@ values. It keeps entries from other reviewers unchanged.
 
 Impact warnings and the Relationships & Traceability section link decision IDs
 to their decision views and show approved decision references in
-`var(--success)`.
+`var(--success)`. Impact warning boxes for approved decisions use the green
+success colours, and other impact warning boxes keep the default warning
+colours.
 
 The client application supports `AIR-EXP-*` drill-down requests and offline
 `code_walkthroughs`. It also gives on-demand `raaml_fta` and `raaml_fmea`

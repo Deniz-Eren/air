@@ -23,8 +23,8 @@ Changelog](https://keepachangelog.com).
 
 - Added the deterministic offline Mermaid linter and diagnostics (`lintDiagram`,
   `tools/air/lint_diagrams.py`, and Node.js CLI mode) for `TSK_0029`. Connected
-  strict content checks to `--strict-app`, added the stale validation index
-  notice, vendored Mermaid hydration for all diagram cards, intrinsic SVG
+  strict content checks to `--strict-app` and added the stale validation index
+  notice. Vendored Mermaid hydration for all diagram cards, intrinsic SVG
   `width` and `height` attributes with horizontal scrolling, and validation
   severity, related-component, and opt-in `--check-symbols` checks. Updated
   `SKILL.md`, `references/`, `config/sphinx/conf.py`, `AGENTS.md`, traceability
@@ -328,6 +328,9 @@ Changelog](https://keepachangelog.com).
 
 ### Fixed
 
+- Added green `warning-box-approved` styling for impact warning boxes whose
+  target decision is approved. Unapproved impact warning boxes keep the default
+  warning colours (`COMP_APP_0001`, `VER_APP_0006`).
 - Updated `assets/templates/app/styles.css` to apply `display: none !important`
   to all `[hidden]` elements. The browser does not show `#freeze-banner` or
   `#recovery-banner` when `hidden` is set. Made `#freeze-banner` small in frozen

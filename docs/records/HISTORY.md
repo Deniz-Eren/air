@@ -20,6 +20,23 @@ Keep entries newest first without changes to their initial IDs or links.
 :columns: id; title; status; traces as "Traces to"; traces_back as "Traced by"
 ```
 
+### TSK_0031 — Colour approved decision impact warning boxes green
+
+```{task} Colour approved decision impact warning boxes green
+---
+id: TSK_0031
+status: done
+traces: >-
+  SYS_APP_0001, SWR_APP_0001
+---
+
+Completed 2026-12-22. Added `.warning-box-approved` green styling for impact
+warning boxes whose target decision is approved. Unapproved impact warning boxes
+keep the default warning colours. Updated `assets/templates/app/app.js`,
+`assets/templates/app/styles.css`, `tests/app/test_html_app.py`,
+`COMP_APP_0001`, and `VER_APP_0006`.
+```
+
 ### TSK_0029 — Repair offline Mermaid diagrams, checks, and skill rules
 
 ```{task} Repair offline Mermaid diagrams, checks, and skill rules

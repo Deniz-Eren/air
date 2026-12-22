@@ -455,6 +455,12 @@
     return "#decision/" + encodeURIComponent(id);
   }
 
+  function warningBoxClass(decision) {
+    return isApprovedDecision(decision)
+      ? "warning-box warning-box-approved"
+      : "warning-box";
+  }
+
   function escapeRegExp(text) {
     return String(text).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   }
@@ -1054,7 +1060,9 @@
             "</a>"
           : '<span class="pill">Inspect ' + esc(w.targetId) + "</span>";
         out.push(
-          '<div class="warning-box"><strong>' +
+          '<div class="' +
+            warningBoxClass(targetDecision) +
+            '"><strong>' +
             renderDecisionRef(w.sourceId, "inline", decisions) +
             " &rarr; " +
             renderDecisionRef(w.targetId, "inline", decisions) +
@@ -1388,8 +1396,11 @@
     }
 
     for (const w of warnings) {
+      const targetDecision = decisions[w.targetId];
       out.push(
-        '<div class="warning-box">' +
+        '<div class="' +
+          warningBoxClass(targetDecision) +
+          '">' +
           renderDecisionText(w.reason, decisions) +
           "</div>"
       );

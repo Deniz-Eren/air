@@ -632,6 +632,12 @@ pre {
   margin-bottom: 10px;
 }
 
+.warning-box-approved {
+  border-color: var(--success);
+  background: var(--success-bg);
+  color: var(--success);
+}
+
 .callout-path {
   padding: 10px 14px;
   border-left: 4px solid var(--primary);

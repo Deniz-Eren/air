@@ -85,10 +85,11 @@ ordering, SVG `width` and `height` attributes, and the Node.js bridge and CLI
 exit codes. They test `drill_down_code` requests, `code_walkthroughs` approvals,
 freeze edit locks, and offline SVG output. They verify decision reference links
 and approved `var(--success)` colouring in impact warnings and Relationships &
-Traceability. They test kept `FileSystemFileHandle` output (`Save`, `Ctrl+S`,
-`showSaveFilePicker`, `showOpenFilePicker`, `IndexedDB`, and HTTP output) and
-banner display for {need}`SWR_APP_0001`, {need}`SWR_APP_0003`,
-{need}`SWR_APP_0004`, and {need}`SWR_APP_0005`.
+Traceability, and green approved warning boxes in impact warnings. They test
+kept `FileSystemFileHandle` output (`Save`, `Ctrl+S`, `showSaveFilePicker`,
+`showOpenFilePicker`, `IndexedDB`, and HTTP output) and banner display for
+{need}`SWR_APP_0001`, {need}`SWR_APP_0003`, {need}`SWR_APP_0004`, and
+{need}`SWR_APP_0005`.
 ```
 
 ```{ver} Verify RAAML validation, offline HTML generation, and element links
