@@ -106,15 +106,15 @@ When `<target>` builds documentation with Sphinx (`docs-traceability-setup`) or
 runs source-text and STE checks (`check_text.py`, `ste_check.py`), select one of
 these two setups:
 
-- **Include in Sphinx `toctree`:** Add `70-validation/index` (with `air/index`
-  and `raaml/index` in `docs/70-validation/index.md`) or
-  `70-validation/air/index` and `70-validation/raaml/index` to `{toctree}` in
-  `<target>/docs/index.md`. Remove `CODE_TAG_EXCLUDE` from the `needs_model`
-  import and remove `*CODE_TAG_EXCLUDE` from `exclude_patterns` in `conf.py` so
-  Sphinx does not exclude the validation files. Pass `--orphan` to
-  `tools/air/handover_review.py` (`report`, `preflight`, and `verify`) for
-  generated reports not in `toctree` to add MyST orphan frontmatter (`orphan:
-  true`).
+- **Include in Sphinx `toctree`:** Add `70-validation/index` to `{toctree}` in
+  `<target>/docs/index.md`, with `air/index` and `raaml/index` in
+  `docs/70-validation/index.md`. If `docs/70-validation/index.md` is absent, add
+  `70-validation/air/index` and `70-validation/raaml/index` directly. Remove
+  `CODE_TAG_EXCLUDE` from the `needs_model` import. Remove `*CODE_TAG_EXCLUDE`
+  from `exclude_patterns` in `conf.py` so Sphinx does not exclude the validation
+  files. Pass `--orphan` to `tools/air/handover_review.py` (`report`,
+  `preflight`, and `verify`) for generated reports not in `toctree`. It adds
+  MyST orphan frontmatter (`orphan: true`).
 - **Exclude `70-validation/air` and `70-validation/raaml` from Sphinx and STE
   checks:** Add `"70-validation/air"` and `"70-validation/raaml"` to
   `exclude_patterns` in `<target>/config/sphinx/conf.py` (or
@@ -168,12 +168,11 @@ assume the current stack or architecture must stay unchanged.
      --repo "<target>"
    ```
 
-   Add `--check-symbols` with `--repo` to warn when a cited evidence `symbol`
-   does not occur in its `lines` range or an enclosing definition. With
-   `--repo`, each `relationships.related_components[]` path must exist in the
-   repository. Findings print with severity, exit `1` only for error findings,
-   and warnings do not fail validation.
-
+   Add `--check-symbols` with `--repo` to warn when a cited evidence `symbol` is
+   absent from its `lines` range or enclosing definition. With `--repo`, each
+   `relationships.related_components[]` path must exist in the repository.
+   Findings print with severity and exit `1` only for error findings. Warnings
+   do not fail validation.
 4. When `<target>` uses Git, examine its Git hooks first in read-only mode:
 
    ```bash
@@ -216,22 +215,41 @@ assume the current stack or architecture must stay unchanged.
    With `--strict-app`, it stops on header errors, runs
    `tools/air/lint_diagrams.py` content checks through Node.js, fails on error
    diagnostics, and prints warnings as notices. Node.js is required for strict
-   content checks. It also warns when an existing
-   `docs/70-validation/air/index.md` differs from the template. The human opens
-   `<target>/build/air/index.html` locally through `file://` and writes YAML
-   back to `<target>/docs/70-validation/air/` with `Save` (`Ctrl+S`) or `Export
-   YAML`. Add `--serve` (with optional `--port`) to operate `build/air/` on
-   `127.0.0.1` and write validated YAML directly into
+   content checks.
+
+   It also warns when an existing `docs/70-validation/air/index.md` differs from
+   the template. The human opens `<target>/build/air/index.html` locally through
+   `file://` and writes YAML back to `<target>/docs/70-validation/air/` with
+   `Save` (`Ctrl+S`) or `Export YAML`. Add `--serve` (with optional `--port`) to
+   operate `build/air/` on `127.0.0.1` and write validated YAML directly into
    `<target>/docs/70-validation/air/` without file selection.
 
-   The offline Mermaid subset includes flowcharts and graphs with `TD`, `TB`,
-   `LR`, `RL`, or `AUTO`; sequence diagrams with arrows `->`, `->>`, `-->`, and
-   `-->>`; `Note over A[,B]: text`; wrapped labels; stripped edge-label quotes;
-   and `stateDiagram` and `stateDiagram-v2`. There are no subgraphs or inner
-   direction. Unsupported sequence blocks and state notes are rejected in strict
-   mode and use the source-preview fallback in non-strict mode. Validate
-   diagrams with `tools/air/lint_diagrams.py` and `--strict-app`.
+   The generator also writes `air-link-data.js` and copies `external-links.js`
+   for native external documentation links. Use `--needs-json <path>` and
+   `--sphinx-html-base <relative-url>` to set the Sphinx-Needs map and URL base.
+   The default base is `../docs/html`. The generator finds `needs.json` under
+   `<target>/build/` when `--needs-json` is omitted.
 
+   Use `--doxygen-tagfile <path>` or `--doxygen-links-json <path>` with
+   `--doxygen-html-base <relative-url>` to set the Doxygen map and URL base. The
+   default base is `../docs/doxygen`. The generator finds `links.json` under
+   `<target>/build/` when both options are omitted.
+
+   Use `--external-links <json>` to add a generic link manifest. The resolver
+   keeps relative URLs for `file://` operation and links evidence entries and
+   related components. It does not link text inside existing anchors, `<pre>`,
+   `<svg>`, buttons, or form controls. It leaves text unchanged when a map is
+   missing or a symbol is ambiguous. See
+   [questionnaire-design.md](references/questionnaire-design.md) Section 8 and
+   [known-limitations.md](references/known-limitations.md) Section 12.
+
+   The offline Mermaid subset includes flowcharts and graphs with `TD`, `TB`,
+   `LR`, `RL`, or `AUTO`. It includes sequence diagrams with arrows `->`, `->>`,
+   `-->`, and `-->>`. It also includes `Note over A[,B]: text`, wrapped labels,
+   stripped edge-label quotes, `stateDiagram`, and `stateDiagram-v2`. There are
+   no subgraphs or inner direction. Unsupported sequence blocks and state notes
+   are rejected in strict mode and use the source-preview fallback in non-strict
+   mode. Validate diagrams with `tools/air/lint_diagrams.py` and `--strict-app`.
 6. **Visual diagram review (mandatory before human handover):** Open
    `<target>/build/air/index.html` and standalone HTML files in
    `<target>/build/air/raaml/` (when available) in a browser at a desktop width.
@@ -245,13 +263,12 @@ assume the current stack or architecture must stay unchanged.
    `<target>/build/air/`. Make new screenshots and examine them again until all
    diagrams have no defects. If the platform has no browser or image viewer,
    examine HTML files in `<target>/build/air/raaml/` (when available). Run
-   `tools/air/lint_diagrams.py` (Node.js is required; it uses
+   `tools/air/lint_diagrams.py` (Node.js is required, and it uses
    `mermaid-offline.js`) and `tools/air/generate_app.py --strict-app`, and
    examine the lint report instead of relying only on `viewBox` dimensions. Tell
    the human clearly that visual screenshot review did not occur. See
    [questionnaire-design.md](references/questionnaire-design.md) and
    [workflows.md](references/workflows.md) for the full checklist.
-
 ### Phase 4: Human Review
 
 The human opens `<target>/build/air/index.html`, inspects descriptions and

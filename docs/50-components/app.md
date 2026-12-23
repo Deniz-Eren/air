@@ -10,12 +10,22 @@ status: active
 refines: ARC_APP_0001, ICD_APP_0001
 satisfies: >-
   SWR_APP_0001, SWR_APP_0002, SWR_APP_0003, SWR_APP_0004, SWR_APP_0005,
-  SWR_APP_0006
-traces: ADR_0005, ADR_0007, ADR_0008, ADR_0009, ADR_0010, ADR_0012, ADR_0013
+  SWR_APP_0006, SWR_APP_0007
+traces: >-
+  ADR_0005, ADR_0007, ADR_0008, ADR_0009, ADR_0010, ADR_0012, ADR_0013,
+  ADR_0014
 ---
 
 `tools/air/generate_app.py` and `assets/templates/app/` satisfy
-{need}`ARC_APP_0001`. The generator checks canonical YAML (with `--repo`
+{need}`ARC_APP_0001`. The generator writes `air-link-data.js` and copies
+`external-links.js` for native external documentation links. It accepts
+`--needs-json`, `--sphinx-html-base`, `--doxygen-tagfile` or
+`--doxygen-links-json`, `--doxygen-html-base`, and `--external-links`. It finds
+`needs.json` and `links.json` under `<target>/build/` when map options are
+omitted. It links need IDs, source paths, line ranges, symbols, evidence
+entries, and related components with relative URLs and leaves missing maps
+unchanged. The resolver does not link inside existing anchors, `<pre>`, `<svg>`,
+buttons, or form controls. The generator checks canonical YAML (with `--repo`
 evidence checks when `--repo` is set and `--skip-validate` is not set) and scans
 tokens with `yaml.scan()` to reject `&`, `*`, `<<`, `!`, and multi-document
 files. In non-strict mode it shows notices for Mermaid headers not in

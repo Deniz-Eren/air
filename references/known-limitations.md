@@ -23,15 +23,15 @@ item.
 
 - **Limitation:** The zero-dependency offline engine
   (`assets/templates/app/mermaid-offline.js`) outputs native SVG for `flowchart`
-  and `graph` diagrams with `TD`, `TB`, `LR`, `RL`, or `AUTO`, and for
-  `sequenceDiagram`, `stateDiagram`, and `stateDiagram-v2`. Sequence arrows are
-  `->`, `->>`, `-->`, and `-->>`; `Note over A[,B]: text` is supported. Labels
-  wrap, edge-label quotes strip, and wide diagrams scroll horizontally at
-  intrinsic SVG size. The renderer does not support subgraphs or inner
-  direction. Unsupported sequence blocks and state notes are rejected in strict
-  mode and use the source-preview fallback in non-strict mode. Other Mermaid
-  diagram types (such as `classDiagram` or `erDiagram`) also output a readable
-  source-preview SVG fallback.
+  and `graph` diagrams with `TD`, `TB`, `LR`, `RL`, or `AUTO`. It outputs native
+  SVG for `sequenceDiagram`, `stateDiagram`, and `stateDiagram-v2`. Sequence
+  arrows are `->`, `->>`, `-->`, and `-->>`, and `Note over A[,B]: text` is
+  supported. Labels wrap, edge-label quotes strip, and wide diagrams scroll
+  horizontally at intrinsic SVG size. The renderer does not support subgraphs or
+  inner direction, and it rejects unsupported sequence blocks and state notes in
+  strict mode. Non-strict mode uses the source-preview fallback, and other
+  Mermaid types (such as `classDiagram` or `erDiagram`) also output that
+  fallback.
 - **Mitigation:** Author review diagrams within this offline subset. Validate
   diagrams with `tools/air/lint_diagrams.py` and `tools/air/generate_app.py
   --strict-app`. Node.js is required for strict content checks and for the
@@ -115,11 +115,10 @@ item.
 - **Mitigation:** Install `requirements.txt` in `$SKILL/.venv` (or set
   `AIR_PYTHON`) and start AIR validation, evolution, and handover commands with
   `scripts/air-python`. Validation findings print with severity and exit `1`
-  only for error findings; warnings do not fail validation. With `--repo`,
+  only for error findings. Warnings do not fail validation. With `--repo`,
   `relationships.related_components[]` paths must exist. Add `--check-symbols`
-  with `--repo` to warn when a cited evidence `symbol` does not occur in its
-  `lines` range or an enclosing definition.
-
+  with `--repo` to warn when a cited evidence `symbol` is absent from its
+  `lines` range or enclosing definition.
 ## 9. Human Accountability for Architectural Judgment
 
 - **Limitation:** Automated validators verify schema structure, identifier
@@ -173,3 +172,24 @@ item.
 - **Mitigation:** Install the `raaml` skill in its `.venv` or pass `--raaml-bin`
   to `tools/air/raaml_integration.py`, `tools/air/generate_app.py`, and
   `tools/air/evolve_review.py regenerate` when RAAML expansions are present.
+
+## 12. External Documentation Link Maps
+
+- **Limitation:** Native external links need a Sphinx-Needs `needs.json` map, a
+  Doxygen tagfile or `links.json` map, or a generic manifest JSON. They cannot
+  find unbuilt documentation pages, and `tools/air/generate_app.py` writes
+  `air-link-data.js` and copies `external-links.js`. The resolver links only
+  IDs, paths, symbols, and line ranges in the maps. Duplicate symbols with the
+  same source priority stay out of the global symbol map. Only an evidence entry
+  with a matching path can link them through `file_symbols`. The resolver skips
+  existing anchors, `<pre>`, `<svg>`, buttons, and form controls, and links fail
+  on a mismatched relative base.
+- **Mitigation:** Build the Sphinx-Needs HTML and Doxygen HTML before the AIR
+  app, or pass the map paths explicitly with `--needs-json`,
+  `--doxygen-tagfile`, `--doxygen-links-json`, and `--external-links`. Use
+  `--sphinx-html-base` and `--doxygen-html-base` with relative URLs from
+  `<target>/build/air/`, such as `../docs/html` and `../docs/doxygen`. Keep
+  `links.json` paths relative to the Doxygen HTML parent, such as
+  `html/proc_8c.html`. The generator searches `<target>/build/` for `needs.json`
+  and `links.json` when the options are omitted. Missing maps leave text
+  unchanged and keep offline `file://` operation.

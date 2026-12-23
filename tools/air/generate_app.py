@@ -29,6 +29,7 @@ import sys
 import tempfile
 import threading
 import urllib.parse
+import xml.etree.ElementTree as ET
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -75,8 +76,11 @@ STATIC_ASSETS = (
     "yaml-codec.js",
     "mermaid-offline.js",
     "state.js",
+    "external-links.js",
     "app.js",
 )
+DEFAULT_SPHINX_HTML_BASE = "../docs/html"
+DEFAULT_DOXYGEN_HTML_BASE = "../docs/doxygen"
 
 
 def check_browser_yaml_compatibility(yaml_text: str) -> list[str]:
@@ -247,6 +251,487 @@ def _load_raaml_integration():
     import raaml_integration
 
     return raaml_integration
+
+
+def _join_url_base(base_url: str, relative_url: str) -> str:
+    """Join a relative URL to a base while preserving absolute URLs."""
+    if not isinstance(relative_url, str) or not relative_url:
+        return relative_url
+    if relative_url.startswith(("http://", "https://", "file://", "data:")):
+        return relative_url
+    base = (base_url or "").strip()
+    if not base or base == ".":
+        return relative_url
+    return base.rstrip("/") + "/" + relative_url.lstrip("/")
+
+
+def _join_base_path(base_url: str, relative_path: str) -> str:
+    """Join a relative documentation path to a base URL."""
+    clean = (base_url or "").strip()
+    rel = relative_path.lstrip("/")
+    if not clean or clean == ".":
+        return rel
+    return clean.rstrip("/") + "/" + rel
+
+
+def _build_needs_map(needs_json: Path, base_url: str) -> dict[str, str]:
+    """Build a need-ID to Sphinx-Needs HTML URL map from needs.json."""
+    data = json.loads(needs_json.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise TypeError("needs.json root must be an object.")
+    versions = data.get("versions") or {}
+    if not isinstance(versions, dict):
+        versions = {}
+    version = data.get("current_version", "")
+    version_data = versions.get(version) if isinstance(version, str) else None
+    if not isinstance(version_data, dict):
+        version_data = next(
+            (item for item in versions.values() if isinstance(item, dict)),
+            {},
+        )
+    needs = version_data.get("needs") or {}
+    if not isinstance(needs, dict):
+        needs = {}
+    out: dict[str, str] = {}
+    for need_id, need in needs.items():
+        if not isinstance(need_id, str) or not isinstance(need, dict):
+            continue
+        if need.get("is_external") and need.get("external_url"):
+            out[need_id] = str(need["external_url"])
+            continue
+        docname = need.get("docname")
+        if isinstance(docname, str) and docname.strip():
+            rel = f"{docname.strip()}.html#{need_id}"
+            out[need_id] = _join_base_path(base_url, rel)
+    return dict(sorted(out.items()))
+
+
+def _prefix_doxygen_data(data: Any, base_url: str) -> dict[str, Any]:
+    """Normalize a Doxygen link map and prefix its relative URLs."""
+    if not isinstance(data, dict):
+        raise TypeError("Doxygen link map root must be an object.")
+    files: dict[str, dict[str, str]] = {}
+    raw_files = data.get("files") or {}
+    if isinstance(raw_files, dict):
+        for path, entry in raw_files.items():
+            if not isinstance(path, str) or not path:
+                continue
+            mapped: dict[str, str] = {}
+            if isinstance(entry, str) and entry:
+                mapped["url"] = _join_url_base(base_url, entry)
+            elif isinstance(entry, dict):
+                if isinstance(entry.get("url"), str) and entry["url"]:
+                    mapped["url"] = _join_url_base(base_url, entry["url"])
+                if isinstance(entry.get("source"), str) and entry["source"]:
+                    mapped["source"] = _join_url_base(base_url, entry["source"])
+            if mapped:
+                files[path] = mapped
+    symbols: dict[str, str] = {}
+    raw_symbols = data.get("symbols") or {}
+    if isinstance(raw_symbols, dict):
+        for name, url in raw_symbols.items():
+            if isinstance(name, str) and isinstance(url, str) and url:
+                symbols[name] = _join_url_base(base_url, url)
+    raw_file_symbols = data.get("file_symbols")
+    if raw_file_symbols is None:
+        raw_file_symbols = data.get("fileSymbols")
+    file_symbols: dict[str, str] = {}
+    if isinstance(raw_file_symbols, dict):
+        for key, url in raw_file_symbols.items():
+            if isinstance(key, str) and isinstance(url, str) and url:
+                file_symbols[key] = _join_url_base(base_url, url)
+    return {
+        "files": dict(sorted(files.items())),
+        "symbols": dict(sorted(symbols.items())),
+        "fileSymbols": dict(sorted(file_symbols.items())),
+    }
+
+
+def _member_url(anchorfile: str, anchor: str, html_prefix: str) -> str:
+    base = f"{html_prefix}/{anchorfile}" if anchorfile else ""
+    if anchor:
+        return f"{base}#{anchor}" if base else f"#{anchor}"
+    return base
+
+
+def _normalize_tagfile_path(raw_path: str, name: str, root: Path) -> str:
+    """Return a repository-relative POSIX path for a tagfile file entry."""
+    raw = raw_path.strip()
+    joined = Path(raw) / name if raw else Path(name)
+    text = joined.as_posix()
+    root_text = root.as_posix().rstrip("/") + "/"
+    if text.startswith(root_text):
+        return text[len(root_text) :].lstrip("/")
+    try:
+        return joined.relative_to(root).as_posix()
+    except ValueError:
+        pass
+    if "/workspace/" in text:
+        return text.split("/workspace/", 1)[1].lstrip("/")
+    return text.lstrip("/")
+
+
+def _build_doxygen_tagfile_data(
+    tagfile: Path, root: Path, html_prefix: str = "html"
+) -> dict[str, Any]:
+    """Parse a Doxygen tagfile into files, symbols, and file symbols."""
+    try:
+        tree = ET.parse(tagfile)
+    except ET.ParseError as exc:
+        raise ValueError(
+            f"Invalid Doxygen tagfile {tagfile.name}: {exc}"
+        ) from exc
+    root_el = tree.getroot()
+    files: dict[str, dict[str, str]] = {}
+    file_symbols: dict[str, str] = {}
+    symbol_candidates: dict[str, dict[str, int]] = {}
+    type_candidates: dict[str, set[str]] = {}
+
+    def source_score(rel_path: str) -> int:
+        suffix = Path(rel_path).suffix.lower()
+        if suffix in {".c", ".cc", ".cpp", ".cxx", ".s", ".py"}:
+            return 2
+        if suffix in {".h", ".hh", ".hpp", ".hxx"}:
+            return 1
+        return 0
+
+    def add_candidate(
+        table: dict[str, dict[str, int]],
+        name: str,
+        url: str,
+        score: int,
+    ) -> None:
+        if not name or not url:
+            return
+        bucket = table.setdefault(name, {})
+        previous = bucket.get(url, -1)
+        if score > previous:
+            bucket[url] = score
+
+    def add_type_candidate(name: str, url: str) -> None:
+        if name and url:
+            type_candidates.setdefault(name, set()).add(url)
+
+    for compound in root_el.findall("compound"):
+        kind = compound.get("kind", "")
+        name = (compound.findtext("name") or "").strip()
+        filename = (compound.findtext("filename") or "").strip()
+        if kind == "file":
+            raw_path = compound.findtext("path") or ""
+            rel_path = _normalize_tagfile_path(raw_path, name, root)
+            if not filename:
+                continue
+            entry: dict[str, str] = {
+                "url": f"{html_prefix}/{filename}",
+            }
+            if filename.endswith(".html"):
+                source_name = filename[:-5] + "_source.html"
+                entry["source"] = f"{html_prefix}/{source_name}"
+            files[rel_path] = entry
+            for member in compound.findall("member"):
+                member_name = (member.findtext("name") or "").strip()
+                anchorfile = (member.findtext("anchorfile") or filename).strip()
+                anchor = (member.findtext("anchor") or "").strip()
+                url = _member_url(anchorfile, anchor, html_prefix)
+                if not member_name or not url:
+                    continue
+                file_symbols[f"{rel_path}::{member_name}"] = url
+                add_candidate(
+                    symbol_candidates,
+                    member_name,
+                    url,
+                    source_score(rel_path),
+                )
+            continue
+        if kind in ("struct", "class", "union", "namespace", "interface"):
+            if not name or not filename:
+                continue
+            compound_url = f"{html_prefix}/{filename}"
+            add_type_candidate(name, compound_url)
+            for member in compound.findall("member"):
+                member_name = (member.findtext("name") or "").strip()
+                anchorfile = (member.findtext("anchorfile") or filename).strip()
+                anchor = (member.findtext("anchor") or "").strip()
+                url = _member_url(anchorfile, anchor, html_prefix)
+                if not member_name or not url:
+                    continue
+                add_candidate(symbol_candidates, member_name, url, 0)
+
+    symbols: dict[str, str] = {}
+    for name, bucket in sorted(symbol_candidates.items()):
+        if not bucket:
+            continue
+        best_score = max(bucket.values())
+        best_urls = sorted(
+            url for url, score in bucket.items() if score == best_score
+        )
+        if len(best_urls) == 1:
+            symbols[name] = best_urls[0]
+    unique_types = {
+        key: next(iter(urls))
+        for key, urls in sorted(type_candidates.items())
+        if len(urls) == 1
+    }
+    for key, url in unique_types.items():
+        if key not in symbols:
+            symbols[key] = url
+    return {
+        "version": 1,
+        "files": dict(sorted(files.items())),
+        "symbols": dict(sorted(symbols.items())),
+        "file_symbols": dict(sorted(file_symbols.items())),
+    }
+
+
+def _load_json_object(path: Path, label: str) -> Any:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"Invalid {label} JSON in {path.name}: {exc}") from exc
+
+
+def _normalize_external_manifest(path: Path) -> dict[str, Any]:
+    """Normalize a generic external link manifest into AIR link maps."""
+    data = _load_json_object(path, "external links")
+    if isinstance(data, list):
+        entries = data
+        data = {}
+    elif isinstance(data, dict):
+        entries = data.get("links")
+        if entries is None:
+            entries = data.get("entries")
+    else:
+        raise TypeError("External links manifest root must be an object.")
+    out: dict[str, dict[str, Any]] = {
+        "needs": {},
+        "files": {},
+        "symbols": {},
+        "fileSymbols": {},
+    }
+    raw_needs = data.get("needs")
+    if isinstance(raw_needs, dict):
+        for key, value in raw_needs.items():
+            if isinstance(value, dict):
+                value = value.get("url")
+            if (
+                isinstance(key, str)
+                and key
+                and isinstance(value, str)
+                and value
+            ):
+                out["needs"][key] = value
+    raw_files = data.get("files")
+    if isinstance(raw_files, dict):
+        for file_path, entry in raw_files.items():
+            if not isinstance(file_path, str) or not file_path:
+                continue
+            if isinstance(entry, str) and entry:
+                out["files"][file_path] = {"url": entry}
+            elif isinstance(entry, dict):
+                mapped: dict[str, str] = {}
+                for field in ("url", "source"):
+                    value = entry.get(field)
+                    if isinstance(value, str) and value:
+                        mapped[field] = value
+                if mapped:
+                    out["files"][file_path] = mapped
+    raw_symbols = data.get("symbols")
+    if isinstance(raw_symbols, dict):
+        for name, value in raw_symbols.items():
+            if isinstance(value, dict):
+                value = value.get("url")
+            if (
+                isinstance(name, str)
+                and name
+                and isinstance(value, str)
+                and value
+            ):
+                out["symbols"][name] = value
+    raw_file_symbols = data.get("file_symbols")
+    if raw_file_symbols is None:
+        raw_file_symbols = data.get("fileSymbols")
+    if isinstance(raw_file_symbols, dict):
+        for key, value in raw_file_symbols.items():
+            if isinstance(value, dict):
+                value = value.get("url")
+            if (
+                isinstance(key, str)
+                and key
+                and isinstance(value, str)
+                and value
+            ):
+                out["fileSymbols"][key] = value
+    if isinstance(entries, list):
+        for idx, entry in enumerate(entries):
+            if not isinstance(entry, dict):
+                raise TypeError(f"External link entry {idx} must be an object.")
+            kind = str(entry.get("kind") or entry.get("type") or "").lower()
+            url = entry.get("url")
+            if not isinstance(url, str) or not url:
+                raise ValueError(
+                    f"External link entry {idx} requires a string 'url'."
+                )
+            if kind in ("need", "needs"):
+                key = entry.get("id") or entry.get("need_id")
+                if not isinstance(key, str) or not key:
+                    raise ValueError(
+                        f"External link entry {idx} requires an 'id'."
+                    )
+                out["needs"][key] = url
+            elif kind in ("file", "source", "component"):
+                file_path = entry.get("path") or entry.get("id")
+                if not isinstance(file_path, str) or not file_path:
+                    raise ValueError(
+                        f"External link entry {idx} requires a 'path'."
+                    )
+                mapped = out["files"].setdefault(file_path, {})
+                mapped["url"] = url
+                source = entry.get("source")
+                if isinstance(source, str) and source:
+                    mapped["source"] = source
+            elif kind in ("symbol", "file_symbol", "file-symbol"):
+                name = entry.get("symbol") or entry.get("name")
+                if not isinstance(name, str) or not name:
+                    raise ValueError(
+                        f"External link entry {idx} requires a 'symbol'."
+                    )
+                file_path = entry.get("path")
+                if kind == "symbol" and not file_path:
+                    out["symbols"][name] = url
+                else:
+                    if not isinstance(file_path, str) or not file_path:
+                        raise ValueError(
+                            f"External link entry {idx} requires a 'path'."
+                        )
+                    out["fileSymbols"][f"{file_path}::{name}"] = url
+            else:
+                raise ValueError(
+                    f"Unsupported external link kind '{kind}' in entry {idx}."
+                )
+    return {key: dict(sorted(value.items())) for key, value in out.items()}
+
+
+def _find_build_file(
+    target_repo: Path, filename: str, preferred_parts: tuple[str, ...]
+) -> Path | None:
+    """Find a generated map nested under <target>/build/."""
+    build_dir = target_repo / "build"
+    if not build_dir.is_dir():
+        return None
+    try:
+        candidates = [
+            path for path in build_dir.rglob(filename) if path.is_file()
+        ]
+    except OSError:
+        return None
+    if not candidates:
+        return None
+
+    def score(path: Path) -> int:
+        try:
+            rel_parts = path.relative_to(build_dir).parts[:-1]
+        except ValueError:
+            rel_parts = path.parts[:-1]
+        value = 0
+        if (
+            preferred_parts
+            and rel_parts
+            and (rel_parts[-1] == preferred_parts[-1])
+        ):
+            value += 100
+        for part in preferred_parts:
+            if part in rel_parts:
+                value += 20
+        if "docs" in rel_parts:
+            value += 10
+        if "formal" in rel_parts:
+            value -= 5
+        return value
+
+    candidates.sort(key=lambda path: (-score(path), path.as_posix()))
+    return candidates[0]
+
+
+def _build_external_links_data(
+    target_repo: Path,
+    *,
+    needs_json: Path | None,
+    sphinx_html_base: str | None,
+    doxygen_tagfile: Path | None,
+    doxygen_links_json: Path | None,
+    doxygen_html_base: str | None,
+    external_links: Path | None,
+) -> dict[str, Any]:
+    """Build the external link maps written to air-link-data.js."""
+    if doxygen_tagfile is not None and doxygen_links_json is not None:
+        raise ValueError(
+            "Use either --doxygen-tagfile or --doxygen-links-json, not both."
+        )
+    needs_path = needs_json
+    if needs_path is None:
+        needs_path = _find_build_file(
+            target_repo, "needs.json", ("docs", "needs")
+        )
+    elif not needs_path.is_file():
+        display = format_display_path(needs_path, base=target_repo)
+        raise FileNotFoundError(f"needs.json not found: {display}")
+    if doxygen_tagfile is not None and not doxygen_tagfile.is_file():
+        display = format_display_path(doxygen_tagfile, base=target_repo)
+        raise FileNotFoundError(f"Doxygen tagfile not found: {display}")
+    if doxygen_links_json is not None and not doxygen_links_json.is_file():
+        display = format_display_path(doxygen_links_json, base=target_repo)
+        raise FileNotFoundError(f"Doxygen links JSON not found: {display}")
+    links_path = doxygen_links_json
+    if doxygen_tagfile is None and links_path is None:
+        links_path = _find_build_file(
+            target_repo, "links.json", ("docs", "doxygen")
+        )
+    if external_links is not None and not external_links.is_file():
+        display = format_display_path(external_links, base=target_repo)
+        raise FileNotFoundError(f"External links manifest not found: {display}")
+
+    sphinx_base = (
+        sphinx_html_base
+        if sphinx_html_base is not None
+        else DEFAULT_SPHINX_HTML_BASE
+    )
+    doxygen_base = (
+        doxygen_html_base
+        if doxygen_html_base is not None
+        else DEFAULT_DOXYGEN_HTML_BASE
+    )
+    data: dict[str, Any] = {
+        "needs": {},
+        "files": {},
+        "symbols": {},
+        "fileSymbols": {},
+    }
+    if needs_path is not None:
+        data["needs"] = _build_needs_map(needs_path, sphinx_base)
+    if doxygen_tagfile is not None:
+        raw = _build_doxygen_tagfile_data(doxygen_tagfile, target_repo)
+        data.update(_prefix_doxygen_data(raw, doxygen_base))
+    elif links_path is not None:
+        raw = _load_json_object(links_path, "Doxygen links")
+        data.update(_prefix_doxygen_data(raw, doxygen_base))
+    if external_links is not None:
+        manifest = _normalize_external_manifest(external_links)
+        data["needs"].update(manifest["needs"])
+        for file_path, entry in manifest["files"].items():
+            existing = data["files"].get(file_path, {})
+            existing.update(entry)
+            data["files"][file_path] = existing
+        data["symbols"].update(manifest["symbols"])
+        data["fileSymbols"].update(manifest["fileSymbols"])
+    return {key: dict(sorted(value.items())) for key, value in data.items()}
+
+
+def _write_external_link_data_js(out_dir: Path, data: dict[str, Any]) -> None:
+    text = (
+        "// Generated disposable AIR external link data — do not commit.\n"
+        f"window.AIR_EXTERNAL_LINKS = {_safe_js_json(data)};\n"
+    )
+    (out_dir / "air-link-data.js").write_text(text, encoding="utf-8")
 
 
 def _sanitize_home_path(text: str) -> str:
@@ -858,6 +1343,12 @@ def generate_app(
     notices: list[str] | None = None,
     raaml_bin: Path | str | None = None,
     raaml_backend: Any | None = None,
+    needs_json: Path | None = None,
+    sphinx_html_base: str | None = None,
+    doxygen_tagfile: Path | None = None,
+    doxygen_links_json: Path | None = None,
+    doxygen_html_base: str | None = None,
+    external_links: Path | None = None,
 ) -> Path:
     """Generate offline HTML review app into `<target>/build/air/`."""
     yaml_path = review_yaml.resolve()
@@ -946,6 +1437,16 @@ def generate_app(
                 notices.append(note)
             print(f"notice: {note}", file=sys.stderr)
 
+    external_link_data = _build_external_links_data(
+        target_repo,
+        needs_json=needs_json,
+        sphinx_html_base=sphinx_html_base,
+        doxygen_tagfile=doxygen_tagfile,
+        doxygen_links_json=doxygen_links_json,
+        doxygen_html_base=doxygen_html_base,
+        external_links=external_links,
+    )
+
     out_dir = (
         output_dir.resolve()
         if output_dir is not None
@@ -1032,6 +1533,7 @@ def generate_app(
         "raamlAnalyses": _serialize_raaml_render_results(raaml_render_results),
     }
     _write_review_data_js(out_dir, bootstrap)
+    _write_external_link_data_js(out_dir, external_link_data)
 
     return out_dir / "index.html"
 
@@ -1096,6 +1598,53 @@ def main(argv: list[str] | None = None) -> int:
         help="Optional path to the raaml executable for RAAML HTML generation.",
     )
     parser.add_argument(
+        "--needs-json",
+        type=Path,
+        default=None,
+        help=(
+            "Optional Sphinx-Needs needs.json path. When omitted, the "
+            "generator searches under <repo>/build/."
+        ),
+    )
+    parser.add_argument(
+        "--sphinx-html-base",
+        default=None,
+        help=(
+            "Relative URL base from build/air/ to Sphinx HTML pages "
+            f"(default: {DEFAULT_SPHINX_HTML_BASE})."
+        ),
+    )
+    doxygen_group = parser.add_mutually_exclusive_group()
+    doxygen_group.add_argument(
+        "--doxygen-tagfile",
+        type=Path,
+        default=None,
+        help=(
+            "Optional Doxygen tagfile path. When omitted, the generator "
+            "searches for build/**/links.json."
+        ),
+    )
+    doxygen_group.add_argument(
+        "--doxygen-links-json",
+        type=Path,
+        default=None,
+        help="Optional Doxygen links.json path from doxygen_links.py.",
+    )
+    parser.add_argument(
+        "--doxygen-html-base",
+        default=None,
+        help=(
+            "Relative URL base from build/air/ to Doxygen HTML pages "
+            f"(default: {DEFAULT_DOXYGEN_HTML_BASE})."
+        ),
+    )
+    parser.add_argument(
+        "--external-links",
+        type=Path,
+        default=None,
+        help="Optional generic external link manifest JSON path.",
+    )
+    parser.add_argument(
         "--serve",
         action="store_true",
         help=(
@@ -1122,6 +1671,12 @@ def main(argv: list[str] | None = None) -> int:
             ensure_val_dir=args.ensure_validation_dir or args.serve,
             strict_app=args.strict_app,
             raaml_bin=args.raaml_bin,
+            needs_json=args.needs_json,
+            sphinx_html_base=args.sphinx_html_base,
+            doxygen_tagfile=args.doxygen_tagfile,
+            doxygen_links_json=args.doxygen_links_json,
+            doxygen_html_base=args.doxygen_html_base,
+            external_links=args.external_links,
         )
     except (OSError, RuntimeError, TypeError, ValueError) as exc:
         print(f"error: {_sanitize_home_path(str(exc))}", file=sys.stderr)

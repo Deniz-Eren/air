@@ -76,12 +76,11 @@ For each significant design area discovered in Phase 1:
      --repo "<target>"
    ```
 
-   Add `--check-symbols` with `--repo` to warn when a cited evidence `symbol`
-   does not occur in its `lines` range or an enclosing definition. With
-   `--repo`, each `relationships.related_components[]` path must exist in the
-   repository. Findings print with severity, exit `1` only for error findings,
-   and warnings do not fail validation.
-
+   Add `--check-symbols` with `--repo` to warn when a cited evidence `symbol` is
+   absent from its `lines` range or enclosing definition. With `--repo`, each
+   `relationships.related_components[]` path must exist in the repository.
+   Findings print with severity and exit `1` only for error findings. Warnings
+   do not fail validation.
 5. When `<target>` is a Git repository, examine installed Git hooks first in
    read-only mode (`--detect`):
 
@@ -123,19 +122,21 @@ For each significant design area discovered in Phase 1:
    automatically. It scans YAML tokens with `yaml.scan()` to reject `&`, `*`,
    `<<`, `!`, and multi-document YAML files. In non-strict mode it shows notices
    for Mermaid diagram headers not in `mermaid-offline.js` and skips the content
-   linter. With `--strict-app`, it stops on header errors, runs
+   linter.
+
+   With `--strict-app`, it stops on header errors, runs
    `tools/air/lint_diagrams.py` content checks through Node.js, fails on error
    diagnostics, and prints warnings as notices. Node.js is required for strict
    content checks. It also warns when an existing
    `docs/70-validation/air/index.md` differs from the template.
 
    The offline Mermaid subset includes flowcharts and graphs with `TD`, `TB`,
-   `LR`, `RL`, or `AUTO`; sequence diagrams with arrows `->`, `->>`, `-->`, and
-   `-->>`; `Note over A[,B]: text`; wrapped labels; stripped edge-label quotes;
-   and `stateDiagram` and `stateDiagram-v2`. There are no subgraphs or inner
-   direction. Unsupported sequence blocks and state notes are rejected in strict
-   mode and use the source-preview fallback in non-strict mode. Validate
-   diagrams with `tools/air/lint_diagrams.py` and `--strict-app`.
+   `LR`, `RL`, or `AUTO`. It includes sequence diagrams with arrows `->`, `->>`,
+   `-->`, and `-->>`. It also includes `Note over A[,B]: text`, wrapped labels,
+   stripped edge-label quotes, `stateDiagram`, and `stateDiagram-v2`. There are
+   no subgraphs or inner direction. Unsupported sequence blocks and state notes
+   are rejected in strict mode and use the source-preview fallback in non-strict
+   mode. Validate diagrams with `tools/air/lint_diagrams.py` and `--strict-app`.
 
    When `raaml_analyses[]` is present, it validates each closed RAAML YAML file
    and `TransferIn` subtree through the `raaml` skill (based on OMG RAAML 1.1).
@@ -145,6 +146,14 @@ For each significant design area discovered in Phase 1:
    `build/air/` on `127.0.0.1` and write validated YAML directly into
    `<target>/docs/70-validation/air/` without file selection. Offline `file://`
    operation stays available in `<target>/build/air/index.html`.
+
+   For external documentation links, the generator writes `air-link-data.js` and
+   copies `external-links.js`. It finds `needs.json` and `links.json` under
+   `<target>/build/` when the map options are omitted. Use `--needs-json` and
+   `--sphinx-html-base`, `--doxygen-tagfile` or `--doxygen-links-json` and
+   `--doxygen-html-base`, or `--external-links` to set maps and relative URL
+   bases explicitly. Keep relative bases for offline `file://` links. See
+   [questionnaire-design.md](questionnaire-design.md) Section 8.
 7. **Examine each generated diagram visually (mandatory):** Open
    `<target>/build/air/index.html` and `<target>/build/air/raaml/` HTML files
    (when available) in a browser at a desktop width (`1280x900` or `1440x900`).
@@ -160,10 +169,10 @@ For each significant design area discovered in Phase 1:
    diagrams have no defects. Remove temporary screenshots after the review. If
    the platform has no browser or image viewer, do not record visual inspection
    as completed. Examine RAAML HTML files in `<target>/build/air/raaml/` (when
-   available). Run `tools/air/lint_diagrams.py` (Node.js is required; it uses
-   `mermaid-offline.js`) and `generate_app.py --strict-app`, and examine the
-   lint report instead of relying only on `viewBox` dimensions. Tell the human
-   clearly to examine the diagrams in a browser.
+   available). Run `tools/air/lint_diagrams.py` (Node.js is required, and it
+   uses `mermaid-offline.js`) and `generate_app.py --strict-app`, and examine
+   the lint report instead of relying only on `viewBox` dimensions. Tell the
+   human clearly to examine the diagrams in a browser.
 
 ### Sphinx (`docs-traceability-setup`) and STE Integration
 
@@ -237,10 +246,10 @@ checks. Select one of these two setups:
    ```
    ````
 
-   Remove `CODE_TAG_EXCLUDE` from the `needs_model` import and remove
+   Remove `CODE_TAG_EXCLUDE` from the `needs_model` import. Remove
    `*CODE_TAG_EXCLUDE` from `exclude_patterns` in
-   `<target>/config/sphinx/conf.py` (or `<target>/docs/conf.py`) so Sphinx does
-   not exclude the validation files.
+   `<target>/config/sphinx/conf.py` (or `<target>/docs/conf.py`). Sphinx then
+   includes the validation files.
 
    When you write generated reports (`report`, `preflight`, or `verify`) into
    `docs/70-validation/air/` and do not add each report to `toctree`, pass
@@ -383,8 +392,8 @@ expansion, freeze, handover, and regeneration specification.
    5.1. If a diagram has a defect, repair the source and regenerate
    `<target>/build/air/`. Examine new screenshots again before handover, and
    remove temporary screenshots after the review. If the platform has no browser
-   or image viewer, run `tools/air/lint_diagrams.py` (Node.js is required; it
-   uses `mermaid-offline.js`) and `generate_app.py --strict-app`, and examine
+   or image viewer, run `tools/air/lint_diagrams.py` (Node.js is required, and
+   it uses `mermaid-offline.js`) and `generate_app.py --strict-app`, and examine
    the lint report. Tell the human clearly that visual screenshot review did not
    occur.
 8. Return `<target>/build/air/index.html` for continued human review.

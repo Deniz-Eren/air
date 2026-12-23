@@ -848,6 +848,15 @@ pre {
   background: var(--success-bg);
 }
 
+.air-ext-link {
+  color: var(--primary);
+  text-decoration: underline;
+}
+
+.air-ext-link:hover {
+  color: var(--primary-hover);
+}
+
 details {
   margin-top: 8px;
 }

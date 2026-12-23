@@ -3084,6 +3084,12 @@
     $("modal-title").textContent = title;
     $("modal-body").innerHTML = htmlContent;
     $("modal-backdrop").hidden = false;
+    if (
+      window.AirExternalLinks &&
+      typeof window.AirExternalLinks.processTree === "function"
+    ) {
+      window.AirExternalLinks.processTree($("modal-body"));
+    }
   }
 
   function closeModal() {
@@ -4798,6 +4804,12 @@
       main.innerHTML = renderHistoryView();
     }
     wireMainEvents();
+    if (
+      window.AirExternalLinks &&
+      typeof window.AirExternalLinks.processTree === "function"
+    ) {
+      window.AirExternalLinks.processTree(main);
+    }
   }
 
   function renderAll() {

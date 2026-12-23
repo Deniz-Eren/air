@@ -20,6 +20,29 @@ Keep entries newest first without changes to their initial IDs or links.
 :columns: id; title; status; traces as "Traces to"; traces_back as "Traced by"
 ```
 
+### TSK_0032 — Add native external documentation links to the AIR HTML app
+
+```{task} Add native external documentation links to the AIR HTML app
+---
+id: TSK_0032
+status: done
+traces: >-
+  SYS_APP_0001, SWR_APP_0007
+---
+
+Completed 2026-12-23. Added native external link generation to
+`tools/air/generate_app.py` and the `external-links.js` resolver to
+`assets/templates/app/`. Added `--needs-json`, `--sphinx-html-base`,
+`--doxygen-tagfile`, `--doxygen-links-json`, `--doxygen-html-base`, and
+`--external-links`, plus auto-detection of `needs.json` and `links.json` under
+`<target>/build/`. Wrote `air-link-data.js`, linked need IDs, source paths, line
+ranges, symbols, evidence entries, and related components with relative URLs,
+skipped existing anchors, `<pre>`, `<svg>`, buttons, and form controls, and kept
+ambiguous symbols plain. Added `tests/app/test_external_links.py`, `ADR_0014`,
+`SWR_APP_0007`, `VER_APP_0011`, and updated `SKILL.md`, `references/`,
+validation index templates, `COMP_APP_0001`, and `CHANGELOG.md`.
+```
+
 ### TSK_0031 — Colour approved decision impact warning boxes green
 
 ```{task} Colour approved decision impact warning boxes green

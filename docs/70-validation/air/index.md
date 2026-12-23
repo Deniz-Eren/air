@@ -29,7 +29,11 @@ understand, validate, evolve, and execute refactoring from these YAML files:
   (`assets/schemas/air-review.schema.json`).
 - **Interactive HTML review:** Generate the disposable HTML pages for reviews
   into `build/air/` with the `air` skill, and save exported YAML outputs back
-  into `docs/70-validation/air/`.
+  into `docs/70-validation/air/`. The generator writes native external links for
+  Sphinx-Needs and Doxygen pages from `build/**/needs.json` and
+  `build/**/links.json`. Use `--needs-json`, `--sphinx-html-base`,
+  `--doxygen-tagfile` or `--doxygen-links-json`, `--doxygen-html-base`, and
+  `--external-links` to set maps and relative URL bases.
 - **Multi-reviewer YAML and hooks:** Multiple reviewers can keep separate YAML
   files in this folder and combine them with `tools/air/merge_reviews.py`.
   Install `tools/air/install_target_hooks.py` to enforce signed approval commits

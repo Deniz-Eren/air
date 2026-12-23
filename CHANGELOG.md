@@ -21,6 +21,20 @@ Changelog](https://keepachangelog.com).
 
 ### Added
 
+- Added native external documentation links to the offline HTML review
+  application (`COMP_APP_0001`, `VER_APP_0011`). `tools/air/generate_app.py`
+  accepts `--needs-json`, `--sphinx-html-base`, `--doxygen-tagfile` or
+  `--doxygen-links-json`, `--doxygen-html-base`, and `--external-links`,
+  auto-detects `needs.json` and `links.json` under `<target>/build/`, writes
+  `air-link-data.js`, and copies `assets/templates/app/external-links.js`. The
+  resolver links need IDs, source paths, line ranges, symbols, evidence entries,
+  and related components with relative URLs. It skips existing anchors, `<pre>`,
+  `<svg>`, buttons, and form controls, and keeps ambiguous symbols plain.
+  Updated `SKILL.md`, `references/questionnaire-design.md`,
+  `references/known-limitations.md`, `references/workflows.md`,
+  `assets/templates/validation-air-index.md`, `docs/70-validation/air/index.md`,
+  `ADR_0014`, `SWR_APP_0007`, `VER_APP_0011`, and
+  `tests/app/test_external_links.py`.
 - Added the deterministic offline Mermaid linter and diagnostics (`lintDiagram`,
   `tools/air/lint_diagrams.py`, and Node.js CLI mode) for `TSK_0029`. Connected
   strict content checks to `--strict-app` and added the stale validation index

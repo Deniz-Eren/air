@@ -83,16 +83,17 @@ system. Supported diagram types are `system_architecture`, `component`,
   or item counts in diagrams.
 - Quote node labels that contain parentheses, colons, or brackets (for example
   `A["EventLoop::step (UDP)"]`) so Mermaid renders cleanly offline. Edge labels
-  `-->|label|` and `-->|"label"|` are equivalent; the renderer strips one outer
+  `-->|label|` and `-->|"label"|` are equivalent. The renderer strips one outer
   pair of quotes.
-- Use only the offline subset: flowcharts and graphs with `TD`, `TB`, `LR`,
-  `RL`, or `AUTO`; sequence diagrams with arrows `->`, `->>`, `-->`, and `-->>`;
-  `Note over A[,B]: text`; `stateDiagram` and `stateDiagram-v2`. Do not use
-  subgraphs or inner direction. Unsupported sequence blocks and state notes are
-  rejected in strict mode and use the source-preview fallback in non-strict
-  mode. Labels wrap automatically. Validate diagrams with
-  `tools/air/lint_diagrams.py` and `tools/air/generate_app.py --strict-app`
-  (Node.js is required for strict content checks).
+- Use only the offline subset. Flowcharts and graphs use `TD`, `TB`, `LR`, `RL`,
+  or `AUTO`. Sequence diagrams use arrows `->`, `->>`, `-->`, and `-->>`. Use
+  `Note over A[,B]: text`, `stateDiagram`, and `stateDiagram-v2`. Do not use
+  subgraphs or inner direction.
+- Unsupported sequence blocks and state notes are rejected in strict mode and
+  use the source-preview fallback in non-strict mode. Labels wrap automatically.
+  Validate diagrams with `tools/air/lint_diagrams.py` and
+  `tools/air/generate_app.py --strict-app` (Node.js is required for strict
+  content checks).
 - Add comparative diagrams for major architectural recommendations that show the
   current topology next to the recommended topology.
 
@@ -103,10 +104,11 @@ Do not use only Mermaid source text or YAML validation. After you generate
 before human handover:
 
 1. **Start strict header and content checks:** Start `tools/air/generate_app.py
-   --strict-app` and `tools/air/lint_diagrams.py` on the review YAML to stop on
-   unsupported Mermaid headers or content errors before a fallback preview box
-   shows. Node.js is required for strict content checks; `lint_diagrams.py` runs
-   `mermaid-offline.js` in Node.js.
+   --strict-app` on the review YAML. It stops on unsupported Mermaid headers or
+   content errors before a fallback preview box shows. Run
+   `tools/air/lint_diagrams.py` on the review YAML. Node.js is required for
+   strict content checks. `lint_diagrams.py` runs `mermaid-offline.js` in
+   Node.js.
 2. **Make actual browser screenshots:** Open `<target>/build/air/index.html` and
    standalone HTML files in `<target>/build/air/raaml/` (when available) in a
    browser at a desktop width (`1280x900` or `1440x900`). Open each view that
@@ -140,8 +142,8 @@ before human handover:
    (when available). Mermaid diagrams stay as source text in
    `<target>/build/air/review-data.js`. Run `tools/air/lint_diagrams.py` and
    `tools/air/generate_app.py --strict-app`, and examine the lint report instead
-   of relying only on `viewBox` dimensions. Node.js is required; the linter runs
-   `assets/templates/app/mermaid-offline.js` in Node.js.
+   of relying only on `viewBox` dimensions. Node.js is required, and the linter
+   runs `assets/templates/app/mermaid-offline.js` in Node.js.
 
    Tell the human clearly that visual screenshot review did not occur. Tell them
    to examine the diagrams in `<target>/build/air/index.html`.
@@ -178,3 +180,36 @@ RAAML 1.1 and does not state conformance or compliance.
   HTML diagram text in `<target>/build/air/` and `<target>/build/air/raaml/`.
 - Examine every generated RAAML diagram visually with the Section 5.1 checklist
   before human handover.
+
+## 8. External Documentation Links in the HTML Application
+
+`tools/air/generate_app.py` writes external link data into
+`<target>/build/air/air-link-data.js` and copies the `external-links.js`
+resolver from `assets/templates/app/`. The application then links review text
+offline with relative URLs. It links need IDs, repository source paths and line
+ranges, symbols, evidence entries, and related components. It does not link
+inside existing anchors, `<pre>`, `<svg>`, buttons, or form controls.
+
+- **Automatic detection:** The generator finds `needs.json` nested under
+  `<target>/build/` and finds `links.json` nested under `<target>/build/`. It
+  prefers `build/docs/needs/needs.json` and `build/docs/doxygen/links.json` when
+  both exist.
+- **Sphinx-Needs links:** Use `--needs-json <path>` and `--sphinx-html-base
+  <relative-url>` to set the map and URL base. The default base is
+  `../docs/html`. The generator links a need ID to
+  `<base>/<docname>.html#<need-id>` and keeps `external_url` values.
+- **Doxygen links:** Use `--doxygen-tagfile <path>` or `--doxygen-links-json
+  <path>` and `--doxygen-html-base <relative-url>` to set the source map and URL
+  base. The default base is `../docs/doxygen`. A source path with a line range
+  links to the Doxygen source page with a `#lNNNNN` anchor. An evidence symbol
+  uses `file_symbols` (or `fileSymbols`) for its file when present. Ambiguous
+  global symbols stay plain text.
+- **Generic manifest:** Use `--external-links <json>` to add or override links.
+  The JSON object accepts `needs`, `files`, `symbols`, and `file_symbols` (or
+  `fileSymbols`) maps. It also accepts a `links` list with entries that have
+  `kind` (`need`, `file`, `symbol`, or `file_symbol`), a target key, and `url`.
+- **Offline operation:** Keep bases relative to `<target>/build/air/` so links
+  work through `file://`. Do not use absolute paths or HTTP URLs for local
+  documentation pages. Missing maps produce empty link data and leave review
+  text unchanged. Regeneration overwrites `air-link-data.js` and `index.html`
+  without duplicate script tags.

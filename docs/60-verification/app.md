@@ -175,3 +175,16 @@ make sure that actions change only entries of the active reviewer and keep
 entries from other reviewers unchanged. They also verify freeze and superseded
 locks and valid YAML output.
 ```
+
+```{ver} Verify external documentation links in the offline HTML application
+:id: VER_APP_0011
+:status: active
+:tags: unit
+:verifies: SWR_APP_0007
+
+`ExternalLinkGeneratorTests` and `ExternalLinkResolverTests` in
+`tests/app/test_external_links.py` verify `tools/air/generate_app.py` and
+`assets/templates/app/external-links.js` for {need}`SWR_APP_0007`. They test
+need links, source links, line anchors, duplicate symbols, missing maps, generic
+manifests, relative URLs, protected HTML contexts, and idempotent regeneration.
+```

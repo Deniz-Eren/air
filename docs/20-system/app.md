@@ -88,3 +88,19 @@ parts and standalone HTML files in `<target>/build/air/raaml/`. It must put
 HTML-safe links from `element_links[]` in diagram element text and reject broken
 link targets.
 ```
+
+```{swr} Link external documentation from the HTML review application
+:id: SWR_APP_0007
+:status: active
+:derives: SYS_APP_0001
+:traces: ADR_0014
+
+The generated HTML application for reviews must link need IDs, source paths and
+line ranges, symbols, evidence entries, and related components to generated
+Sphinx-Needs and Doxygen HTML pages for {need}`SYS_APP_0001`. It must accept
+`--needs-json`, `--sphinx-html-base`, `--doxygen-tagfile` or
+`--doxygen-links-json`, `--doxygen-html-base`, and `--external-links`. It must
+auto-detect `needs.json` and `links.json` under `<target>/build/`. It must keep
+relative URLs for offline `file://` operation and must not link inside existing
+anchors, `<pre>`, `<svg>`, buttons, or form controls.
+```
