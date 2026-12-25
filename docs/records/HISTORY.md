@@ -20,6 +20,27 @@ Keep entries newest first without changes to their initial IDs or links.
 :columns: id; title; status; traces as "Traces to"; traces_back as "Traced by"
 ```
 
+### TSK_0033 — Improve public documentation and README clarity
+
+```{task} Improve public documentation and README clarity
+---
+id: TSK_0033
+status: done
+traces: >-
+  SYS_CORE_0001
+---
+
+Completed 2026-12-25. Rewrote `README.md` for skill users with purpose,
+requirements, quick start, target repository layout, skill package contents,
+examples, and documentation links. Documented AIR as a natural extension to
+`docs-traceability-setup` and explained that `docs/70-validation/` continues its
+folder structure. Added external links to the `raaml` skill repository in
+`README.md`, `SKILL.md`, `references/`, and RAAML templates and examples.
+Updated `docs/00-overview/context.md` repository layout and integration points,
+added the Node.js attribution to `docs/THIRD-PARTY-NOTICES.md`, and set the
+public repository URL in `.docs-traceability-setup.yml` for documentation links.
+```
+
 ### TSK_0032 — Add native external documentation links to the AIR HTML app
 
 ```{task} Add native external documentation links to the AIR HTML app

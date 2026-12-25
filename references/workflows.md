@@ -139,8 +139,9 @@ For each significant design area discovered in Phase 1:
    mode. Validate diagrams with `tools/air/lint_diagrams.py` and `--strict-app`.
 
    When `raaml_analyses[]` is present, it validates each closed RAAML YAML file
-   and `TransferIn` subtree through the `raaml` skill (based on OMG RAAML 1.1).
-   It writes standalone HTML with `element_links[]` into
+   and `TransferIn` subtree through the
+   [`raaml`](https://github.com/Deniz-Eren/raaml) skill (based on OMG RAAML
+   1.1). It writes standalone HTML with `element_links[]` into
    `<target>/build/air/raaml/`. Pass `--raaml-bin` when a custom `raaml`
    executable is necessary. Add `--serve` (with optional `--port`) to operate
    `build/air/` on `127.0.0.1` and write validated YAML directly into

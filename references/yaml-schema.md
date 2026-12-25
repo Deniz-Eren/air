@@ -131,7 +131,8 @@ Optional fields include `yaml_sha256`, `transfer_yaml_paths`, `unwanted_event`,
 `element_links[]`, `lifecycle`, `approvals[]`, and `comments[]`. Each entry in
 `element_links[]` uses `target_kind` (`decision`, `walkthrough`,
 `raaml_analysis`, or `component`) with `target_id` or `code_target`. Note that
-`raaml` is based on OMG RAAML 1.1 and does not report conformance.
+[`raaml`](https://github.com/Deniz-Eren/raaml) is based on OMG RAAML 1.1 and
+does not report conformance.
 
 When `review.status` is `frozen`:
 

@@ -3,7 +3,7 @@
 
 project:
   name: "air"
-  repo_url: ""
+  repo_url: "https://github.com/Deniz-Eren/air"
   domains:
     - CORE
     - SCHEMA

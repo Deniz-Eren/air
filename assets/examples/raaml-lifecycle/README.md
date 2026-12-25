@@ -2,7 +2,8 @@
 
 This directory holds a self-contained end-to-end AIR sample with on-demand Fault
 Tree Analysis (`raaml_fta`) and Failure Mode and Effects Analysis (`raaml_fmea`)
-expansions. The RAAML YAML files use the `raaml` agent skill (based on OMG RAAML
+expansions. The RAAML YAML files use the
+[`raaml`](https://github.com/Deniz-Eren/raaml) agent skill (based on OMG RAAML
 1.1, with no statement of conformance).
 
 ## Directory Layout

@@ -108,6 +108,13 @@ project. The primary license is in [LICENSE.md](../LICENSE.md).
 * **Source:** [docs.astral.sh/ruff](https://docs.astral.sh/ruff)
 * **License:** MIT License (`MIT`, Astral Software Inc.).
 
+### Node.js
+
+* **Function:** Optional runtime for strict Mermaid diagram content checks
+  (`--strict-app` and `tools/air/lint_diagrams.py`).
+* **Source:** [nodejs.org](https://nodejs.org)
+* **License:** MIT License (`MIT`, OpenJS Foundation and contributors).
+
 ### PyYAML
 
 * **Function:** YAML parser and emitter for AIR Review YAML files.

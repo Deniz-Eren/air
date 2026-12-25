@@ -3,7 +3,7 @@
 This directory (`docs/70-validation/raaml/`) keeps canonical Fault Tree Analysis
 (FTA) and Failure Mode and Effects Analysis (FMEA) YAML files for this project.
 These YAML formats (`fta-1.0` and `fmea-1.0`) are based on OMG RAAML 1.1 through
-the `raaml` agent skill.
+the [`raaml`](https://github.com/Deniz-Eren/raaml) agent skill.
 
 ## Directory Layout
 

@@ -55,8 +55,10 @@ air/
 ├── references/
 ├── scripts/
 ├── tests/
+│   ├── app/
 │   ├── core/
 │   ├── evolution/
+│   ├── handover/
 │   ├── schema/
 │   └── traceability/
 └── tools/
@@ -74,6 +76,9 @@ air/
 - **Traceability targets:** `CMakeLists.txt` and `docs/CMakeLists.txt` run
   Sphinx HTML generation, JSON model generation, and CTest checks into
   `build/docs/`.
+- **Distributable skill:** `SKILL.md`, `references/`, `assets/`, `scripts/`, and
+  `tools/air/` form the portable AIR skill. `AGENTS.md` and `docs/` govern
+  development of `air` itself.
 - **Build, format, and review automation:** `docs/agents/build.md` and
   `docs/agents/format-validator.md` delegate checks to `scripts/build-agent.sh`
   and `scripts/formatter-agent.sh`. `docs/agents/review.md` runs a fresh-context

@@ -76,8 +76,9 @@ Every target project reviewed with `air` uses these separated locations:
   `TransferOut` subtrees in `subtrees/`) and `fmea-1.0` files in
   `fmea/<component-or-subsystem>/`. Do not add custom keys to closed RAAML YAML
   files. Keep approvals, comments, and `element_links[]` in
-  `docs/70-validation/air/` (`raaml_analyses[]`). The `raaml` skill is based on
-  OMG RAAML 1.1 and does not state conformance or compliance.
+  `docs/70-validation/air/` (`raaml_analyses[]`). The
+  [`raaml`](https://github.com/Deniz-Eren/raaml) skill is based on OMG RAAML 1.1
+  and does not state conformance or compliance.
 - **Disposable HTML application for reviews (`<target>/build/air/`):** Generate
   all HTML, CSS, JavaScript, bundled browser assets, and standalone RAAML HTML
   diagrams (`<target>/build/air/raaml/`) into `<target>/build/air/`. Direct all

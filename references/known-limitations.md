@@ -165,10 +165,10 @@ item.
 ## 11. On-Demand `raaml` Skill Runtime Dependency
 
 - **Limitation:** To validate and generate HTML for `raaml_analyses[]`, the
-  environment must have the `raaml` skill (based on OMG RAAML 1.1, with no
-  statement of conformance) available through Python import, `PATH`,
-  `RAAML_BIN`, `RAAML_SKILL`, or `--raaml-bin`. Reviews without
-  `raaml_analyses[]` do not use `raaml`.
+  environment must have the [`raaml`](https://github.com/Deniz-Eren/raaml) skill
+  (based on OMG RAAML 1.1, with no statement of conformance) available through
+  Python import, `PATH`, `RAAML_BIN`, `RAAML_SKILL`, or `--raaml-bin`. Reviews
+  without `raaml_analyses[]` do not use `raaml`.
 - **Mitigation:** Install the `raaml` skill in its `.venv` or pass `--raaml-bin`
   to `tools/air/raaml_integration.py`, `tools/air/generate_app.py`, and
   `tools/air/evolve_review.py regenerate` when RAAML expansions are present.

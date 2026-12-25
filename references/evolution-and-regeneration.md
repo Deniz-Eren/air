@@ -77,8 +77,9 @@ Link each generated walkthrough (`AIR-CW-*`) to its source request through
 
 Initial reviews stay architectural and do not include FTA or FMEA work by
 default. Do not make `<target>/docs/70-validation/raaml/` until the human
-submits a `raaml_fta` or `raaml_fmea` expansion request. The `raaml` skill is
-based on OMG RAAML 1.1 and does not state conformance or compliance.
+submits a `raaml_fta` or `raaml_fmea` expansion request. The
+[`raaml`](https://github.com/Deniz-Eren/raaml) skill is based on OMG RAAML 1.1
+and does not state conformance or compliance.
 
 Structured `request.raaml_request` fields:
 
@@ -192,9 +193,10 @@ replacement. Obey these rules on every cycle:
      and `kind` classification)
 4. Run `tools/air/evolve_review.py regenerate` to apply the patch and increase
    `review.version`. When `--repo` is set, the command validates repository
-   evidence and connected RAAML YAML files through the `raaml` skill (based on
-   OMG RAAML 1.1). This check validates `TransferIn` and `TransferOut` subtrees
-   and `element_links[]`. Pass `--raaml-bin` when a custom `raaml` executable is
+   evidence and connected RAAML YAML files through the
+   [`raaml`](https://github.com/Deniz-Eren/raaml) skill (based on OMG RAAML
+   1.1). This check validates `TransferIn` and `TransferOut` subtrees and
+   `element_links[]`. Pass `--raaml-bin` when a custom `raaml` executable is
    necessary. The command calculates the 10-field `change_report` (with RAAML
    changes), validates `--previous`, and updates `<target>/build/air/` when
    `--generate-app` is set:
@@ -225,17 +227,18 @@ replacement. Obey these rules on every cycle:
    review. If the platform has no browser or image viewer, start
    `tools/air/generate_app.py --strict-app` and examine
    `<target>/build/air/raaml/` (when available). Run
-   `tools/air/lint_diagrams.py` (Node.js is required; it uses
+   `tools/air/lint_diagrams.py` (Node.js is required and the linter uses
    `assets/templates/app/mermaid-offline.js`) and examine the lint report
    instead of relying only on `viewBox` dimensions. Tell the human clearly that
    visual screenshot review did not occur.
 
    Use only the offline Mermaid subset: flowcharts and graphs with `TD`, `TB`,
-   `LR`, `RL`, or `AUTO`; sequence diagrams with arrows `->`, `->>`, `-->`, and
-   `-->>`; `Note over A[,B]: text`; `stateDiagram` and `stateDiagram-v2`. Do not
-   use subgraphs or inner direction. Unsupported sequence blocks and state notes
-   are rejected in strict mode and use the source-preview fallback in non-strict
-   mode. Validate diagrams with `tools/air/lint_diagrams.py` and `--strict-app`.
+   `LR`, `RL`, or `AUTO`. Sequence diagrams support arrows `->`, `->>`, `-->`,
+   and `-->>`. Use `Note over A[,B]: text`, `stateDiagram`, and
+   `stateDiagram-v2`. Do not use subgraphs or inner direction. Unsupported
+   sequence blocks and state notes are rejected in strict mode and use the
+   source-preview fallback in non-strict mode. Validate diagrams with
+   `tools/air/lint_diagrams.py` and `--strict-app`.
 
 ## 7. Versioning, Superseded Decisions, and Change Reports
 
